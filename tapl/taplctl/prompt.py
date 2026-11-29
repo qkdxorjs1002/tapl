@@ -163,7 +163,7 @@ APPROVAL_FIELDS = (
     FieldSpec(
         "source",
         "--source",
-        "Approval origin: explicit_user, request_user_input, or unspecified.",
+        "Approval origin: explicit_user, request_user_input (a confirmed answer through a host question tool), or unspecified.",
         "defaults to explicit_user for new approvals",
         "Source",
     ),
@@ -279,7 +279,7 @@ ${memory_guidance}
 
 When external search or documentation review affects the task, store only decision-relevant findings with source and impact; never store raw dumps, long candidate lists, or stale findings.
 
-Archive when no actionable work remains, the run is superseded or stale, or the user chooses archive/discard. For design or plan revisions, report the current plan and keep it active. If the requested next step is materially ambiguous, use ${user_question_tool} to confirm it.
+Archive when no actionable work remains, the run is superseded or stale, or the user chooses archive/discard. For design or plan revisions, report the current plan and keep it active. If the requested next step is materially ambiguous, ask with an available host question tool.
 
 ## Completion Report
 
@@ -339,7 +339,6 @@ def _template_variable_providers(
     authoring_detail = tapl_config.resolve_authoring_detail(authoring_detail)
     providers = {
         "entry_guidance": entry_guidance,
-        "user_question_tool": clients.user_question_tool,
         "receipt_guidance": receipt_guidance,
         "plan_labels": lambda: ", ".join(PLAN_KEY_LABELS),
         "task_statuses": lambda: "`, `".join(TASK_STATUSES),
@@ -674,7 +673,7 @@ def decide_after_plan_next_action() -> str:
         "Ensure all independent topics have distinct stored plans before task design; judge the user's requested scope directly. "
         "For design or plan revisions, report the plan and keep the run active. For analysis or reporting scope, finish "
         "without executable tasks when no decisions remain. For explicit execution, create tasks and follow the current "
-        f"approval gate before starting. Resolve material decisions with {clients.user_question_tool()} before relying on them."
+        "approval gate before starting. Resolve material decisions with an available host question tool before relying on them."
     )
 
 
@@ -695,8 +694,9 @@ def execution_confirmation_next_action(confirmation: dict[str, Any]) -> str:
     if confirmation["state"] == "finalize_plan":
         return "Execution is on hold. If execution is requested, finalize the intended plan before asking for approval."
     return (
-        f"Execution is on hold. If execution is requested, use {clients.user_question_tool()} to ask for explicit approval "
-        "of the finalized scope. Capture execution_confirmation.scope before asking and wait for the actual answer."
+        "Execution is on hold. Capture execution_confirmation.scope before asking about the finalized plan. "
+        "Choose an available host question tool that returns the user's answer in the current turn. "
+        "Wait for explicit approval before recording it."
     )
 
 
@@ -736,7 +736,7 @@ def incomplete_run_next_action() -> str:
 def active_run_request_next_action() -> str:
     return (
         "Interpret the latest request in the context of the open run. Continue clear design or execution scope under "
-        f"its applicable gate. Use {clients.user_question_tool()} if it is unclear whether to continue, defer, or "
+        "its applicable gate. Ask with an available host question tool if it is unclear whether to continue, defer, or "
         "combine durable work while preserving separate topic plans."
     )
 
@@ -1046,12 +1046,13 @@ def context_execution_approval_guidance() -> str:
         "Execution approval is required before durable edits or task execution. Treat design direction, agreement, "
         "and plan edits as planning. For an initial direct edit, implementation, verification or test request, use "
         "`tapl_approve_execution` with source `explicit_user` and the exact current user request as `prompt`.\n\n"
-        "After analysis or planning, capture `state_summary.execution_confirmation.scope` before asking. Use "
-        f"{clients.user_question_tool()} to show the finalized scope and offer execution or continued planning. Wait for the user's "
-        "actual affirmative tool answer. Then call `tapl_approve_execution` with source `request_user_input`, "
-        "a scope summary as `prompt`, and the captured `approval_scope`. Keep the identifier internal. "
-        "Record explicit rejection with `tapl_reject_execution`. Keep execution on hold without an answer or tool. "
-        "Disable automatic answers when asking for approval. Ask again if scope changes."
+        "After analysis or planning, capture `state_summary.execution_confirmation.scope` before asking. "
+        "Choose from live tool descriptions and schemas a tool that returns the answer in the current turn. "
+        "Show the finalized scope and offer execution or continued planning. Disable automatic answers. "
+        "Wait for the user's explicit affirmative answer. Record it with `tapl_approve_execution`, "
+        "source `request_user_input`, a scope summary as `prompt`, and the captured `approval_scope`. "
+        "Keep the scope internal. Record explicit rejection with `tapl_reject_execution`. Delivery alone, timeout, "
+        "cancellation, or no suitable tool or answer keeps execution on hold. If the scope changes, capture it and ask again."
     )
 
 
@@ -1093,16 +1094,18 @@ def plan_detail_guidance(*, authoring_detail: str = tapl_config.DEFAULT_AUTHORIN
 
 
 def planning_question_reminder() -> str:
-    return f"During analysis and planning, use {clients.user_question_tool()} early for material decisions."
+    return (
+        "During analysis and planning, use an available host question tool early for material decisions."
+    )
 
 
 def planning_approval_guidance() -> str:
     return _host_policy(
-        planning_question_reminder() + " Ask before assuming the choice or finalizing the plan. Cover unresolved "
-        "scope, approach, risk, API, UX, data or compatibility decisions. Offer 2-3 distinct options. Where "
-        "supported, batch up to three short questions. Continue independent work while waiting. If the tool is "
-        "unavailable, ask the planning question in chat. A design answer authorizes only the choice asked. "
-        "Skip resolved choices and routine details."
+        planning_question_reminder() + " Ask before assuming the choice or finalizing the plan. Use the tool's "
+        "description and schema. Offer 2-3 distinct options and batch up to three short questions when supported. "
+        "Use an asynchronous question if independent work can continue. Otherwise wait for the answer. A delivery "
+        "acknowledgment leaves the question pending. Use chat if no suitable tool is available. A design answer "
+        "authorizes only the choice asked. Skip resolved choices and routine details."
     )
 
 
@@ -1256,7 +1259,7 @@ def request_partition_guidance() -> str:
 def workflow_stage_progression_guidance() -> str:
     return (
         "Continue through the requested stages. For design or plan edits, report the plan and keep the run active. "
-        f"Resolve material choices early with {clients.user_question_tool()}. If the user explicitly requests execution, "
+        "Resolve material choices early with an available host question tool. If the user explicitly requests execution, "
         "follow the applicable approval gate before starting tasks."
     )
 
@@ -1338,7 +1341,8 @@ def _common_subagent_setup_guidance() -> str:
         "concrete user request whether to use SubAgents and what to prioritize (quality, speed, cost, or model "
         "preferences). Use the entry response's effective config path. Derive choices only from the current "
         "session's delegation tool model IDs and supported reasoning efforts; do not guess or use a provider API "
-        f"catalog. If unavailable, defer setup and continue on the root agent. Use {clients.user_question_tool()} when available. "
+        "catalog. If unavailable, defer setup and continue on the root agent. Choose an available host question tool "
+        "using its live description and schema. "
         "Wait for the actual answer; no answer or timeout is not confirmation. Do not repeat a pending question. "
         "After the answer, use `tapl_configure_subagents` with user_confirmed=true to save enabled, preference, "
         "strategy, models, the full available_models catalog and optional profiles; no second confirmation is needed. "

@@ -139,14 +139,14 @@ def test_claude_renderer_has_host_tools_and_complete_parallel_protocol() -> None
                               prompt.subagent_current_guidance(settings),
                               prompt.user_prompt_submit_guidance(subagents=settings),
                               prompt.session_routing_guidance()))
-    for required in ('AskUserQuestion', 'Agent', 'tapl_get_next', 'parent', 'execution_id',
+    for required in ('available host question tool', 'Agent', 'tapl_get_next', 'parent', 'execution_id',
                      'tapl_dispatch_tasks', 'tapl_complete_task', 'tapl_block_task', 'tapl_skip_task',
                      'tapl_recover_batch', 'owned_paths',
                      'claude-code:', 'v2.1.292', 'CLAUDE_CODE_EFFORT_LEVEL', 'unspecified effort',
                      'workspace context', 'Root alone', 'at most three targeted read-only local lookups'):
         assert required in rendered
     for leak in ('Code mode:', 'CODEX_THREAD_ID', 'Codex', 'fork_turns=', 'autoResolutionMs=',
-                 'UserPromptSubmit developer context', 'AskUserQuestion source'):
+                 'UserPromptSubmit developer context', 'AskUserQuestion'):
         assert leak not in rendered
     assert 'source `request_user_input`' in rendered
     assert 'root-only fallback is a limitation' in rendered

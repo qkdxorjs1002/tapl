@@ -4,7 +4,7 @@
 
 TAPL은 실행 manifest를 조율하며 호스트/root runtime이 SubAgent를 생성하고 관리합니다. 실행할 TASK는 의존성이 완료되고 파일·디렉터리 소유 범위가 겹치지 않아야 합니다. 순차 작업, 공유 상태, TASK 사이의 결정은 root가 맡습니다. strategy와 profile은 판단을 돕는 선호이며 위임을 강제하지 않습니다.
 
-같은 선택 설정 파일에서 Codex는 `[subagents]`, Claude Code는 `[clients.claude-code.subagents]`를 사용합니다. 아래 예제는 Codex 키를 사용합니다. Claude는 native `Agent`·`AskUserQuestion`과 호스트별 모델·effort 선택을 사용하며, [Claude Code 모델과 실행](../getting-started/claude-code.ko.md#모델과-agent-실행)을 참고하세요.
+같은 선택 설정 파일에서 Codex는 `[subagents]`, Claude Code는 `[clients.claude-code.subagents]`를 사용합니다. 아래 예제는 Codex 키를 사용합니다. Claude는 native `Agent`와 호스트별 모델·effort 선택을 사용합니다. [Claude Code 모델과 실행](../getting-started/claude-code.ko.md#모델과-agent-실행)
 
 Claude Code에서 관찰한 alias의 `[]`는 `Agent.effort`를 생략한다는 뜻입니다. 확인받은 `models.inherit = []` 선택은 `Agent.model`과 `Agent.effort`를 모두 생략하며 `inherit`는 `available_models`에서 제외합니다. 관찰한 호스트 기능을 확인하고 선택 제약을 기록하며 상속을 검증된 모델·effort 조합처럼 취급하지 않습니다. Claude dispatch 메타데이터의 미지정 effort에는 `reasoning_effort=""`를 사용합니다.
 
@@ -24,7 +24,7 @@ preference = ""
 ```
 
 첫 번째 구체적인 TAPL 요청 시 agent는 현재 runtime이 제공하는 model ID와 reasoning
-effort를 확인한 뒤 SubAgent 사용 여부와 preference를 묻습니다. 가능하면 Codex의 `request_user_input` 또는 Claude Code의 `AskUserQuestion`을 사용합니다. 확인된 설정은 현재 적용되는
+effort를 확인한 뒤 현재 세션의 도구 설명과 스키마를 보고 질문 도구를 골라 SubAgent 사용 여부와 preference를 묻습니다. 확인된 설정은 현재 적용되는
 설정 파일에 저장되고 setup이 완료됩니다. 이 과정에서 TAPL은 provider API를
 호출하거나 외부 model 목록을 포함하지 않습니다. `enabled = true`는 setup 완료 후에만
 효력이 있습니다. Codex에서 runtime catalog를 확인할 수 없으면 setup은 pending으로 남고 work는

@@ -243,14 +243,19 @@ def test_mcp_environment_capture_isolates_host_policy_and_owner_every_call(works
     assert clients.current_client() == "codex"
 
 
-def test_claude_refresh_and_recommendations_use_captured_host(workspace, monkeypatch):
+def test_claude_refresh_and_host_neutral_question_recommendations(workspace, monkeypatch):
     monkeypatch.setenv("TAPL_CLIENT", "codex")
     with mock.patch.object(mcp_server.tapl_install, "auto_install_if_needed") as refresh:
         mcp_server.create_server(workspace_root=workspace, client="claude-code", refresh_install=True)
     refresh.assert_called_once_with(start=workspace, client="claude-code")
-    recommendations = {"recommendations": [{"name": "configure-subagents"}, {"name": "confirm-after-plan"}]}
-    assert all(item["tool"] == "AskUserQuestion" for item in mcp_server.mcp_next_recommendations(recommendations, client="claude-code")["recommendations"])
-    assert all(item["tool"] == "request_user_input" for item in mcp_server.mcp_next_recommendations(recommendations, client="codex")["recommendations"])
+    host_actions = ["configure-subagents", "review-subagent-models", "confirm-after-plan", "await-user-confirmation"]
+    recommendations = {"recommendations": [{"name": name, "reason": "Ask the user"} for name in host_actions]}
+    recommendations["recommendations"].append({"name": "start-task"})
+    for host in clients.CLIENTS:
+        with clients.client_scope(host):
+            result = mcp_server.mcp_next_recommendations(recommendations)["recommendations"]
+        assert result[:-1] == recommendations["recommendations"][:-1]
+        assert result[-1]["tool"] == "tapl_start_task"
 
 
 def test_claude_tool_help_registration_uses_explicit_host_scope(workspace):

@@ -69,9 +69,9 @@ def test_compact_history_guidance_keeps_workflow_gates():
         "never print the full tool catalog",
         "Execution approval is required",
         "Treat design direction, agreement, and plan edits as planning",
-        "During analysis and planning, use request_user_input",
-        "Wait for the user's actual affirmative tool answer",
-        "Disable automatic answers when asking for approval",
+        "During analysis and planning, use an available host question tool",
+        "Wait for the user's explicit affirmative answer",
+        "Disable automatic answers",
         "the exact current user request as `prompt`",
         "inspect original sources", "atomic `tapl_dispatch_tasks`",
         "Finish, inspect memory, then archive separately",
@@ -95,7 +95,7 @@ def test_active_run_context_leaves_request_interpretation_to_agent(tmp_path):
         )
     assert same["next_actions"] == follow_up["next_actions"]
     assert prompt.active_run_request_next_action() in follow_up["next_actions"]
-    assert "Use request_user_input if it is unclear" in context.format_context(follow_up)
+    assert "Ask with an available host question tool if it is unclear" in context.format_context(follow_up)
     assert "TAPL-APPROVE" not in context.format_context(follow_up)
 
 
@@ -109,7 +109,7 @@ def test_context_points_to_question_tool_without_exposing_scope_to_user(tmp_path
         confirmation = execution_evidence.confirmation_state(conn)
         packet = context.build_context(conn, event="UserPromptSubmit", settings=settings)
         rendered = context.format_context(packet)
-        assert "use request_user_input to ask for explicit approval" in rendered
+        assert "Choose an available host question tool that returns the user's answer in the current turn" in rendered
         assert "Capture execution_confirmation.scope before asking" in rendered
         assert confirmation["scope"] not in rendered
         helper = context.build_context(
@@ -137,7 +137,7 @@ def test_short_policy_reload_and_task_stage_notice_guidance():
     reload = prompt.post_compact_guidance()
     assert "`tapl_get_next` without `known_policy_revision`" in reload
     assert "complete `workflow_policy`, `subagent_guidance`, and config" in reload
-    assert "During analysis and planning, use request_user_input" in reload
+    assert "During analysis and planning, use an available host question tool" in reload
     notice = prompt.mcp_tool_result_display_guidance()
     assert "verification notice once on entering that stage, after successful" in notice
     assert "`tapl_start_task` or `tapl_dispatch_tasks`" in notice

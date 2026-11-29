@@ -4,13 +4,13 @@
 
 `tapl-mcp`는 MCP stdio로 워크플로 애플리케이션을 제공합니다. 이 페이지는 [`mcp_server.py`](../../tapl/taplctl/mcp_server.py)에 등록된 **Agent 도구 37개**와 별도의 [Viewer stdio 도구](#viewer-stdio)를 다룹니다. 정확한 입력 검증은 연결된 서버의 JSON schema가 기준입니다. 관리 명령은 [CLI](cli.ko.md)를 사용합니다.
 
-Claude Code는 읽기를 포함해 모든 호출에 정확한 hook 소유자 `claude-code:<native-session-id>`가 필요합니다. 생략·원본 ID·다른 클라이언트 ID를 거부하며, 아래 legacy 생략 동작은 Codex에만 적용됩니다. 승인 source `request_user_input`은 Claude `AskUserQuestion` 응답을 포함한 도구 확인 이력의 기존 값으로 유지합니다. 호스트별 정책·모델 설정은 [Claude 가이드](../getting-started/claude-code.ko.md)를 참고하세요.
+Claude Code는 읽기를 포함해 모든 호출에 정확한 hook 소유자 `claude-code:<native-session-id>`가 필요합니다. 생략·원본 ID·다른 클라이언트 ID를 거부하며, 아래 legacy 생략 동작은 Codex에만 적용됩니다. 승인 source `request_user_input`은 호스트 질문 도구로 답을 확인했을 때 사용하는 TAPL 출처 값입니다. 호스트별 정책·모델 설정은 [Claude 가이드](../getting-started/claude-code.ko.md)를 참고하세요.
 
 ## 공통 계약
 
 Agent 연결에서는 읽기를 포함해 **모든 호출에 현재 호스트 hook `session_id`**를 전달합니다. 대부분의 schema에서 호환성을 위해 선택 인자로 표시합니다. Codex에서만 생략을 허용하며 이 경우 격리된 legacy 범위(`""`)를 선택합니다. Claude Code는 정확한 이름공간 소유자가 필요합니다. 식별자는 최대 256자이며 앞뒤 공백과 제어 문자를 허용하지 않습니다. `tapl_discard_run`은 legacy RUN의 `""`까지 포함해 소유자를 명시해야 합니다.
 
-응답은 구조화된 객체입니다. 호스트가 코드 모드를 제공한다면 필요한 도구를 정확한 이름으로 함께 탐색하고 전체 도구 목록은 출력하지 않습니다. `structuredContent`를 한 번 출력하고 필요할 때만 텍스트를 파싱해 대체합니다. envelope의 두 표현을 모두 출력하지 않습니다. 쓰기 응답은 현재 권고와 축약 검증을 제공합니다. 차단 오류는 모두 남기며 생략한 경고 수는 `omitted_issue_count`로 알립니다.
+응답은 구조화된 객체입니다. 호스트가 코드 모드를 제공한다면 필요한 TAPL 도구를 정확한 이름으로 함께 탐색하고 전체 도구 목록은 출력하지 않습니다. `structuredContent`를 한 번 출력하고 필요할 때만 텍스트를 파싱해 대체합니다. 쓰기 응답은 현재 권고와 축약 검증을 제공합니다. 호스트 질문 권고는 `reason`을 제공하고 `tool`은 생략하므로 Agent가 현재 세션의 도구 설명과 스키마를 보고 선택합니다. 차단 오류는 모두 남깁니다. 생략한 경고 수는 `omitted_issue_count`로 알립니다.
 
 런타임 상태·진입·context·검증과 해당 쓰기 응답은 선택한 세션의 `authoring_policy={configured,effective,workflow_mode}`를 제공합니다. `config.workflow.authoring_detail`은 기본 `auto`를 포함한 설정 선택값을 유지합니다. 자동 상세도는 Fast → `minimal`, Standard → `normal`, Strict → `precise`이며 활성 RUN이 없으면 `workflow_mode=null`과 `normal`을 사용합니다. 직접 지정한 수준은 고정됩니다. [작성 상세도](../guides/authoring-detail.ko.md)를 참고하세요.
 
@@ -162,7 +162,7 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 `tapl_split_run`의 키는 1–100자이며 영문·숫자로 시작하고 이후 영문·숫자·`.`·`_`·`-`를 허용합니다. 뒤의 키를 의존 대상으로 지정할 수 없습니다. 하나의 결과에 대한 요구 사항은 같은 주제 계획에 유지합니다.
 
-첫 요청에서 구현을 직접 지시한 경우 `source="explicit_user"`를 사용하고 현재 사용자 요청을 `prompt`에 그대로 전달합니다. 기존 분석·계획 RUN을 실행으로 옮길 때는 `tapl_get_next`와 쓰기 응답의 `state_summary.execution_confirmation`을 확인합니다. `finalize_plan`에서는 실행할 계획을 확정합니다. `awaiting_user`에서는 `scope`를 확보한 뒤 Codex `request_user_input` 또는 Claude Code `AskUserQuestion`으로 묻습니다. 명시적인 실행 답변을 받으면 요약을 `prompt`에 넣고 `source="request_user_input"`과 질문 전 확보한 값을 `approval_scope`로 전달합니다. TAPL은 실제 답변의 기록을 Agent에 맡기고 범위가 현재 세션·RUN·확정 계획과 일치하는지 검사합니다. 범위가 달라졌다면 다시 질문합니다. 취소, 시간 초과, 미응답 시에는 실행을 보류합니다.
+첫 요청에서 구현을 직접 지시한 경우 `source="explicit_user"`를 사용하고 현재 사용자 요청을 `prompt`에 그대로 전달합니다. 기존 분석·계획 RUN을 실행으로 옮길 때는 `tapl_get_next`와 쓰기 응답의 `state_summary.execution_confirmation`을 확인합니다. `finalize_plan`에서는 실행할 계획을 확정합니다. `awaiting_user`에서는 `scope`를 확보하고 현재 턴에 답변을 반환하는 호스트 도구로 묻습니다. 자동 답변은 끕니다. 명시적인 실행 답변을 받으면 범위를 `prompt`에 요약하고 `source="request_user_input"`과 질문 전 확보한 값을 `approval_scope`로 전달합니다. Agent는 선택한 도구의 설명에 따라 답변을 확인합니다. TAPL은 자체 승인 범위가 현재 세션·RUN·계획·사용자 턴과 일치하는지 검증합니다. 범위가 만료되면 새 범위를 확보하고 다시 질문합니다. 전송 확인, 취소, 시간 초과 또는 미응답 시에는 실행을 보류합니다.
 
 ## 작업과 병렬 배치
 

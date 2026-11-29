@@ -585,7 +585,7 @@ def test_planning_plan_without_tasks_requires_user_confirmation() -> None:
         assert "Do not finish or archive before the user chooses" in recommendation["reason"]
 
         mcp_payload = mcp_server.mcp_next_recommendations(next_payload)
-        assert mcp_payload["recommendations"][0]["tool"] == "request_user_input"
+        assert mcp_payload["recommendations"][0] == recommendation
 
 
 def test_lightweight_planning_run_requires_user_confirmation_before_archive() -> None:
@@ -604,7 +604,7 @@ def test_lightweight_planning_run_requires_user_confirmation_before_archive() ->
                        memory_review={"decision": "skip", "reason": "Synthetic lifecycle fixture only."})
         after_result = app.get_next()
         assert after_result["recommendations"][0]["name"] == "confirm-after-plan"
-        assert mcp_server.mcp_next_recommendations(after_result)["recommendations"][0]["tool"] == "request_user_input"
+        assert mcp_server.mcp_next_recommendations(after_result)["recommendations"][0] == after_result["recommendations"][0]
 
 
 def test_application_missing_item_has_actionable_error() -> None:

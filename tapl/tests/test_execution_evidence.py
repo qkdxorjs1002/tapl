@@ -57,7 +57,7 @@ def test_held_run_requires_scoped_question_approval_for_current_finalized_plan(t
         app.start_task("TASK-001")
     for message in ("Show me the plan", "yes", "TAPL-APPROVE " + original):
         user(app, message)
-        with pytest.raises(ValueError, match="request_user_input"):
+        with pytest.raises(ValueError, match="host question tool"):
             approve(app, message)
     with pytest.raises(ValueError, match="approval_scope"):
         approve_from_question(app, original)
@@ -124,7 +124,7 @@ def test_unapproved_archive_carries_hold_across_split_and_scopes_to_owner(tmp_pa
     with pytest.raises(ValueError, match="Finalize"):
         approve(app, "Review possible improvements")
     app.apply_plan("PLAN-001", status="Finalized")
-    with pytest.raises(ValueError, match="request_user_input"):
+    with pytest.raises(ValueError, match="host question tool"):
         approve(app, "Review possible improvements")
     first = question_scope(app)
     with app._connection() as conn:
@@ -174,16 +174,13 @@ def test_agent_can_record_scoped_question_answer_without_a_host_hook(tmp_path):
     app = application(tmp_path)
     app.summarize_run("Plan only", work_type="planning")
     app.apply_plan("PLAN-001", title="Planned work", status="Finalized")
-    with pytest.raises(ValueError, match="request_user_input"):
+    with pytest.raises(ValueError, match="host question tool"):
         approve(app)
     assert approve_from_question(app)["ok"]
 
 
-@pytest.mark.parametrize(("host", "question_tool"), [
-    ("codex", "request_user_input"),
-    ("claude-code", "AskUserQuestion"),
-])
-def test_mcp_routes_plan_approval_to_question_tool_and_records_scope(tmp_path, host, question_tool):
+@pytest.mark.parametrize("host", ["codex", "claude-code"])
+def test_mcp_describes_question_capabilities_and_records_scope(tmp_path, host):
     with clients.client_scope(host):
         app = application(tmp_path, clients.session_key("thread-A"))
         prepare(app)
@@ -192,18 +189,24 @@ def test_mcp_routes_plan_approval_to_question_tool_and_records_scope(tmp_path, h
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=tmp_path, client=host)) as client:
             next_result = (await client.call_tool("tapl_get_next", args)).structured_content
-            assert f"During analysis and planning, use {question_tool}" in next_result["workflow_policy"]
-            assert "source `request_user_input`" in next_result["workflow_policy"]
+            policy = next_result["workflow_policy"]
+            assert "live tool descriptions and schemas" in policy
+            assert "Use an asynchronous question if independent work can continue" in policy
+            assert "A delivery acknowledgment leaves the question pending" in policy
+            assert "in the current turn" in policy
+            assert "source `request_user_input`" in policy
+            assert "AskUserQuestion" not in policy
+            assert "request_user_input" not in policy.replace("source `request_user_input`", "")
             approval_action = next(action for action in next_result["recommendations"]
                                    if action["name"] == "await-user-confirmation")
-            assert approval_action["tool"] == question_tool
-            assert f"use {question_tool} to ask" in approval_action["reason"]
+            assert "tool" not in approval_action
+            assert "returns the user's answer in the current turn" in approval_action["reason"]
             question = next_result["state_summary"]["execution_confirmation"]
             assert question["state"] == "awaiting_user" and "command" not in question
             approval = {"prompt": "Update only a.py as approved", "source": "request_user_input", **args}
             missing = await client.call_tool("tapl_approve_execution", approval)
             assert missing.is_error
-            assert f"Ask the user again with {question_tool}" in str(missing.content)
+            assert "Capture the current scope and ask again with a host question tool" in str(missing.content)
             recorded = await client.call_tool("tapl_approve_execution", {**approval, "approval_scope": question["scope"]})
             assert not recorded.is_error
             state = recorded.structured_content["state_summary"]

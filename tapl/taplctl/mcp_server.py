@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import __version__, auto_reindex, db, history, install as tapl_install, prompt as tapl_prompt, run_references, sessions, settings
 from .application import WorkflowApplication
 from .command_runtime import configure_stdio
-from .clients import client_scope, resolve_client, user_question_tool, validate_session_key
+from .clients import client_scope, resolve_client, validate_session_key
 from .viewer import ViewerApplication, discard_viewer_run, installed_viewer_asset_root, workspace_run_url
 
 
@@ -236,21 +236,20 @@ def application_client(application: Any) -> str:
     return resolve_client(selected if isinstance(selected, str) else None)
 
 
-def mcp_next_recommendations(payload: dict[str, Any], *, client: str | None = None) -> dict[str, Any]:
-    """Replace command recipes with MCP tool names in MCP-facing output."""
+def mcp_next_recommendations(payload: dict[str, Any]) -> dict[str, Any]:
+    """Name TAPL tools for MCP actions and leave host interactions to the agent."""
 
-    question_tool = user_question_tool(client)
-    tool_map: dict[str, str | list[str]] = {
-        "configure-subagents": question_tool,
-        "review-subagent-models": question_tool,
+    tool_map: dict[str, str | list[str] | None] = {
+        "configure-subagents": None,
+        "review-subagent-models": None,
         "classify-request": ["tapl_summarize_run", "tapl_split_run"],
         "summarize-request": "tapl_summarize_run",
         "apply-plan": "tapl_apply_plan",
         "create-task": "tapl_create_task",
         "decide-after-plan": ["tapl_create_task", "tapl_finish_run"],
-        "confirm-after-plan": question_tool,
+        "confirm-after-plan": None,
         "approve-execution": "tapl_approve_execution",
-        "await-user-confirmation": question_tool,
+        "await-user-confirmation": None,
         "settle-parallel-task": ["tapl_complete_task", "tapl_block_task", "tapl_skip_task"],
         "recover-parallel-batch": "tapl_recover_batch",
         "complete-or-block-task": ["tapl_complete_task", "tapl_block_task"],
@@ -269,7 +268,11 @@ def mcp_next_recommendations(payload: dict[str, Any], *, client: str | None = No
         if not isinstance(recommendation, dict):
             continue
         item = dict(recommendation)
-        item["tool"] = tool_map.get(str(item.get("name") or ""), "tapl_get_status")
+        tool = tool_map.get(str(item.get("name") or ""), "tapl_get_status")
+        if tool is None:
+            item.pop("tool", None)
+        else:
+            item["tool"] = tool
         recommendations.append(item)
     return {**payload, "recommendations": recommendations}
 
@@ -471,7 +474,7 @@ async def call_application_write(
         for key in ("authoring_policy", "state_summary"):
             if key in next_payload:
                 receipt[key] = next_payload[key]
-        receipt["recommendations"] = mcp_next_recommendations(next_payload, client=application_client(application)).get(
+        receipt["recommendations"] = mcp_next_recommendations(next_payload).get(
             "recommendations", []
         )
     except Exception:
@@ -690,7 +693,7 @@ def _create_server(
             catalog_complete=catalog_complete,
             known_policy_revision=known_policy_revision,
             workflow_policy=instructions,
-        ), client=selected_client)
+        ))
 
     @register_tool(name="tapl_configure_subagents", title="Save SubAgent preferences", annotations=WRITE)
     async def configure_subagents(
@@ -1187,7 +1190,7 @@ def _create_server(
             min_length=1, max_length=64,
         )] = None,
     ) -> dict[str, Any]:
-        """Record explicit execution approval. For an initial direct implementation request, use source=explicit_user and the exact current user request. For an existing plan, ask with the native host question tool and wait for the affirmative answer. Record with source=request_user_input and the approval_scope captured before asking."""
+        """Record explicit execution approval. For an initial direct implementation request, use source=explicit_user and the exact current user request. For an existing plan, choose an available host question tool that returns the user's answer in the current turn. Record the explicit affirmative answer with source=request_user_input and the approval_scope captured before asking."""
 
         return await call_application_write(
             application,

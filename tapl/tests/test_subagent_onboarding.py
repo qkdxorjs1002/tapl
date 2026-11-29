@@ -204,7 +204,9 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             assert "exact model IDs" in preference_description
             assert "without translating it" in setup.description
             before = await client.call_tool("tapl_get_next", {})
-            assert before.structured_content["recommendations"][0]["tool"] == "request_user_input"
+            setup_action = before.structured_content["recommendations"][0]
+            assert setup_action["name"] == "configure-subagents"
+            assert "tool" not in setup_action
             args = dict(
                 user_confirmed=False, enabled=True, strategy="balanced",
                 models={"runtime-a": ["high"]}, available_models={"runtime-a": ["high"]},
@@ -266,7 +268,9 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             assert after_reads.structured_content["counts"]["tasks"] == 0
             assert after_reads.structured_content["counts"]["active_batches"] == 0
             next_action = await client.call_tool("tapl_get_next", {"available_models": {"runtime-b": ["deep"]}, "catalog_complete": True})
-            assert next_action.structured_content["recommendations"][0]["tool"] == "request_user_input"
+            review_action = next_action.structured_content["recommendations"][0]
+            assert review_action["name"] == "review-subagent-models"
+            assert "tool" not in review_action
             assert next_action.structured_content["model_changes"]["changed"]
             # Model discovery cannot silently widen the user's saved allowlist.
             assert next_action.structured_content["config"]["subagents"]["models"] == args["models"]

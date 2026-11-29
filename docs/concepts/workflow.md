@@ -55,9 +55,9 @@ This usually yields one RUN with two plans, not a plan per edited file. If the r
 
 ## Approval and execution
 
-During analysis and planning, the agent uses the host question tool as soon as a material decision about scope, compatibility, interfaces, or tradeoffs needs the user's input. It asks before assuming the decision or finalizing the plan. A design answer resolves the choice it addresses. An initial direct request to edit files, implement, verify, or test authorizes that scope.
+During analysis and planning, the agent asks early about material decisions on scope, compatibility, interfaces, or tradeoffs. The live tool descriptions and schemas guide its choice. A question can be asynchronous while independent work continues. When the answer is needed to proceed, the agent chooses a tool that waits for it. A design answer resolves the choice it addresses. An initial direct request to edit files, implement, verify, or test authorizes that scope.
 
-To execute a finalized plan from an existing RUN, review the scope in the host question and explicitly choose to execute. The agent records your answer and TAPL checks that the approval still covers the current RUN and finalized plan. A changed scope requires a new answer. Keeping the plan active, canceling, or leaving the question unanswered leaves execution on hold. [MCP approval contract](../reference/mcp.md#runs-plans-findings-and-approval)
+To execute a finalized plan from an existing RUN, review the scope in a host question and explicitly choose to execute. The agent selects a tool that returns your answer in the current turn and records your choice in TAPL. TAPL validates its own approval scope. If the scope expires or changes, the agent asks again with a new scope. A delivery acknowledgment, automatic answer, cancellation, or missing answer leaves execution on hold. [MCP approval contract](../reference/mcp.md#runs-plans-findings-and-approval)
 
 For sequential execution, start a dependency-ready task immediately before work and settle it before starting the next task:
 

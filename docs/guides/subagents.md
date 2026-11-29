@@ -8,7 +8,7 @@ non-overlapping file or directory ownership. Sequential work, shared state, and
 cross-task decisions remain on root. Strategy and profiles guide the decision;
 they do not force delegation.
 
-Codex uses `[subagents]`; Claude Code uses `[clients.claude-code.subagents]` in the same selected config file. The examples below use Codex keys. Claude uses native `Agent` and `AskUserQuestion`, with host-specific model/effort selection; see [Claude Code models and execution](../getting-started/claude-code.md#models-and-agent-execution).
+Codex uses `[subagents]`. Claude Code uses `[clients.claude-code.subagents]` in the same selected config file. The examples below use Codex keys. Claude uses native `Agent` with host-specific model and effort selection. [Claude Code models and execution](../getting-started/claude-code.md#models-and-agent-execution)
 
 For Claude Code, an observed alias with `[]` means omit `Agent.effort`. A confirmed `models.inherit = []` selection means omit both `Agent.model` and `Agent.effort`; `inherit` is excluded from `available_models`. Verify observed host capabilities and record any selection limitations rather than treating inheritance as a verified model/effort pair. In Claude dispatch metadata, use `reasoning_effort=""` for unspecified effort.
 
@@ -29,7 +29,7 @@ preference = ""
 
 On the first concrete TAPL request, the agent checks the model IDs and reasoning
 efforts exposed by its current runtime, then asks whether to use SubAgents and
-what preferences to apply, using Codex's `request_user_input` or Claude Code's `AskUserQuestion` when available. It saves the confirmed settings in the resolved
+what preferences to apply with a question tool chosen from the current session's descriptions and schemas. It saves the confirmed settings in the resolved
 configuration file and marks setup complete. TAPL never calls a provider API or
 ships an external model list for this step. `enabled = true` takes effect only
 after setup is complete. For Codex, if the runtime catalog is unavailable, setup remains
