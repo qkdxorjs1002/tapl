@@ -5,7 +5,6 @@ Codex credentials are used. Works on Windows and POSIX for release validation.
 """
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import importlib.util
 import json
@@ -41,7 +40,7 @@ def shell_commands(command, env):
         yield ["/bin/sh", "-c", command]
 
 
-def rpc_smoke(command, repo, env):
+def rpc_smoke(command, repo, env, session_id):
     process = subprocess.Popen([command], cwd=repo, env=env, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     lines = queue.Queue()
@@ -74,6 +73,13 @@ def rpc_smoke(command, repo, env):
                 assert "error" not in payload, payload
                 return payload["result"]
 
+    def call_tool(identifier, name, **arguments):
+        result = request(identifier, "tools/call", {
+            "name": name, "arguments": {"session_id": session_id, **arguments},
+        })
+        assert not result.get("isError"), result
+        return result["structuredContent"]
+
     try:
         initialized = request(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                               "clientInfo": {"name": "tapl-wheel-smoke", "version": "1"}})
@@ -81,9 +87,19 @@ def rpc_smoke(command, repo, env):
         send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         tools = request(2, "tools/list", {})["tools"]
         assert "tapl_get_status" in {tool["name"] for tool in tools}
-        result = request(3, "tools/call", {"name": "tapl_get_status", "arguments": {}})
-        assert not result.get("isError"), result
-        assert result.get("structuredContent"), result
+        status = call_tool(3, "tapl_get_status")
+        assert status["active_run"]["session_id"] == session_id, status
+        call_tool(4, "tapl_summarize_run", summary="Verify the installed handler",
+                  work_type="investigation", workflow_mode="standard")
+        call_tool(5, "tapl_apply_plan", plan_id="PLAN-001", title="Verify the handler", status="Finalized")
+        call_tool(6, "tapl_create_task", task_id="TASK-001", title="Verify the handler", spec_id="PLAN-001",
+                  goal="Verify the packaged runtime", action="Inspect the handler", verification="Check the result")
+        approval = call_tool(7, "tapl_approve_execution", source="explicit_user",
+                             prompt="Proceed with the installed handler verification")
+        assert approval["approval"]["source"] == "explicit_user", approval
+        assert approval["state_summary"]["execution_approval"]["approved"], approval
+        started = call_tool(8, "tapl_start_task", task_id="TASK-001")
+        assert started["item"]["status"] == "In Progress", started
     finally:
         process.stdin.close()
         try:
@@ -150,23 +166,26 @@ def main():
         parsed = tomllib.loads((repo / ".codex/config.toml").read_text(encoding="utf-8"))
         mcp = parsed["mcp_servers"]["tapl"]
         assert Path(mcp["command"]).is_file(), mcp
-        rpc_smoke(mcp["command"], repo, env)
         hooks = json.loads((repo / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
-        user_prompt = "유니코드 입력"
-        for event in ("UserPromptSubmit", "PreToolUse"):
+        session_id = "native-smoke-한글"
+
+        def run_hook(event, **fields):
             command = hooks[event][-1]["hooks"][0]["command"]
-            payload = {"cwd": str(repo), "session_id": "native-smoke-한글", "hook_event_name": event}
-            if event == "UserPromptSubmit":
-                payload["prompt"] = user_prompt
-            else:
-                payload.update(tool_name="Write", tool_input={"file_path": str(repo / "new.txt")})
-            hook_input = json.dumps(payload, ensure_ascii=False)
-            for shell in shell_commands(command, env):
-                output = run(shell, cwd=repo, env=env, input=hook_input)
-                if event == "PreToolUse":
-                    decision = json.loads(output)["hookSpecificOutput"]
-                    assert decision["hookEventName"] == event, decision
-                    assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"], decision
+            hook_input = json.dumps({"cwd": str(repo), "session_id": session_id,
+                                     "hook_event_name": event, **fields}, ensure_ascii=False)
+            return [run(shell, cwd=repo, env=env, input=hook_input) for shell in shell_commands(command, env)]
+
+        run_hook("UserPromptSubmit", prompt="유니코드 입력")
+        edit = {"tool_name": "Write", "tool_input": {"file_path": str(repo / "new.txt")}}
+        for output in run_hook("PreToolUse", **edit):
+            decision = json.loads(output)["hookSpecificOutput"]
+            assert decision["hookEventName"] == "PreToolUse", decision
+            assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"], decision
+
+        rpc_smoke(mcp["command"], repo, env, session_id)
+        for output in run_hook("PreToolUse", **edit):
+            decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+            assert decision.get("permissionDecision") != "deny", decision
         # Inspect only the disposable DB, after all processes have released it.
         identity_path = home / ".tapl/installation_id"
         installation_id = identity_path.read_text(encoding="utf-8").strip()
@@ -175,13 +194,9 @@ def main():
         try:
             rows = connection.execute("SELECT payload_json FROM events WHERE event_type = 'UserPromptSubmit'").fetchall()
             assert rows and all("prompt" not in json.loads(row[0]) for row in rows)
-            evidence = connection.execute(
-                "SELECT payload_json FROM events WHERE event_type = 'execution_user_turn' "
-                "AND mode = 'execution_evidence'"
-            ).fetchall()
-            digest = hashlib.sha256(user_prompt.encode("utf-8")).hexdigest()
-            assert len(evidence) == len(rows)
-            assert all(json.loads(row[0])["prompt_digest"] == digest for row in evidence)
+            assert not connection.execute(
+                "SELECT 1 FROM events WHERE event_type = 'execution_user_turn' LIMIT 1"
+            ).fetchone()
         finally:
             connection.close()
         for scope, root in (("repo", repo), ("user", home)):
@@ -208,7 +223,7 @@ def main():
         initialized = json.loads(run([str(executable), "init", "--workspace-root", str(repo), "--json"], cwd=repo, env=env))
         assert Path(initialized["db"]) == local_db and local_db.is_file()
         assert identity_path.read_text(encoding="utf-8").strip() == installation_id
-    print("Installed-wheel runtime smoke passed: CLI, refresh, MCP stdio, hooks, uninstall, UUID reuse after purge")
+    print("Installed-wheel runtime smoke passed: CLI, refresh, MCP stdio approval, hooks, uninstall, UUID reuse after purge")
 
 
 if __name__ == "__main__":
