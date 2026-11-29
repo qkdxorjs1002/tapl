@@ -107,7 +107,7 @@ taplctl install repo --client claude-code --mode enforce
 
 Hook mode is separate from Fast/Standard/Strict workflow rigor. An enforced hook is a workflow check, not a sandbox or security boundary. See [workflow](../concepts/workflow.md).
 
-The agent selects a question tool from the descriptions and schemas available in the current Codex or Claude Code session. It can ask asynchronously and wait for the actual answer. If a suitable tool is unavailable, the agent can ask in chat. The agent records explicit execution authorization through MCP. For Codex Default mode, the managed configuration enables `features.default_mode_request_user_input`. [Approval and execution](../concepts/workflow.md#approval-and-execution)
+If the next stage, the user's intent, or a material choice is unresolved, the agent selects a question tool from the descriptions and schemas available in Codex or Claude Code. It waits for the actual answer, including when the question is asynchronous. If a suitable tool is unavailable, it can ask in chat. For Codex Default mode, the managed configuration enables `features.default_mode_request_user_input`. [Approval and execution](../concepts/workflow.md#approval-and-execution)
 
 After an upgrade, an existing hosted approval can require confirmation again if TAPL cannot verify its link to the current RUN and finalized plans.
 

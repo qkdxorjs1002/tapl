@@ -898,7 +898,7 @@ class TaplRuntimeTests(unittest.TestCase):
             "Planning must happen before implementation",
             "Obtain explicit user confirmation for material design choices before finalizing.",
             "During analysis and planning, use an available host question tool",
-            "Ask before assuming the choice or finalizing the plan",
+            "Ask when the next stage, intent, or a material choice is unresolved",
             "A design answer authorizes only the choice asked",
             "batch up to three short questions",
             "Scout: no edits/tests, external research/TAPL history, or plan/tasks",

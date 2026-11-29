@@ -545,7 +545,7 @@ def test_non_planning_plan_without_tasks_offers_execution_or_completion() -> Non
                 "name": "decide-after-plan",
                 "reason": (
                     "Ensure all topic plans are stored before task design. Finish the run for analysis or reporting scope; "
-                    "create a task only when execution was explicitly requested."
+                    "create a task when the user clearly asks to proceed. Ask if the next stage is undecided."
                 ),
             }
         ]

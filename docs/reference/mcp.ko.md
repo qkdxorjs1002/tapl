@@ -162,7 +162,9 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 `tapl_split_run`의 키는 1–100자이며 영문·숫자로 시작하고 이후 영문·숫자·`.`·`_`·`-`를 허용합니다. 뒤의 키를 의존 대상으로 지정할 수 없습니다. 하나의 결과에 대한 요구 사항은 같은 주제 계획에 유지합니다.
 
-사용자가 구현·수정·테스트·검증을 명시적으로 지시하거나 채팅에서 확정 계획의 실행을 승인하면, Agent는 `source="explicit_user"`와 승인받은 범위를 담은 `prompt`로 `tapl_approve_execution`을 호출합니다. 실행 승인이 필요하면 `tapl_get_next` 또는 쓰기 응답의 `state_summary.execution_confirmation`을 확인합니다. `finalize_plan`에서는 실행할 계획을 확정합니다. `awaiting_user`에서는 `scope`를 확보한 뒤 사용할 수 있는 호스트 질문 도구로 묻습니다. 자동 답변은 끕니다. 명시적인 긍정 답변을 받으면 범위를 `prompt`에 요약하고 `source="request_user_input"`과 질문 전에 받은 값을 `approval_scope`로 전달합니다. TAPL은 현재 세션·RUN·계획에 해당하는 범위인지 확인합니다. 계획이 바뀌거나 실행이 거절되면 현재 범위에 대한 승인을 받습니다. 전송 확인, 취소, 시간 초과 또는 미응답 시에는 실행을 보류합니다.
+대화에서 사용자의 지시와 범위가 분명하면 계획을 확정한 뒤 `source="explicit_user"`와 승인 범위를 담은 `prompt`로 `tapl_approve_execution`을 호출합니다. 예를 들어 특정 배포를 논의하다가 ‘배포해줘’라고 하면 충분합니다. Agent는 승인을 기록하고 별도 재확인 없이 진행합니다.
+
+실행 여부가 정해지지 않았으면 `tapl_get_next` 또는 쓰기 응답의 `state_summary.execution_confirmation`을 확인합니다. `finalize_plan`에서는 실행할 계획을 확정합니다. `awaiting_user`에서는 `scope`를 확보한 뒤 질문합니다. 자동 답변은 끕니다. 호스트 도구로 긍정 답변을 받으면 범위를 `prompt`에 요약하고 `source="request_user_input"`과 질문 전에 받은 `approval_scope`로 `tapl_approve_execution`을 호출합니다. TAPL은 현재 세션·RUN·계획에 해당하는 범위인지 확인합니다. 계획이 바뀌거나 실행이 거절되면 현재 범위에 대한 승인이 필요합니다. 전송 확인, 취소, 시간 초과 또는 미응답 시에는 실행을 보류합니다.
 
 ## 작업과 병렬 배치
 

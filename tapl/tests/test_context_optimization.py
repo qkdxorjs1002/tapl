@@ -68,11 +68,14 @@ def test_compact_history_guidance_keeps_workflow_gates():
     for contract in (
         "never print the full tool catalog",
         "Execution approval is required",
-        "Treat design direction, agreement, and plan edits as planning",
+        "Agreement on a design or plan authorizes that choice",
         "During analysis and planning, use an available host question tool",
         "Wait for the user's explicit affirmative answer",
         "Disable automatic answers",
-        "explicit approval in chat, call `tapl_approve_execution`",
+        "'deploy it' authorizes that deployment",
+        "Ask when the next stage, intent, or a material choice is unresolved",
+        "moving from analysis to planning and from plans to tasks and implementation",
+        "Skip re-confirmation",
         "inspect original sources", "atomic `tapl_dispatch_tasks`",
         "Finish, inspect memory, then archive separately",
         "tapl_get_item(compact=true)", "full formatted bodies remain available",
@@ -109,7 +112,8 @@ def test_context_points_to_question_tool_without_exposing_scope_to_user(tmp_path
         confirmation = execution_evidence.confirmation_state(conn)
         packet = context.build_context(conn, event="UserPromptSubmit", settings=settings)
         rendered = context.format_context(packet)
-        assert "Record approval if the user already explicitly requested or authorized" in rendered
+        assert "Record a clear instruction to proceed with `tapl_approve_execution`" in rendered
+        assert "If execution is still undecided" in rendered
         assert "capture execution_confirmation.scope before asking" in rendered
         assert confirmation["scope"] not in rendered
         helper = context.build_context(

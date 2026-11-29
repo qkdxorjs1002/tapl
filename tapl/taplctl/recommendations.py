@@ -87,7 +87,7 @@ def next_recommendations(
                 "decide-after-plan",
                 (
                     "Ensure all topic plans are stored before task design. Finish the run for analysis or reporting scope; "
-                    "create a task only when execution was explicitly requested."
+                    "create a task when the user clearly asks to proceed. Ask if the next stage is undecided."
                 ),
             )
         ]
@@ -232,8 +232,9 @@ def planning_confirmation_recommendation() -> dict[str, str]:
     return recommendation(
         "confirm-after-plan",
         (
-            "Report the plan and keep it active for planning-only work. If the next stage requires a decision, "
-            "ask with the host question tool and wait. Do not finish or archive before the user chooses closure."
+            "Report the plan and keep it active for planning-only work. Follow a clear instruction to proceed with "
+            "the next stage. If that choice is unresolved, ask with a host question tool and wait. "
+            "Do not finish or archive before the user chooses closure."
         ),
     )
 

@@ -190,13 +190,17 @@ def test_mcp_describes_question_capabilities_and_records_scope(tmp_path, host):
             assert "Use an asynchronous question if independent work can continue" in policy
             assert "A delivery acknowledgment leaves the question pending" in policy
             assert "with source `explicit_user` and the approved scope in `prompt`" in policy
+            assert "A clear instruction to proceed authorizes its scope in context" in policy
+            assert "'deploy it' authorizes that deployment" in policy
+            assert "Ask when the next stage, intent, or a material choice is unresolved" in policy
             assert "source `request_user_input`" in policy
             assert "AskUserQuestion" not in policy
             assert "request_user_input" not in policy.replace("source `request_user_input`", "")
             approval_action = next(action for action in next_result["recommendations"]
                                    if action["name"] == "approve-execution")
             assert approval_action["tool"] == "tapl_approve_execution"
-            assert "Record approval if the user already explicitly requested or authorized" in approval_action["reason"]
+            assert "Record a clear instruction to proceed with `tapl_approve_execution`" in approval_action["reason"]
+            assert "If execution is still undecided" in approval_action["reason"]
             question = next_result["state_summary"]["execution_confirmation"]
             assert question["state"] == "awaiting_user" and "command" not in question
             approval = {"prompt": "Update only a.py as approved", "source": "request_user_input", **args}
@@ -209,9 +213,9 @@ def test_mcp_describes_question_capabilities_and_records_scope(tmp_path, host):
             assert state["execution_approval"]["approved"]
             assert "execution_confirmation" not in state
             assert not (await client.call_tool("tapl_start_task", {"task_id": "TASK-001", **args})).is_error
-            app.apply_plan("PLAN-001", affected_files="b.py")
+            app.apply_plan("PLAN-001", objective="Deploy the API to staging")
             chat_approval = await client.call_tool("tapl_approve_execution", {
-                "prompt": "Proceed with the revised plan for b.py", "source": "explicit_user", **args,
+                "prompt": "Deploy the API to staging", "source": "explicit_user", **args,
             })
             assert not chat_approval.is_error
             assert chat_approval.structured_content["approval"]["source"] == "explicit_user"

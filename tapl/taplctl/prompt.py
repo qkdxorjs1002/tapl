@@ -163,7 +163,7 @@ APPROVAL_FIELDS = (
     FieldSpec(
         "source",
         "--source",
-        "Approval origin: explicit_user, request_user_input (a confirmed answer through a host question tool), or unspecified.",
+        "Approval origin: explicit_user (an instruction clear in context) or request_user_input (an affirmative host-tool answer).",
         "defaults to explicit_user for new approvals",
         "Source",
     ),
@@ -619,12 +619,12 @@ def mixed_in_progress_state_remediation() -> str:
 
 
 def execution_approval_rejected_remediation() -> str:
-    return "Resolve scope with the user, then set approval before starting or continuing task execution."
+    return "Record a later instruction that authorizes execution, or ask if the current intent is unresolved."
 
 
 def execution_approval_missing_remediation() -> str:
     return (
-        "Verify the current execution scope and host confirmation state before using `tapl_approve_execution`."
+        "Record a clear instruction to proceed with `tapl_approve_execution`. If the next step is undecided, ask."
     )
 
 
@@ -672,8 +672,8 @@ def decide_after_plan_next_action() -> str:
     return (
         "Ensure all independent topics have distinct stored plans before task design; judge the user's requested scope directly. "
         "For design or plan revisions, report the plan and keep the run active. For analysis or reporting scope, finish "
-        "without executable tasks when no decisions remain. For explicit execution, create tasks and follow the current "
-        "approval gate before starting. Resolve material decisions with an available host question tool before relying on them."
+        "without executable tasks when no decisions remain. If the user clearly asks to proceed, record approval and "
+        "create tasks. Ask with an available host question tool when the next stage, intent, or a material choice is unresolved."
     )
 
 
@@ -686,7 +686,7 @@ def approval_rejected_next_action() -> str:
 
 def approval_missing_next_action() -> str:
     return (
-        "Execution approval is missing. Follow the current approval gate if the user explicitly requests execution."
+        "Execution approval is missing. Record a clear instruction to proceed in context with `tapl_approve_execution`."
     )
 
 
@@ -694,9 +694,9 @@ def execution_confirmation_next_action(confirmation: dict[str, Any]) -> str:
     if confirmation["state"] == "finalize_plan":
         return "Execution is on hold. If execution is requested, finalize the intended plans before recording approval."
     return (
-        "Execution is on hold. Record approval if the user already explicitly requested or authorized the "
-        "finalized plans. Otherwise, capture execution_confirmation.scope before asking with an available host "
-        "question tool and wait for the user's explicit answer."
+        "Execution is on hold. Record a clear instruction to proceed with `tapl_approve_execution`. "
+        "If execution is still undecided, capture execution_confirmation.scope before asking with an available host "
+        "question tool and wait for the answer."
     )
 
 
@@ -1043,16 +1043,15 @@ def mcp_server_instructions(
 
 def context_execution_approval_guidance() -> str:
     return (
-        "Execution approval is required before durable edits or task execution. Treat design direction, agreement, "
-        "and plan edits as planning. Finalize the plans. For a direct edit, implementation, verification or test "
-        "request or explicit approval in chat, call `tapl_approve_execution` with source `explicit_user` and the "
-        "approved scope in `prompt`.\n\n"
-        "If approval is missing, capture `state_summary.execution_confirmation.scope` before asking. Keep it internal. "
-        "Use live tool descriptions and schemas to choose a question tool, or ask in chat. Present the plans and "
-        "offer execution or continued planning. Disable automatic answers. Wait for the user's explicit affirmative "
-        "answer. For a tool answer, record source `request_user_input`, a scope summary, and the captured "
-        "`approval_scope`. Record explicit rejection with `tapl_reject_execution`. Delivery alone, timeout, "
-        "cancellation, or silence leaves execution on hold. If plans change, capture the new scope and ask again."
+        "Execution approval is required before durable edits or task execution. Agreement on a design or plan "
+        "authorizes that choice. A clear instruction to proceed authorizes its scope in context. After discussing "
+        "a deployment, 'deploy it' authorizes that deployment. Finalize plans and call `tapl_approve_execution` "
+        "with source `explicit_user` and the approved scope in `prompt`. Skip re-confirmation.\n\n"
+        "If execution is undecided, present the plans and capture `state_summary.execution_confirmation.scope` "
+        "before asking. Keep it internal. Disable automatic answers. Wait for the user's explicit affirmative answer. "
+        "For a tool answer, record source `request_user_input`, the scope summary and captured `approval_scope`. "
+        "Record rejection with `tapl_reject_execution`. Delivery, timeout, cancellation or silence leaves execution "
+        "on hold. If scope changes, use current authorization or ask about the new scope."
     )
 
 
@@ -1101,8 +1100,9 @@ def planning_question_reminder() -> str:
 
 def planning_approval_guidance() -> str:
     return _host_policy(
-        planning_question_reminder() + " Ask before assuming the choice or finalizing the plan. Use the tool's "
-        "description and schema. Offer 2-3 distinct options and batch up to three short questions when supported. "
+        planning_question_reminder() + " Ask when the next stage, intent, or a material choice is unresolved. "
+        "This includes moving from analysis to planning and from plans to tasks and implementation. "
+        "Use live tool descriptions and schemas. Offer 2-3 distinct options and batch up to three short questions when supported. "
         "Use an asynchronous question if independent work can continue. Otherwise wait for the answer. A delivery "
         "acknowledgment leaves the question pending. Use chat if no suitable tool is available. A design answer "
         "authorizes only the choice asked. Skip resolved choices and routine details."

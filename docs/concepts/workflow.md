@@ -55,9 +55,9 @@ This usually yields one RUN with two plans, not a plan per edited file. If the r
 
 ## Approval and execution
 
-During analysis and planning, the agent asks early about material decisions on scope, compatibility, interfaces, or tradeoffs. The live tool descriptions and schemas guide its choice. A question can be asynchronous while independent work continues. When the answer is needed to proceed, the agent chooses a tool that waits for it. A design answer resolves the choice it addresses. An initial direct request to edit files, implement, verify, or test authorizes that scope.
+The agent uses a host question tool when the next stage is undecided, the request is ambiguous, or the user needs to choose between material options. This applies when moving from analysis to planning or from a plan to tasks and implementation. The agent can ask asynchronously while independent work continues. A design answer authorizes the choice it addresses.
 
-The agent records explicit execution authorization with the TAPL approval tool. A direct request or a clear approval in chat can authorize the finalized scope, including when you resume an existing RUN. If authorization is missing, the agent asks about the finalized plans and waits for your explicit answer. A delivery acknowledgment, automatic answer, cancellation, or missing answer leaves execution on hold. Approval applies to the current RUN and plans. If the scope changes, the agent requests approval for the updated plans. [MCP approval contract](../reference/mcp.md#runs-plans-findings-and-approval)
+A clear instruction to proceed authorizes the action in context. After discussing a specific deployment, “deploy it” authorizes that deployment. The agent records approval with `tapl_approve_execution` and continues without asking again. When execution is undecided, the agent presents the finalized plans and waits for an affirmative answer. Delivery acknowledgment, automatic answers, cancellation, and silence leave execution on hold. Approval applies to the current RUN and plans. If the scope changes, the updated scope requires authorization. [MCP approval contract](../reference/mcp.md#runs-plans-findings-and-approval)
 
 For sequential execution, start a dependency-ready task immediately before work and settle it before starting the next task:
 

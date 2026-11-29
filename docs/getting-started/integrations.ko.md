@@ -107,7 +107,7 @@ taplctl install repo --client claude-code --mode enforce
 
 Hook 모드와 Fast/Standard/Strict 워크플로 엄격도는 별개입니다. Enforce hook은 워크플로 검사이며 sandbox나 보안 경계가 아닙니다. [워크플로](../concepts/workflow.ko.md)를 참고하세요.
 
-Agent는 현재 Codex 또는 Claude Code 세션에서 사용할 수 있는 도구의 설명과 스키마를 보고 질문 도구를 고릅니다. 비동기로 질문한 경우 실제 답변을 기다립니다. 적합한 도구가 없으면 채팅으로 물을 수 있습니다. Agent는 명시적인 실행 승인을 MCP로 기록합니다. 관리 설정은 Codex Default 모드에서 `features.default_mode_request_user_input`을 켭니다. [승인과 실행](../concepts/workflow.ko.md#승인과-실행)
+다음 단계, 사용자의 의도 또는 중요한 선택지가 정해지지 않았으면 Agent는 Codex나 Claude Code에서 사용할 수 있는 도구의 설명과 스키마를 보고 질문 도구를 고릅니다. 비동기로 질문한 경우에도 실제 답변을 기다립니다. 적합한 도구가 없으면 채팅으로 물을 수 있습니다. 관리 설정은 Codex Default 모드에서 `features.default_mode_request_user_input`을 켭니다. [승인과 실행](../concepts/workflow.ko.md#승인과-실행)
 
 업그레이드 후 TAPL이 기존 실행 승인과 현재 RUN·확정 계획의 연결을 검증할 수 없으면 다시 확인해야 할 수 있습니다.
 

@@ -1190,7 +1190,7 @@ def _create_server(
             min_length=1, max_length=64,
         )] = None,
     ) -> dict[str, Any]:
-        """Record the user's explicit execution approval. Use source=explicit_user for authorization given in chat, including a direct request to implement, edit, test or verify. For an affirmative host question answer, use source=request_user_input and the approval_scope captured before asking."""
+        """Record the user's authorization to execute. Use source=explicit_user when the conversation makes the instruction and scope clear, such as 'deploy it' after discussing a deployment. For an affirmative host question answer, use source=request_user_input and the approval_scope captured before asking."""
 
         return await call_application_write(
             application,
