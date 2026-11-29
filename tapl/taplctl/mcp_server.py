@@ -1185,12 +1185,12 @@ def _create_server(
         source: Annotated[ApprovalSource, Field(description=tapl_prompt.field_help("approval", "source"))] = "explicit_user",
         session_id: SessionId = None,
         approval_scope: Annotated[str | None, Field(
-            description="Required when confirming a managed RUN through the host question tool. "
-            "Copy execution_confirmation.scope before asking and pass it only after the user's explicit approval.",
+            description="Required for source=request_user_input. Copy execution_confirmation.scope before asking "
+            "and pass it after the user's explicit approval. The scope identifies the current RUN and plans.",
             min_length=1, max_length=64,
         )] = None,
     ) -> dict[str, Any]:
-        """Record explicit execution approval. For an initial direct implementation request, use source=explicit_user and the exact current user request. For an existing plan, choose an available host question tool that returns the user's answer in the current turn. Record the explicit affirmative answer with source=request_user_input and the approval_scope captured before asking."""
+        """Record the user's explicit execution approval. Use source=explicit_user for authorization given in chat, including a direct request to implement, edit, test or verify. For an affirmative host question answer, use source=request_user_input and the approval_scope captured before asking."""
 
         return await call_application_write(
             application,

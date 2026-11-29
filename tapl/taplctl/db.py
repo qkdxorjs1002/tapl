@@ -869,10 +869,7 @@ def activate_next_queued_run(
         """,
         (now, candidate["id"]),
     )
-    run = active_run(conn)
-    if run is not None:
-        execution_evidence.inherit_archive_hold(conn, run)
-    return run
+    return active_run(conn)
 
 
 def split_active_run(
@@ -1131,9 +1128,7 @@ def _ensure_active_run(
         if existing:
             return existing
         raise
-    run = require_run_owner(conn, run_id)
-    execution_evidence.inherit_archive_hold(conn, run)
-    return run
+    return require_run_owner(conn, run_id)
 
 
 def update_active_run_summary(
@@ -2721,24 +2716,20 @@ def record_approval(
         run = require_run_owner(conn, run_id) if run_id else active_run(conn)
         if not run:
             raise ValueError("no active workflow run for approval")
-        proof = None
+        scope = None
         if kind == DEFAULT_APPROVAL_KIND and decision == "approved":
-            proof = execution_evidence.approval_proof(conn, run, prompt, source, approval_scope)
-            if proof is not None:
+            scope = execution_evidence.approval_plan_scope(conn, run, source, approval_scope)
+            if scope is not None:
                 previous = latest_approval(conn, kind=kind, run_id=run["id"])
-                if execution_evidence.effective(conn, run, previous):
+                if execution_evidence.effective(conn, run, previous, allow_unbound=False):
                     return previous
-        # Keep the summary from a question, or the turn reference for a direct
-        # request whose exact input is only needed to check the original digest.
-        turn_id = (proof or {}).get("turn_event_id")
-        saved_prompt = f"Host user turn {turn_id}" if turn_id is not None else prompt
         cursor = conn.execute(
             "INSERT INTO approvals(run_id, kind, prompt, decision, source, decided_at) VALUES(?,?,?,?,?,?)",
-            (run["id"], kind, saved_prompt, decision, source, utc_now()),
+            (run["id"], kind, prompt, decision, source, utc_now()),
         )
         approval_id = cursor.lastrowid
-        if proof:
-            execution_evidence.bind_approval(conn, run, approval_id, proof)
+        if scope is not None:
+            execution_evidence.bind_approval(conn, run, approval_id, scope)
         return conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone()
 
 

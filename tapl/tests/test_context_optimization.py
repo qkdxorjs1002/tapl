@@ -72,7 +72,7 @@ def test_compact_history_guidance_keeps_workflow_gates():
         "During analysis and planning, use an available host question tool",
         "Wait for the user's explicit affirmative answer",
         "Disable automatic answers",
-        "the exact current user request as `prompt`",
+        "explicit approval in chat, call `tapl_approve_execution`",
         "inspect original sources", "atomic `tapl_dispatch_tasks`",
         "Finish, inspect memory, then archive separately",
         "tapl_get_item(compact=true)", "full formatted bodies remain available",
@@ -109,8 +109,8 @@ def test_context_points_to_question_tool_without_exposing_scope_to_user(tmp_path
         confirmation = execution_evidence.confirmation_state(conn)
         packet = context.build_context(conn, event="UserPromptSubmit", settings=settings)
         rendered = context.format_context(packet)
-        assert "Choose an available host question tool that returns the user's answer in the current turn" in rendered
-        assert "Capture execution_confirmation.scope before asking" in rendered
+        assert "Record approval if the user already explicitly requested or authorized" in rendered
+        assert "capture execution_confirmation.scope before asking" in rendered
         assert confirmation["scope"] not in rendered
         helper = context.build_context(
             conn, event="UserPromptSubmit", settings=settings, payload={"agent_id": "helper"},
@@ -127,7 +127,7 @@ def test_new_unsummarized_run_context_skips_host_execution_guard(tmp_path):
     settings = config.load(start=tmp_path)
     with db.connect(workspace["db"], session_id="root") as conn:
         db.ensure_active_run(conn)
-        execution_evidence.observe_user_prompt(conn, {"prompt": "Explain this term"})
+        db.record_event(conn, event_type="UserPromptSubmit")
         packet = context.build_context(conn, event="UserPromptSubmit", settings=settings)
     assert "Execution is on hold" not in context.format_context(packet)
     assert "TAPL-APPROVE" not in context.format_context(packet)

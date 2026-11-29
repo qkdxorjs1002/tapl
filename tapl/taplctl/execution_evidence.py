@@ -6,7 +6,6 @@ from contextlib import nullcontext
 import hashlib
 import json
 import sqlite3
-from typing import Any
 
 from . import db
 
@@ -14,7 +13,7 @@ from . import db
 # Ordinary host hook events use observe/enforce. Internal evidence is written
 # only by the corresponding transition, in the same transaction as its subject.
 _MODE = "execution_evidence"
-_TURN = "execution_user_turn"
+_LEGACY_TURN = "execution_user_turn"
 _HOLD = "execution_scope_held"
 _BINDING = "execution_approval_bound"
 _START = "execution_task_started"
@@ -53,25 +52,12 @@ def mark_hold(conn: sqlite3.Connection, run: sqlite3.Row, *, renew: bool = False
         _write(conn, run, _HOLD, {})
 
 
-def inherit_archive_hold(conn: sqlite3.Connection, run: sqlite3.Row) -> None:
-    if is_held(conn, run):
-        mark_hold(conn, run)
-        return
-    previous = conn.execute(
-        "SELECT r.* FROM workflow_runs r LEFT JOIN archives a ON a.run_id=r.id "
-        "WHERE r.session_id=? AND r.status='archived' "
-        "ORDER BY r.archived_at DESC, a.rowid DESC, r.rowid DESC LIMIT 1", (run["session_id"],),
-    ).fetchone()
-    if previous is not None and is_held(conn, previous):
-        approval = db.latest_approval(conn, run_id=previous["id"])
-        if not effective(conn, previous, approval):
-            mark_hold(conn, run)
-
-
 def _managed(conn: sqlite3.Connection, run: sqlite3.Row) -> bool:
-    return is_held(conn, run) or conn.execute(
+    if is_held(conn, run) or _event(conn, run, _BINDING) is not None:
+        return True
+    return conn.execute(
         "SELECT 1 FROM events WHERE session_id=? AND (event_type='UserPromptSubmit' "
-        "OR (event_type=? AND mode=?)) LIMIT 1", (run["session_id"], _TURN, _MODE),
+        "OR (event_type=? AND mode=?)) LIMIT 1", (run["session_id"], _LEGACY_TURN, _MODE),
     ).fetchone() is not None
 
 
@@ -94,106 +80,50 @@ def _scope(conn: sqlite3.Connection, run: sqlite3.Row) -> str | None:
     return _digest(json.dumps(material, ensure_ascii=False, separators=(",", ":")))
 
 
-def observe_user_prompt(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
-    """Called only by the root UserPromptSubmit hook. Never retain prompt text."""
-    with (nullcontext() if conn.in_transaction else conn):
-        if not conn.in_transaction:
-            conn.execute("BEGIN IMMEDIATE")
-        run = db.active_run(conn)
-        if run is None:
-            raise ValueError("no active RUN for host user turn")
-        inherit_archive_hold(conn, run)
-        prompt = payload.get("prompt")
-        data: dict[str, str] = {}
-        if isinstance(prompt, str) and prompt.strip():
-            data["prompt_digest"] = _digest(prompt)
-        turn_id = payload.get("turn_id")
-        if isinstance(turn_id, str) and turn_id:
-            data["turn_id"] = turn_id
-            previous = _event(conn, run, _TURN)
-            if previous is not None and json.loads(previous["payload_json"]) == data:
-                return
-        _write(conn, run, _TURN, data)
-
-
-def effective(conn: sqlite3.Connection, run: sqlite3.Row, approval: sqlite3.Row | None) -> bool:
+def effective(
+    conn: sqlite3.Connection, run: sqlite3.Row, approval: sqlite3.Row | None, *, allow_unbound: bool = True,
+) -> bool:
     if approval is None or approval["decision"] != "approved":
         return False
-    if not _managed(conn, run):
-        return True
     binding = _event(conn, run, _BINDING)
     if binding is None:
-        return False
+        return allow_unbound and not _managed(conn, run)
     data = json.loads(binding["payload_json"])
     return data["approval_id"] == approval["id"] and data["scope"] == _scope(conn, run)
 
 
-def _direct_turn(conn: sqlite3.Connection, run: sqlite3.Row, turn: sqlite3.Row | None) -> bool:
-    if turn is None or is_held(conn, run) or run["work_type"] not in ("implementation", "mixed"):
-        return False
-    if run["request_summary"] == db.DEFAULT_REQUEST_SUMMARY or db.latest_approval(conn, run_id=run["id"]):
-        return False
-    first_id = conn.execute(
-        "SELECT min(id) FROM events WHERE run_id=? AND event_type=? AND mode=?",
-        (run["id"], _TURN, _MODE),
-    ).fetchone()[0]
-    return turn["id"] == first_id and bool(json.loads(turn["payload_json"]).get("prompt_digest"))
-
-
 def confirmation_state(conn: sqlite3.Connection) -> dict[str, str] | None:
     run = db.active_run(conn)
-    if run is None or run["request_summary"] == db.DEFAULT_REQUEST_SUMMARY or not _managed(conn, run):
+    if run is None or run["request_summary"] == db.DEFAULT_REQUEST_SUMMARY:
         return None
     if effective(conn, run, db.latest_approval(conn, run_id=run["id"])):
         return None
-    turn = _event(conn, run, _TURN)
-    if _direct_turn(conn, run, turn):
-        return None
     scope = _scope(conn, run)
-    if not scope:
+    if scope is not None:
+        return {"state": "awaiting_user", "scope": scope}
+    if _managed(conn, run):
         return {"state": "finalize_plan"}
-    return {"state": "awaiting_user", "scope": _question_scope(scope, turn)}
+    return None
 
 
-def _question_scope(scope: str, turn: sqlite3.Row | None) -> str:
-    return _digest(json.dumps([scope, turn["id"] if turn is not None else None]))
-
-
-def approval_proof(
-    conn: sqlite3.Connection, run: sqlite3.Row, prompt: str, source: str, approval_scope: str | None,
-) -> dict[str, Any] | None:
-    if not _managed(conn, run):
-        return None
+def approval_plan_scope(
+    conn: sqlite3.Connection, run: sqlite3.Row, source: str, approval_scope: str | None,
+) -> str | None:
+    """Validate the plan referenced by an agent-recorded approval."""
     if run["status"] != "active":
         raise ValueError("execution approval requires the active RUN")
     scope = _scope(conn, run)
-    if not scope:
+    from_question = source == "request_user_input"
+    if scope is None and (from_question or approval_scope is not None or _managed(conn, run)):
         raise ValueError("Finalize the current RUN's plans before recording execution approval.")
-    turn = _event(conn, run, _TURN)
-    if source == "request_user_input":
-        if approval_scope != _question_scope(scope, turn):
-            raise ValueError("Execution approval needs the current approval_scope captured before the question. "
-                             "Capture the current scope and ask again with a host question tool that returns the answer in the current turn.")
-        # The Agent records the user's real tool answer. This check binds its
-        # record to the plans and turn, independent of the source of the answer.
-        return {"scope": scope}
-    if turn:
-        data = json.loads(turn["payload_json"])
-        direct = False
-        if source == "explicit_user" and data.get("prompt_digest") == _digest(prompt):
-            direct = _direct_turn(conn, run, turn)
-            if not direct:
-                previous = _event(conn, run, _BINDING)
-                direct = (previous is not None and json.loads(previous["payload_json"])["turn_event_id"] == turn["id"]
-                          and effective(conn, run, db.latest_approval(conn, run_id=run["id"])))
-        if direct:
-            return {"turn_event_id": turn["id"], "scope": scope}
-    raise ValueError("Execution approval requires a verified direct user request or the user's explicit "
-                     "approval through a host question tool for this RUN and plan.")
+    if (from_question or approval_scope is not None) and approval_scope != scope:
+        raise ValueError("Execution approval needs the current approval_scope captured before asking the user. "
+                         "Capture the current scope and ask again for the updated plans.")
+    return scope
 
 
-def bind_approval(conn: sqlite3.Connection, run: sqlite3.Row, approval_id: int, proof: dict) -> None:
-    _write(conn, run, _BINDING, {"approval_id": approval_id, **proof})
+def bind_approval(conn: sqlite3.Connection, run: sqlite3.Row, approval_id: int, scope: str) -> None:
+    _write(conn, run, _BINDING, {"approval_id": approval_id, "scope": scope})
 
 
 def require_approval(

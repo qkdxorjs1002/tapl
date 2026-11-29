@@ -122,7 +122,6 @@ def _handle_event(
 
     if event == "UserPromptSubmit" and not helper:
         db.ensure_active_run(conn, request_summary=db.DEFAULT_REQUEST_SUMMARY)
-        execution_evidence.observe_user_prompt(conn, payload)
 
     compact_start = event == "SessionStart" and payload.get("source") == "compact"
     if not claude and (event == "PostCompact" or compact_start):

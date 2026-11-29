@@ -692,11 +692,11 @@ def approval_missing_next_action() -> str:
 
 def execution_confirmation_next_action(confirmation: dict[str, Any]) -> str:
     if confirmation["state"] == "finalize_plan":
-        return "Execution is on hold. If execution is requested, finalize the intended plan before asking for approval."
+        return "Execution is on hold. If execution is requested, finalize the intended plans before recording approval."
     return (
-        "Execution is on hold. Capture execution_confirmation.scope before asking about the finalized plan. "
-        "Choose an available host question tool that returns the user's answer in the current turn. "
-        "Wait for explicit approval before recording it."
+        "Execution is on hold. Record approval if the user already explicitly requested or authorized the "
+        "finalized plans. Otherwise, capture execution_confirmation.scope before asking with an available host "
+        "question tool and wait for the user's explicit answer."
     )
 
 
@@ -1044,15 +1044,15 @@ def mcp_server_instructions(
 def context_execution_approval_guidance() -> str:
     return (
         "Execution approval is required before durable edits or task execution. Treat design direction, agreement, "
-        "and plan edits as planning. For an initial direct edit, implementation, verification or test request, use "
-        "`tapl_approve_execution` with source `explicit_user` and the exact current user request as `prompt`.\n\n"
-        "After analysis or planning, capture `state_summary.execution_confirmation.scope` before asking. "
-        "Choose from live tool descriptions and schemas a tool that returns the answer in the current turn. "
-        "Show the finalized scope and offer execution or continued planning. Disable automatic answers. "
-        "Wait for the user's explicit affirmative answer. Record it with `tapl_approve_execution`, "
-        "source `request_user_input`, a scope summary as `prompt`, and the captured `approval_scope`. "
-        "Keep the scope internal. Record explicit rejection with `tapl_reject_execution`. Delivery alone, timeout, "
-        "cancellation, or no suitable tool or answer keeps execution on hold. If the scope changes, capture it and ask again."
+        "and plan edits as planning. Finalize the plans. For a direct edit, implementation, verification or test "
+        "request or explicit approval in chat, call `tapl_approve_execution` with source `explicit_user` and the "
+        "approved scope in `prompt`.\n\n"
+        "If approval is missing, capture `state_summary.execution_confirmation.scope` before asking. Keep it internal. "
+        "Use live tool descriptions and schemas to choose a question tool, or ask in chat. Present the plans and "
+        "offer execution or continued planning. Disable automatic answers. Wait for the user's explicit affirmative "
+        "answer. For a tool answer, record source `request_user_input`, a scope summary, and the captured "
+        "`approval_scope`. Record explicit rejection with `tapl_reject_execution`. Delivery alone, timeout, "
+        "cancellation, or silence leaves execution on hold. If plans change, capture the new scope and ask again."
     )
 
 

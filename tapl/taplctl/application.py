@@ -199,11 +199,10 @@ class WorkflowApplication:
         confirmation = state["execution_confirmation"] or {}
         if actions and actions[0]["name"] == "approve-execution":
             if confirmation.get("state") == "awaiting_user":
-                actions[0] = {"name": "await-user-confirmation",
-                              "reason": prompt.execution_confirmation_next_action(confirmation)}
+                actions[0]["reason"] = prompt.execution_confirmation_next_action(confirmation)
             elif confirmation.get("state") == "finalize_plan":
                 actions[0] = {"name": "apply-plan",
-                              "reason": "Finalize the requested plans before asking the user to authorize execution."}
+                              "reason": "Finalize the requested plans before recording execution approval."}
         if not settings.subagents.setup_complete and not state.get("active_batches"):
             actions.insert(0, {
                 "name": "configure-subagents",

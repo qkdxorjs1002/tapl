@@ -69,16 +69,22 @@ def test_native_edit_gate_requires_approval_and_started_task(tmp_path, run_hook)
         assert "prompt" not in json.loads(saved["payload_json"])
 
 
-def test_duplicate_root_hooks_and_helper_prompts_preserve_first_user_turn(tmp_path, run_hook):
-    request = "Implement the handler update."
-    run_hook("UserPromptSubmit", prompt=request, turn_id="root")
+def test_prompt_hooks_leave_approval_recording_to_the_agent(tmp_path, run_hook):
+    run_hook("UserPromptSubmit", prompt="Review the handler update.", turn_id="root")
     app = WorkflowApplication(tmp_path, session_id=SESSION_ID)
-    app.summarize_run("Implement the handler update", work_type="implementation")
+    app.summarize_run("Verify the handler update", work_type="investigation")
     app.apply_plan("PLAN-001", title="Update handler", status="Finalized")
+    scope = app.get_next()["state_summary"]["execution_confirmation"]["scope"]
 
-    run_hook("UserPromptSubmit", mode="observe", prompt=request, turn_id="root")
+    run_hook("UserPromptSubmit", mode="observe", prompt="Verify it now.", turn_id="follow-up")
     run_hook("UserPromptSubmit", prompt="An unrelated request", turn_id="helper", agent_id="helper")
-    assert app.record_approval(decision="approved", prompt=request, source="explicit_user")["ok"]
+    state = app.get_next()["state_summary"]
+    assert state["execution_confirmation"]["scope"] == scope
+    assert state["execution_approval"]["state"] == "missing"
+    with closing(db.connect(db.local_db_path(tmp_path), session_id=SESSION_ID)) as conn:
+        assert not conn.execute("SELECT 1 FROM events WHERE event_type='execution_user_turn'").fetchone()
+    recorded = app.record_approval(decision="approved", prompt="Verify the handler", source="explicit_user")
+    assert recorded["approval"]["prompt"] == "Verify the handler"
 
 
 def test_enforce_allows_waiting_for_user_with_pending_planned_task(tmp_path, run_hook):

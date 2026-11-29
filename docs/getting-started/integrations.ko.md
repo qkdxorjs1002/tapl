@@ -107,9 +107,9 @@ taplctl install repo --client claude-code --mode enforce
 
 Hook 모드와 Fast/Standard/Strict 워크플로 엄격도는 별개입니다. Enforce hook은 워크플로 검사이며 sandbox나 보안 경계가 아닙니다. [워크플로](../concepts/workflow.ko.md)를 참고하세요.
 
-Agent는 현재 Codex 또는 Claude Code 세션에서 사용할 수 있는 도구의 설명과 스키마를 보고 질문 도구를 고릅니다. 분석·계획 중 다른 일을 진행할 수 있으면 비동기로 질문할 수 있습니다. 기존 확정 계획의 실행을 확인하려면 현재 턴에 명시적인 답변을 받아야 합니다. 적합한 도구가 없으면 실행을 보류합니다. 관리 설정은 Codex Default 모드에서 `features.default_mode_request_user_input`을 켭니다. [승인과 실행](../concepts/workflow.ko.md#승인과-실행)
+Agent는 현재 Codex 또는 Claude Code 세션에서 사용할 수 있는 도구의 설명과 스키마를 보고 질문 도구를 고릅니다. 비동기로 질문한 경우 실제 답변을 기다립니다. 적합한 도구가 없으면 채팅으로 물을 수 있습니다. Agent는 명시적인 실행 승인을 MCP로 기록합니다. 관리 설정은 Codex Default 모드에서 `features.default_mode_request_user_input`을 켭니다. [승인과 실행](../concepts/workflow.ko.md#승인과-실행)
 
-업그레이드 후 TAPL이 기존 실행 승인과 현재 호스트 세션·확정 계획의 연결을 검증할 수 없으면 다시 확인해야 할 수 있습니다.
+업그레이드 후 TAPL이 기존 실행 승인과 현재 RUN·확정 계획의 연결을 검증할 수 없으면 다시 확인해야 할 수 있습니다.
 
 Codex가 문맥을 압축하면 TAPL은 `PostCompact` 이벤트를 기록합니다. 이어서 source가 `compact`인 `SessionStart`에서 `known_policy_revision` 없이 `tapl_get_next`를 호출해 전체 정책을 다시 읽도록 Agent에 안내합니다. 일반 진입 시에는 전체 정책이 문맥에 남아 있으면 revision을 재사용할 수 있습니다.
 
