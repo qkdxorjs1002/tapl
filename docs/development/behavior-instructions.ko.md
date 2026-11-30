@@ -10,7 +10,9 @@ TAPL은 [`prompts/behavior/`](../../prompts/behavior/README.md)의 원문과 대
 `behavior.profile`은 `combined`(기본값), `codex61`, `claude-code`, `off`를
 선택합니다. CLI·Viewer 선택 방법은 [설정](../guides/configuration.ko.md#행동-지시-프로필)을
 참고하세요. 출처 기록은 원문 확보 범위를 설명하며 활성화는 현재 런타임 설정이
-결정합니다. 이 포팅본의 실제 모델 대화와 성능 비교는 수행하지 않았습니다.
+결정합니다. [작은 CLI 대화 비교](../reference/benchmarks.ko.md#behavior-profile-comparison)에서
+프로필 전달과 요청된 행동을 확인했으며, 일반적인 품질·성능 개선을 입증하지는
+않았습니다.
 
 ## 초안과 출처 추적
 

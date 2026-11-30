@@ -44,7 +44,7 @@ TAPL은 Codex와 Claude Code의 계획·승인·실행·검증과 작업 이력�
 | --- | --- |
 | [CLI 참조](reference/cli.ko.md) | 관리 명령·옵션·예제를 찾습니다. |
 | [MCP 도구 참조](reference/mcp.ko.md) | 워크플로 도구·인자·수명주기 요구사항을 찾습니다. |
-| [참고 벤치마크](reference/benchmarks.ko.md) | 공개된 작성 방식 측정값과 해석 한계를 비교합니다. |
+| [참고 벤치마크](reference/benchmarks.ko.md) | 작성 방식·행동 프로필 측정값과 해석 한계를 비교합니다. |
 
 ## 개발
 

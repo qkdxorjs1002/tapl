@@ -7,7 +7,9 @@ resource parity checks prevent drift. See [configuration](../../docs/guides/conf
 for selection and [source coverage](../../docs/development/behavior-instructions.md)
 ([한국어](../../docs/development/behavior-instructions.ko.md)) for acquisition
 limits. Provenance describes source acquisition, not current activation.
-Conversation evaluations have not established a performance improvement.
+The [CLI comparison](../../docs/reference/benchmarks.md#behavior-profile-comparison)
+checks selected-profile delivery and requested behavior; it has not established
+a general quality or performance improvement.
 
 ## Files
 
@@ -64,4 +66,4 @@ Static recovery does not establish the complete prompt delivered at runtime.
 Keep raw catalog extracts, downloaded packages, recovered prompt strings, and
 analysis-tool evidence outside the repository. Commit only rewritten drafts,
 source identities, mappings, and documentation. Do not copy third-party prompt
-text verbatim into these artifacts or imply that performance has been measured.
+text verbatim into these artifacts or infer runtime behavior or performance from provenance alone.

@@ -44,7 +44,7 @@ TAPL connects planning, approval, execution and verification in Codex and Claude
 | --- | --- |
 | [CLI reference](reference/cli.md) | Find management commands, options and examples. |
 | [MCP tool reference](reference/mcp.md) | Find workflow tools, arguments and lifecycle requirements. |
-| [Reference benchmark](reference/benchmarks.md) | Compare published authoring measurements and their limitations. |
+| [Reference benchmark](reference/benchmarks.md) | Compare authoring-detail and behavior-profile measurements and their limits. |
 
 ## Development
 

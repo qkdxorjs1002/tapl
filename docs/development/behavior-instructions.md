@@ -10,8 +10,9 @@ completion, intent and context, material clarification, relevant initiative,
 recovery, and verification. `behavior.profile` selects `combined` (the default),
 `codex61`, `claude-code`, or `off`. See [configuration](../guides/configuration.md#behavior-instruction-profiles)
 for CLI and Viewer selection. Source provenance describes the acquisition scope;
-activation is controlled by the current runtime setting. Model conversation and
-performance comparisons have not been performed for these ports.
+activation is controlled by the current runtime setting. A [small CLI conversation comparison](../reference/benchmarks.md#behavior-profile-comparison)
+verified the selected-profile path and requested behaviors, without establishing
+a general quality or performance improvement.
 
 ## Drafts and traceability
 
