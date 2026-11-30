@@ -10,7 +10,7 @@ from typing import Any
 import tomllib
 from urllib.parse import urlsplit
 
-from . import clients, db, embedding_model
+from . import behavior, clients, db, embedding_model
 
 
 CONFIG_RELATIVE = Path(".tapl") / "config.toml"
@@ -150,6 +150,12 @@ class EditableConfigKey:
 
 
 EDITABLE_CONFIG_KEYS = (
+    EditableConfigKey(
+        "behavior.profile",
+        "PROFILE",
+        "Additional agent behavior instructions; combined is the default, off disables additions.",
+        allowed=behavior.PROFILES,
+    ),
     EditableConfigKey(
         "workflow.authoring_detail",
         "DETAIL",
@@ -435,6 +441,17 @@ class WorkflowConfig:
 
 
 @dataclass(frozen=True)
+class BehaviorConfig:
+    profile: str = behavior.DEFAULT_PROFILE
+
+    def __post_init__(self) -> None:
+        behavior.validate_profile(self.profile)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"profile": self.profile}
+
+
+@dataclass(frozen=True)
 class TaplConfig:
     path: str
     exists: bool
@@ -444,6 +461,7 @@ class TaplConfig:
     recall: RecallConfig = field(default_factory=RecallConfig)
     workflow: WorkflowConfig = field(default_factory=WorkflowConfig)
     client: str = "codex"
+    behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -455,6 +473,7 @@ class TaplConfig:
             "viewer": self.viewer.as_dict(),
             "recall": self.recall.as_dict(),
             "workflow": self.workflow.as_dict(),
+            "behavior": self.behavior.as_dict(),
             "subagents": self.subagents.as_dict(),
         }
 
@@ -617,6 +636,9 @@ def from_mapping(
             AUTHORING_DETAILS,
             "workflow.authoring_detail",
         )),
+        behavior=BehaviorConfig(profile=setting(
+            table(data, "behavior"), "profile", default=behavior.DEFAULT_PROFILE,
+        )),
         subagents=subagents,
         client=client,
     )
@@ -726,6 +748,8 @@ def parse_editable_value(key: str, raw_value: str) -> Any:
             raise ValueError(f"{key} value must be one TOML value")
         value = parsed_value["value"]
 
+    if key == "behavior.profile":
+        return behavior.validate_profile(value)
     if key == "workflow.authoring_detail":
         return choice(value, AUTHORING_DETAILS, key)
     if key == "search.mode":

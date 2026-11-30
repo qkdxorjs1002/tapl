@@ -1,13 +1,17 @@
-# Behavior instruction drafts
+# Behavior instruction profiles
+
+<a id="behavior-instruction-drafts"></a>
 
 [Documentation](../README.md) · [한국어](behavior-instructions.ko.md)
 
-The repository contains rewritten, source-mapped behavior instruction drafts in
+TAPL packages rewritten, source-mapped behavior instructions from
 [`prompts/behavior/`](../../prompts/behavior/README.md). They cover sustained
 completion, intent and context, material clarification, relevant initiative,
-recovery, and verification. They are design assets: TAPL does not load or install
-them, and there is no CLI, MCP argument, or configuration key that enables them.
-No model conversation or performance comparison has been run for these drafts.
+recovery, and verification. `behavior.profile` selects `combined` (the default),
+`codex61`, `claude-code`, or `off`. See [configuration](../guides/configuration.md#behavior-instruction-profiles)
+for CLI and Viewer selection. Source provenance describes the acquisition scope;
+activation is controlled by the current runtime setting. Model conversation and
+performance comparisons have not been performed for these ports.
 
 ## Drafts and traceability
 
@@ -71,9 +75,15 @@ instructions, source identities, mappings, and documentation.
 ## Review boundary
 
 Static review checks source hashes and selectors, mapping references, draft
-headings, declared conditional behavior, and documentation links. It establishes
-traceability, not improved model performance. Runtime integration, settings,
-policy revision changes, host delivery, and conversation evaluation remain
-separate work. Existing installation, update, approval, Stop, and Viewer behavior
-is unchanged. See [Contributing and verification](contributing.md) for checks and
-the requirement to use morae-mcp for isolated real Codex conversations.
+headings, conditional behavior, and documentation links. Component checks cover
+profile configuration, MCP policy selection and revisions, hook reminders,
+compaction, and package loading. These checks do not establish improved model
+performance or identical behavior across host/model versions.
+
+The runtime loads packaged copies under `taplctl/_behavior`; a parity check keeps
+them identical to the reviewed source ports. The complete selected body is in
+`tapl_get_next.workflow_policy`; prompt hooks carry a short current-selection and
+refresh reminder. `off` adds no behavior body. Existing approval, Stop, session
+ownership, and Viewer read-only contracts remain in force. See
+[Contributing and verification](contributing.md) for checks and the requirement
+to use morae-mcp for isolated real Codex conversations.

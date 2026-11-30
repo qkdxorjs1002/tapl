@@ -59,6 +59,41 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 
 확장은 MCP 시작 전에 이 초기 연결 필드를 직접 읽습니다. 설정 페이지 조회·저장은 MCP로, 브라우저는 HTTP로 같은 Python 검증 서비스에 요청합니다. 작업공간·사용자 설정 파일 변경은 Viewer를 갱신하며 MCP 실행 파일 변경은 진행 중 저장 응답을 받은 뒤 재연결합니다. 이전 VS Code 설정 `taplWorkflow.language`, `taplWorkflow.layout`, `taplWorkflow.taplMcpPath`는 무시합니다. 새 TOML 키를 직접 지정하며 사용자 파일에 자동 이관하지 않습니다.
 
+## 행동 지시 프로필
+
+`behavior.profile`은 Codex·Claude Code에 추가할 행동 지시를 선택합니다.
+SubAgent 라우팅·모델 선택과 별개입니다. 내장 기본값은 `combined`이며 기존
+설정에 키가 없어도 이 값을 사용합니다. 설치·업데이트는 명시적 선택을 보존합니다.
+
+| 값 | 추가 지시 |
+| --- | --- |
+| `combined` | Codex 6.1과 Claude Code 행동을 조정한 통합본. 기본값입니다. |
+| `codex61` | 원문과 대응되는 Codex 6.1 행동 포팅본. |
+| `claude-code` | 원문과 대응되는 Claude Code 행동 포팅본. |
+| `off` | 추가 행동 본문을 해제하고 기본 호스트·TAPL 정책을 유지합니다. |
+
+```toml
+[behavior]
+profile = "combined"
+```
+
+```sh
+taplctl config get behavior.profile
+taplctl config set behavior.profile codex61
+taplctl config set behavior.profile claude-code
+taplctl config set behavior.profile off
+taplctl config unset behavior.profile
+```
+
+`unset`은 `combined`를 복원합니다. Viewer의 **관리 → 설정 → 행동 지시**에서
+프로필을 선택해 저장할 수도 있습니다. 잘못된 값은 거부합니다. 선택한 포팅본은
+`tapl_get_next.workflow_policy`에 포함되고 프롬프트 hook은 짧은 현재 선택 안내를
+제공합니다. 선택이나 본문 변경은 정책 revision을 무효화합니다. 다음 hook 또는
+워크플로 진입에서 변경을 확인하면 정책을 다시 읽으며 문맥 압축 후에도 전체
+재로딩이 필요합니다. `off`는 새 추가 지시를 중지하고 이전 TAPL 행동 보완을
+대체하도록 안내하지만 기존 대화 메시지를 지우지는 못합니다. 새 대화는 새 문맥으로
+시작합니다. [출처와 한계](../development/behavior-instructions.ko.md)를 참고하세요.
+
 ## 공개 설정 키
 
 아래 표의 canonical key를 `config set`·`config unset`에서 지원합니다. 런타임 기본값은 설치나 최초 설정에서 선택한 값과 다를 수 있습니다. 표는 Codex의 `subagents.*` 키를 사용하며 Claude Code의 같은 위임 설정에는 `clients.claude-code.subagents.*`를 사용합니다.
@@ -66,6 +101,7 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 | 키 | 형식 / 허용값 | 내장 기본값 |
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
+| `behavior.profile` | `combined`, `codex61`, `claude-code`, `off` | `combined` |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |
 | `search.model` | `koen-e5-tiny-int8`, `multilingual-e5-small-int8` | `koen-e5-tiny-int8` |

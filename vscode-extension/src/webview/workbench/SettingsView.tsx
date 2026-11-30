@@ -126,7 +126,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
   }, [dirty]);
   const update = (key: string, value: unknown) => { setDraft((current) => ({ ...current, [key]: value })); setNotice(undefined); };
   const sectionLabel = (section: string): string => {
-    const labels: Record<string, TranslationKey> = { workflow: 'settingsWorkflow', recall: 'settingsRecall', search: 'settingsSearch', viewer: 'settingsViewer', subagents: 'settingsCodex', 'clients.claude-code.subagents': 'settingsClaude' };
+    const labels: Record<string, TranslationKey> = { workflow: 'settingsWorkflow', behavior: 'settingsBehavior', recall: 'settingsRecall', search: 'settingsSearch', viewer: 'settingsViewer', subagents: 'settingsCodex', 'clients.claude-code.subagents': 'settingsClaude' };
     return labels[section] ? t(labels[section]) : section;
   };
   useEffect(() => { if (!props.active) setConfirmation(undefined); }, [props.active]);

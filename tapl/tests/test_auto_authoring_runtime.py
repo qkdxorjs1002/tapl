@@ -8,7 +8,7 @@ from unittest import mock
 from mcp import Client
 import pytest
 
-from taplctl import config, db, hooks, mcp_server, prompt
+from taplctl import behavior, config, db, hooks, mcp_server, prompt
 from taplctl.application import WorkflowApplication
 
 
@@ -45,7 +45,7 @@ def test_auto_mapping_reaches_all_runtime_surfaces(workspace, mode, effective):
     assert policy['config']['workflow']['authoring_detail'] == 'auto'
     assert policy['workflow_policy'] == prompt.mcp_server_instructions(
         subagents=app._settings().subagents, authoring_detail=effective,
-    )
+    ) + '\n\n' + behavior.instructions('combined')
     with app._connection() as conn:
         startup = hooks.handle_event(conn, event='SessionStart', mode='enforce', tool=None,
                                      payload={}, tapl_settings=app._settings())

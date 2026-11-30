@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from mcp import Client
 
-from taplctl import config, db, prompt
+from taplctl import behavior, config, db, prompt
 from taplctl import mcp_server
 
 
@@ -91,7 +91,8 @@ def test_mcp_bootstrap_loads_full_policy_and_supports_explicit_retention() -> No
         async def exercise() -> None:
             async with Client(server) as client:
                 full = (await client.call_tool("tapl_get_next", {})).structured_content
-                expected = prompt.mcp_server_instructions(subagents=config.load(start=root).subagents)
+                expected = (prompt.mcp_server_instructions(subagents=config.load(start=root).subagents)
+                            + "\n\n" + behavior.instructions("combined"))
                 assert full["workflow_policy"] == expected
                 assert full["policy_unchanged"] is False
                 assert full["state_summary"]["active_run"] is None
@@ -112,16 +113,21 @@ def test_mcp_bootstrap_loads_full_policy_and_supports_explicit_retention() -> No
 
 
 @pytest.mark.parametrize("custom", ["Custom host policy", ""])
-def test_mcp_custom_instructions_remain_authoritative_in_full_policy(custom: str) -> None:
+@pytest.mark.parametrize("profile", ["combined", "off"])
+def test_mcp_custom_base_is_preserved_with_selected_behavior(custom: str, profile: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
+        root = _workspace(tmp)
+        with (root / ".tapl/config.toml").open("a", encoding="utf-8") as config_file:
+            config_file.write(f'\n[behavior]\nprofile="{profile}"\n')
         with mock.patch.object(mcp_server, "MCPServer", wraps=mcp_server.MCPServer) as factory:
-            server = mcp_server.create_server(workspace_root=_workspace(tmp), instructions=custom)
+            server = mcp_server.create_server(workspace_root=root, instructions=custom)
         assert factory.call_args.kwargs["instructions"] == custom
 
         async def exercise() -> None:
             async with Client(server) as client:
                 full = (await client.call_tool("tapl_get_next", {})).structured_content
-                assert full["workflow_policy"] == custom
+                expected = custom + "\n\n" + behavior.instructions(profile) if profile != "off" else custom
+                assert full["workflow_policy"] == expected
 
         asyncio.run(exercise())
 

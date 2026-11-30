@@ -89,8 +89,18 @@ class PythonPackagingContractTests(unittest.TestCase):
         self.assertNotIn("taplctl/importer.py", names)
         self.assertIn("taplctl/_viewer/assets/index.js", names)
         self.assertIn("taplctl/_viewer/assets/index.css", names)
+        for profile in ("combined", "codex61", "claude-code"):
+            self.assertIn(f"taplctl/_behavior/{profile}.md", names)
         self.assertIn("tapl-mcp = taplctl.mcp_server:main", scripts)
         self.assertIn("tapl-hook = taplctl.hook_cli:main", scripts)
+
+    def test_fallback_config_keeps_combined_behavior_default(self) -> None:
+        from taplctl import config, install
+
+        with mock.patch.object(install, "template_text", return_value=None):
+            parsed = tomllib.loads(install.default_config_text())
+        self.assertEqual(parsed["behavior"], {"profile": "combined"})
+        self.assertEqual(config.from_mapping(parsed, path=Path("unused.toml"), exists=False).behavior.profile, "combined")
 
     def test_vscode_package_bundles_the_mcp_client_runtime(self) -> None:
         package = json.loads(VSCODE_PACKAGE.read_text(encoding="utf-8"))

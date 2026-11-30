@@ -140,6 +140,7 @@ taplctl config unset workflow.authoring_detail
 | 키 | 값 |
 | --- | --- |
 | `workflow.authoring_detail` | `auto` (Fast → `minimal`, Standard → `normal`, Strict → `precise`), `precise`, `normal`, `minimal` |
+| `behavior.profile` | `combined` (기본값), `codex61`, `claude-code`, `off`; [행동 지시 프로필](../guides/configuration.ko.md#행동-지시-프로필) |
 | `recall.enabled` | Boolean |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` |
 | `search.max_results` | 1 이상 정수 |

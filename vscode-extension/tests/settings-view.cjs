@@ -18,6 +18,7 @@ function load(react = React) {
 }
 const defaultSearchModel = 'koen-e5-tiny-int8';
 const multilingualSearchModel = 'multilingual-e5-small-int8';
+const behaviorProfileField = { key: 'behavior.profile', section: 'behavior', type: 'select', description: 'Additional behavior instructions.', allowed: ['combined', 'codex61', 'claude-code', 'off'] };
 const searchModelField = { key: 'search.model', section: 'search', type: 'select', description: 'Search embedding model.', allowed: [defaultSearchModel, multilingualSearchModel] };
 const fields = [
   { key: 'recall.enabled', section: 'recall', type: 'boolean', description: 'Automatic memory.' },
@@ -27,11 +28,13 @@ const fields = [
   { key: 'subagents.profiles', section: 'subagents', type: 'profiles', description: 'Profiles.' },
   { key: 'viewer.language', section: 'viewer', type: 'select', description: 'Language.', allowed: ['auto', 'ko', 'en'] },
   { key: 'viewer.layout', section: 'viewer', type: 'select', description: 'Layout.', allowed: ['auto', 'small', 'medium', 'large'] },
-  { key: 'viewer.mcp_path', section: 'viewer', type: 'string', description: 'Server path.' }
+  { key: 'viewer.mcp_path', section: 'viewer', type: 'string', description: 'Server path.' },
+  behaviorProfileField
 ];
 const settings = { path: '/workspace/.tapl/config.toml', exists: true, revision: 'one', fields,
   values: { 'recall.enabled': true, 'search.max_results': 12, 'viewer.allowed_origins': [], 'subagents.models': { 'model.with.dots': ['high'], second: ['low'] }, 'subagents.profiles': [], 'viewer.language': 'auto', 'viewer.layout': 'auto', 'viewer.mcp_path': '' },
   defaults: { 'recall.enabled': true, 'search.max_results': 12, 'viewer.allowed_origins': [], 'subagents.models': {}, 'subagents.profiles': [], 'viewer.language': 'auto', 'viewer.layout': 'auto', 'viewer.mcp_path': '' }, overrides: ['subagents.models'], restart_required: ['viewer.allowed_origins'] };
+settings.values['behavior.profile'] = settings.defaults['behavior.profile'] = 'combined';
 function nodes(node) {
   if (!node || typeof node !== 'object') return [];
   if (Array.isArray(node)) return node.flatMap(nodes);
@@ -183,6 +186,25 @@ test('search model labels remain identifiable in English and Korean', () => {
     assert.match(markup, /<option value="koen-e5-tiny-int8" selected="">KoEn-E5-Tiny INT8<\/option>/);
     assert.match(markup, /<option value="multilingual-e5-small-int8">multilingual-e5-small INT8<\/option>/);
   }
+});
+
+test('behavior profile defaults to combined, localizes all choices and saves only the selected key', () => {
+  const { SettingEditor, I18nProvider, settingsValueError } = load();
+  for (const locale of ['en', 'ko']) {
+    const markup = renderToStaticMarkup(React.createElement(I18nProvider, { locale }, React.createElement(SettingEditor,
+      { field: behaviorProfileField, id: behaviorProfileField.key, value: settings.defaults['behavior.profile'], onChange() {}, onInvalid() {} })));
+    assert.match(markup, locale === 'ko' ? /<option value="combined" selected="">통합<\/option>/ : /<option value="combined" selected="">Combined<\/option>/);
+    assert.match(markup, /Codex 6\.1/); assert.match(markup, /Claude Code/);
+    assert.match(markup, locale === 'ko' ? /미적용/ : /Off/);
+  }
+  for (const value of behaviorProfileField.allowed) assert.equal(settingsValueError(behaviorProfileField, value), undefined);
+  assert.equal(settingsValueError(behaviorProfileField, 'unknown'), 'settingsInvalidValue');
+  withHarness({}, h => {
+    h.respond();
+    assert.equal(h.field('behavior.profile').props.value, 'combined');
+    h.field('behavior.profile').props.onChange('off'); h.render(); submit(h);
+    assert.deepEqual(h.commands.at(-1).values, { 'behavior.profile': 'off' });
+  });
 });
 
 test('App applies saved/reset metadata immediately, ignores device overrides and preserves the settings route', () => {

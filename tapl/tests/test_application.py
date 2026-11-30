@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from taplctl import db, hooks, mcp_server, prompt, validation
+from taplctl import behavior, db, hooks, mcp_server, prompt, validation
 from taplctl.application import WorkflowApplication
 
 
@@ -75,7 +75,10 @@ def test_next_policy_revision_requires_explicit_retention_and_keeps_actions_fres
         _, app = workspace(tmp)
         app.summarize_run("Read the workflow")
         full = app.get_next()
-        assert full["workflow_policy"] == prompt.mcp_server_instructions(subagents=app._settings().subagents)
+        assert full["workflow_policy"] == (
+            prompt.mcp_server_instructions(subagents=app._settings().subagents)
+            + "\n\n" + behavior.instructions("combined")
+        )
         assert not full["policy_unchanged"]
         revision = full["policy_revision"]
         cached = app.get_next(known_policy_revision=revision)

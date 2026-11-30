@@ -1,11 +1,13 @@
 # Behavior instruction drafts
 
-These source-mapped instruction drafts are design assets for review before
-runtime integration. TAPL does not load or install them, and no setting enables
-them. They have not been evaluated in model conversations. See the
-[development guide](../../docs/development/behavior-instructions.md)
-([한국어](../../docs/development/behavior-instructions.ko.md)) for source coverage
-and review boundaries.
+These source-mapped ports are the reviewed source for packaged runtime behavior
+instructions. `behavior.profile` selects `combined` (the default), `codex61`,
+`claude-code`, or `off`. TAPL loads identical copies from `taplctl/_behavior`;
+resource parity checks prevent drift. See [configuration](../../docs/guides/configuration.md#behavior-instruction-profiles)
+for selection and [source coverage](../../docs/development/behavior-instructions.md)
+([한국어](../../docs/development/behavior-instructions.ko.md)) for acquisition
+limits. Provenance describes source acquisition, not current activation.
+Conversation evaluations have not established a performance improvement.
 
 ## Files
 

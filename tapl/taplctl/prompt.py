@@ -7,7 +7,7 @@ from collections.abc import Callable
 from string import Template
 from typing import Any
 
-from . import clients, config as tapl_config
+from . import behavior, clients, config as tapl_config
 
 
 
@@ -299,7 +299,7 @@ ${planning_question_reminder}"""
 
 SESSION_START_GUIDANCE_TEMPLATE = """# TAPL MCP
 
-SessionStart is bootstrap only; wait for a concrete user request before creating workflow records. Use the installed `tapl_*` MCP tools and their server instructions."""
+SessionStart is bootstrap only; wait for a concrete user request before creating workflow records. Use the installed `tapl_*` MCP tools and their server instructions. Before continuing work, call `tapl_get_next` without `known_policy_revision` to reload the complete current policy, including the selected behavior profile."""
 
 STOP_GUIDANCE_TEMPLATE = """# TAPL MCP
 
@@ -855,6 +855,7 @@ def context_workflow_guidance(
     state: dict[str, Any],
     subagents: tapl_config.SubagentsConfig | None = None,
     authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL,
+    behavior_profile: str = behavior.DEFAULT_PROFILE,
 ) -> list[str]:
     run = state.get("active_run") or {}
     authoring_detail = tapl_config.resolve_authoring_detail(authoring_detail, run.get("workflow_mode"))
@@ -870,7 +871,10 @@ def context_workflow_guidance(
     if event == "Stop":
         return [stop_guidance()] + detail
 
-    return [user_prompt_submit_guidance(subagents=subagents)] + detail
+    guidance = [user_prompt_submit_guidance(subagents=subagents)] + detail
+    if event in {"UserPromptSubmit", "Manual"}:
+        guidance.append(_host_policy(behavior.hook_guidance(behavior_profile)))
+    return guidance
 
 
 def session_start_guidance() -> str:
@@ -1017,6 +1021,12 @@ def _common_mcp_bootstrap_instructions() -> str:
 
 def mcp_bootstrap_instructions() -> str:
     return _host_policy(_common_mcp_bootstrap_instructions())
+
+
+def workflow_policy(base: str, *, behavior_profile: str = behavior.DEFAULT_PROFILE) -> str:
+    """Compose the selected addition at workflow entry, preserving custom bases."""
+    addition = behavior.instructions(behavior_profile)
+    return base + "\n\n" + _host_policy(addition) if addition else base
 
 
 def mcp_server_instructions(
