@@ -1,3 +1,8 @@
+[behavior]
+# Additional behavior instructions: "combined" (default), "codex61", "claude-code", or "off".
+# Combined applies both ports; off disables additions while retaining the TAPL workflow.
+profile = "combined"
+
 [workflow]
 # PLAN/TASK authoring detail: "auto" (default), "precise", "normal", or "minimal".
 # Auto follows RUN mode: Fast=minimal, Standard=normal, Strict=precise; no RUN=normal.

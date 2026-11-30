@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from . import config as tapl_config, db, execution_evidence, prompt as tapl_prompt, validation
+from . import behavior, config as tapl_config, db, execution_evidence, prompt as tapl_prompt, validation
 
 
 def external_findings_guidance() -> str:
@@ -62,6 +62,7 @@ def build_context(
             state=state,
             subagents=settings.subagents,
             authoring_detail=settings.workflow.authoring_detail,
+            behavior_profile=settings.behavior.profile,
         ),
         "next_actions": [] if helper else (
             ["Call `tapl_get_next` and ask the first-use SubAgent preference question before delegating."]
@@ -182,12 +183,14 @@ def workflow_guidance(
     state: dict[str, Any],
     subagents: tapl_config.SubagentsConfig | None = None,
     authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL,
+    behavior_profile: str = behavior.DEFAULT_PROFILE,
 ) -> list[str]:
     return tapl_prompt.context_workflow_guidance(
         event=event,
         state=state,
         subagents=subagents,
         authoring_detail=authoring_detail,
+        behavior_profile=behavior_profile,
     )
 
 

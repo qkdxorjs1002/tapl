@@ -14,7 +14,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any, Iterator
 
-from . import clients, config, config_editor, context as tapl_context, db, execution_evidence, history, prompt, recall as memory_store, recommendations, run_references, sessions, validation
+from . import behavior, clients, config, config_editor, context as tapl_context, db, execution_evidence, history, prompt, recall as memory_store, recommendations, run_references, sessions, validation
 from .prompt import authoring_policy_update
 
 
@@ -263,6 +263,7 @@ class WorkflowApplication:
             **({"client": settings.client, "subagents_config_key": config.subagents_config_key(settings.client)}
                if settings.client == "claude-code" else {}),
             "workflow": settings.workflow.as_dict(),
+            "behavior": settings.behavior.as_dict(),
             "recall": settings.recall.as_dict(),
             "subagents": runtime_subagents,
         }
@@ -281,11 +282,12 @@ class WorkflowApplication:
         authoring_policy = state["authoring_policy"]
         policy = {
             "authoring_policy": authoring_policy,
-            "workflow_policy": (
+            "workflow_policy": prompt.workflow_policy(
                 prompt.mcp_server_instructions(
                     subagents=settings.subagents, authoring_detail=authoring_policy["effective"],
                 )
-                if workflow_policy is None else workflow_policy
+                if workflow_policy is None else workflow_policy,
+                behavior_profile=settings.behavior.profile,
             ),
             "config": self._execution_config(settings),
             "subagent_guidance": prompt.subagent_current_guidance(
@@ -293,7 +295,8 @@ class WorkflowApplication:
             ),
         }
         revision = hashlib.sha256(
-            json.dumps([policy, state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
+            json.dumps([policy, behavior.profile_info(settings.behavior.profile),
+                        state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()
         payload = {

@@ -44,13 +44,14 @@ TAPL connects planning, approval, execution and verification in Codex and Claude
 | --- | --- |
 | [CLI reference](reference/cli.md) | Find management commands, options and examples. |
 | [MCP tool reference](reference/mcp.md) | Find workflow tools, arguments and lifecycle requirements. |
-| [Reference benchmark](reference/benchmarks.md) | Compare published authoring measurements and their limitations. |
+| [Reference benchmark](reference/benchmarks.md) | Compare authoring-detail and behavior-profile measurements and their limits. |
 
 ## Development
 
 | Page | Purpose |
 | --- | --- |
 | [Architecture](development/architecture.md) | Follow the CLI, MCP, hooks, database and Viewer boundaries. |
+| [Behavior instruction profiles](development/behavior-instructions.md) | Review source-mapped Codex 6.1 and Claude Code instruction ports and their static evidence limits. |
 | [Viewer UX design](development/viewer-ux-design.md) | Review the Workbench design, DaisyUI 5 migration, ten alternatives and [mindmap prototype](development/viewer-ux-design.md#run-mindmap-concept). |
 | [Contributing and verification](development/contributing.md) | Set up development, validate changes and maintain documentation. |
 | [Releases](development/releases.md) | Understand release channels, installers, signing and extension publishing. |

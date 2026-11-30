@@ -164,8 +164,11 @@ def test_actual_mcp_reloads_policy_and_revision_after_detail_change(tmp_path):
                 assert not selected["policy_unchanged"]
                 assert selected["policy_revision"] != previous["policy_revision"]
                 assert selected["config"]["workflow"]["authoring_detail"] == detail
-                assert selected["workflow_policy"] == prompt.mcp_server_instructions(
-                    subagents=config.load(start=tmp_path).subagents, authoring_detail=detail,
+                assert selected["workflow_policy"] == prompt.workflow_policy(
+                    prompt.mcp_server_instructions(
+                        subagents=config.load(start=tmp_path).subagents, authoring_detail=detail,
+                    ),
+                    behavior_profile=config.load(start=tmp_path).behavior.profile,
                 )
                 policies[detail] = selected["workflow_policy"]
                 cached = (await client.call_tool("tapl_get_next", {

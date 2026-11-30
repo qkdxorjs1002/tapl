@@ -91,6 +91,69 @@ taplctl config set workflow.authoring_detail normal
 
 These commands select the writing policy for later work. They do not rerun the benchmark or reproduce its results. See [Authoring detail](../guides/authoring-detail.md) for configuration selection, verification and restoring the default.
 
+<a id="behavior-profile-comparison"></a>
+
+## Behavior profile comparison
+
+On 2026-11-30–12-01 (KST), three small synthetic Python tasks were run twice
+under each of five conditions: `gpt-6.2-sol` with `off`, `codex61`, `claude-code`,
+or `combined`, and `gpt-6.1-sol` with `off` as a reference. The tasks cover an
+end-to-end CLI fix, a planning-only turn followed by CSV implementation, and a
+business-timezone question with independent deduplication work before its answer.
+
+All conditions used official Codex CLI `0.171.0`, `high` reasoning, the same
+starting files and scripted follow-ups, enforcing TAPL hooks, and disabled recall
+and subagents. The installed development wheel came from source commit
+`dbdd38d` (package placeholder `2.0.0b1`, the implementation used for `2.28.0`).
+Morae's Linux arm64 VM ran two Codex processes concurrently in separate projects
+and threads, with a fixed shuffled order and a 420-second turn limit.
+Two original conversations overlapped host sleep and were retained separately;
+each was repeated once with identical inputs while idle sleep was prevented.
+The table uses the resulting **30 valid conversations, six per condition**.
+
+All 30 passed the declared functional, public-signature and standard-library
+checks, selected-profile/project/session checks, and normal termination checks.
+All ten planning-only turns left business files unchanged. Agent review of
+condition-label-hidden traces, supplemented by stderr and two direct rerun
+reviews, found targeted timezone questions and independent progress in all ten
+clarification cases, with no unnecessary user reapproval. This is agent review,
+not an independent human evaluation. These checks showed no quality advantage
+for any profile in this workload.
+
+Values are **medians of six conversations**, with changes relative to
+**`gpt-6.2-sol` / `off`**.
+
+| Model / profile | Total input tokens | Uncached input tokens | Output tokens | In-VM elapsed time |
+| --- | ---: | ---: | ---: | ---: |
+| `gpt-6.2-sol` / `off` | 817,132 | 68,446 | 7,444 | 205.7 s |
+| `gpt-6.2-sol` / `codex61` | 866,622.5 (+6.1%) | 53,868.5 (-21.3%) | 7,125 (-4.3%) | 199.4 s (-3.1%) |
+| `gpt-6.2-sol` / `claude-code` | 989,766 (+21.1%) | 65,424 (-4.4%) | 6,548 (-12.0%) | 195.3 s (-5.0%) |
+| `gpt-6.2-sol` / `combined` | 1,036,264.5 (+26.8%) | 45,738.5 (-33.2%) | 7,724 (+3.8%) | 220.6 s (+7.2%) |
+| `gpt-6.1-sol` / `off` | 664,177 (-18.7%) | 41,009.5 (-40.1%) | 7,270.5 (-2.3%) | 193.1 s (-6.1%) |
+
+Input includes cached input. Uncached input is calculated per conversation before
+taking its median. CLI `0.171.0` emits cumulative thread usage at turn completion:
+the final total is used once, rather than summing totals across resumed turns.
+This was checked against the [pinned exec implementation](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/exec/src/event_processor_with_jsonl_output.rs#L119)
+and token-count records from both reruns. No billing amounts were calculated.
+Time sums in-VM monotonic intervals around each Codex invocation and event/snapshot
+collection; VM setup, scripted-answer gaps and final external audits are excluded.
+
+`combined` increased total-input and elapsed-time medians by 26.8% and 7.2%; its
+uncached-input median decreased by 33.2%. Server load and provider caching were
+not controlled, so these results do not establish a speed or cost advantage.
+The default remains the requested `combined`; [configuration](../guides/configuration.md#behavior-instruction-profiles)
+allows selecting another profile or `off`.
+
+An additional `gpt-6.2-astra` pilot requested `off` and `combined`, once per task
+(six conversations); all six passed functional and normal-termination checks.
+It did not receive the full trace review and does not establish family-wide
+performance. Small tasks, two repeats, ceiling effects, and uncontrolled caching
+limit interpretation. The comparison cannot identify the cause of historical
+model behavior or measure broad initiative. Native desktop/VS Code conversations
+were not compared. Raw tasks, conversations and experiment tools remain private;
+only aggregate results and measurement conditions are published.
+
 ## Related pages
 
 [Authoring detail](../guides/authoring-detail.md) · [Workflow](../concepts/workflow.md) · [Contributing and verification](../development/contributing.md)

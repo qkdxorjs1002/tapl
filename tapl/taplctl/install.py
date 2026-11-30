@@ -777,6 +777,10 @@ def default_config_text() -> str:
 # Auto follows RUN mode: Fast=minimal, Standard=normal, Strict=precise; no RUN=normal.
 authoring_detail = "{config.DEFAULT_AUTHORING_DETAIL}"
 
+[behavior]
+# Additional behavior instructions: combined (default), codex61, claude-code, or off.
+profile = "{config.BehaviorConfig().profile}"
+
 [recall]
 # Automatic capture, recall, and reinforcement. Manual memory management stays available.
 enabled = true

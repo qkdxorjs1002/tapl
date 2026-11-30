@@ -177,10 +177,14 @@ def test_entry_options_keep_complete_policy_and_fresh_state(tmp_path, search, re
         async with Client(mcp_server.create_server(workspace_root=root)) as client:
             full = (await client.call_tool("tapl_get_next", {})).structured_content
             current = config.load(start=root)
-            assert full["workflow_policy"] == prompt.mcp_server_instructions(subagents=current.subagents)
+            assert full["workflow_policy"] == prompt.workflow_policy(
+                prompt.mcp_server_instructions(subagents=current.subagents),
+                behavior_profile=current.behavior.profile,
+            )
             assert full["subagent_guidance"] == prompt.subagent_current_guidance(current.subagents)
             runtime = full["config"]
-            assert set(runtime) == {"path", "exists", "workflow", "recall", "subagents"}
+            assert set(runtime) == {"path", "exists", "workflow", "behavior", "recall", "subagents"}
+            assert runtime["behavior"] == current.behavior.as_dict()
             assert runtime["path"] == current.path and runtime["exists"] == current.exists
             assert runtime["workflow"] == current.workflow.as_dict()
             assert runtime["recall"] == current.recall.as_dict()

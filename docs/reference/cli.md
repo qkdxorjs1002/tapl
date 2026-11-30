@@ -140,6 +140,7 @@ Supported keys follow. The delegation rows show Codex's `subagents.*` keys; use 
 | Key | Value |
 | --- | --- |
 | `workflow.authoring_detail` | `auto` (Fast → `minimal`, Standard → `normal`, Strict → `precise`), `precise`, `normal`, `minimal` |
+| `behavior.profile` | `combined` (default), `codex61`, `claude-code`, `off`; [behavior profiles](../guides/configuration.md#behavior-instruction-profiles) |
 | `recall.enabled` | Boolean |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` |
 | `search.max_results` | Integer ≥ 1 |

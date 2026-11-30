@@ -49,7 +49,7 @@ def test_registry_defaults_and_read_never_create_files(workspace: Path) -> None:
             expected.add("clients.claude-code." + key)
     assert set(document["values"]) == expected == {field["key"] for field in document["fields"]}
     assert document["values"] == document["defaults"]
-    assert len(document["fields"]) == 24
+    assert len(document["fields"]) == 25
     model = next(field for field in document["fields"] if field["key"] == "search.model")
     assert model["type"] == "select"
     assert model["allowed"] == ["koen-e5-tiny-int8", "multilingual-e5-small-int8"]

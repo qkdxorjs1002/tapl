@@ -44,13 +44,14 @@ TAPL은 Codex와 Claude Code의 계획·승인·실행·검증과 작업 이력�
 | --- | --- |
 | [CLI 참조](reference/cli.ko.md) | 관리 명령·옵션·예제를 찾습니다. |
 | [MCP 도구 참조](reference/mcp.ko.md) | 워크플로 도구·인자·수명주기 요구사항을 찾습니다. |
-| [참고 벤치마크](reference/benchmarks.ko.md) | 공개된 작성 방식 측정값과 해석 한계를 비교합니다. |
+| [참고 벤치마크](reference/benchmarks.ko.md) | 작성 방식·행동 프로필 측정값과 해석 한계를 비교합니다. |
 
 ## 개발
 
 | 페이지 | 내용 |
 | --- | --- |
 | [내부 구조](development/architecture.ko.md) | CLI·MCP·hook·DB·Viewer의 경계를 살펴봅니다. |
+| [행동 지시 프로필](development/behavior-instructions.ko.md) | Codex 6.1·Claude Code 지시 포팅본의 원문 대응과 정적 근거의 한계를 확인합니다. |
 | [Viewer UX 설계](development/viewer-ux-design.ko.md) | Workbench 구성·DaisyUI 5 전환·열 가지 대안과 [마인드맵 시안](development/viewer-ux-design.ko.md#run-mindmap-concept)을 확인합니다. |
 | [기여와 검증](development/contributing.ko.md) | 개발 환경을 준비하고 변경과 문서를 검증합니다. |
 | [릴리스](development/releases.ko.md) | 배포 채널·설치 스크립트·서명·확장 배포를 이해합니다. |

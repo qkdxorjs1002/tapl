@@ -59,6 +59,43 @@ A save or reset that changes settings can trigger a background rebuild of the cu
 
 The extension reads these bootstrap fields directly before starting MCP; settings-page reads and writes use MCP, while the browser uses HTTP to the same validated Python settings service. Workspace and user config changes refresh the Viewer; changing the MCP executable reconnects after an in-flight save reply. The retired VS Code settings `taplWorkflow.language`, `taplWorkflow.layout` and `taplWorkflow.taplMcpPath` are ignored. Set the new TOML keys explicitly; no automatic migration writes user files.
 
+## Behavior instruction profiles
+
+`behavior.profile` selects additional behavior instructions for Codex and Claude
+Code, separately from SubAgent routing and model selection. The built-in default
+is `combined`, including when an existing configuration omits the key. Installation
+and updates preserve explicit selections.
+
+| Value | Additional instructions |
+| --- | --- |
+| `combined` | Reconciled Codex 6.1 and Claude Code behavior; the default. |
+| `codex61` | The source-mapped Codex 6.1 behavior port. |
+| `claude-code` | The source-mapped Claude Code behavior port. |
+| `off` | No additional behavior body; retain base host and TAPL policy. |
+
+```toml
+[behavior]
+profile = "combined"
+```
+
+```sh
+taplctl config get behavior.profile
+taplctl config set behavior.profile codex61
+taplctl config set behavior.profile claude-code
+taplctl config set behavior.profile off
+taplctl config unset behavior.profile
+```
+
+`unset` restores `combined`. In the Viewer, open **Administration → Settings →
+Behavior instructions** and save the profile. Invalid values are rejected.
+The selected port appears in `tapl_get_next.workflow_policy`; the prompt hook
+provides a short current-selection reminder. Selection or content changes
+invalidate the policy revision. The agent reloads it when the next hook or
+workflow entry observes the change; compaction also requires a full reload.
+`off` stops new additions and tells the agent to supersede earlier TAPL behavior
+additions. It cannot erase existing conversation messages; a new conversation
+provides fresh context. See [sources and limits](../development/behavior-instructions.md).
+
 ## Public configuration keys
 
 These canonical keys are accepted by `config set` and `config unset`. Runtime defaults below can differ from values selected during installation or first-use setup. The table uses Codex's `subagents.*` keys; the same delegation settings for Claude Code use `clients.claude-code.subagents.*`.
@@ -66,6 +103,7 @@ These canonical keys are accepted by `config set` and `config unset`. Runtime de
 | Key | Type / allowed values | Built-in default |
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
+| `behavior.profile` | `combined`, `codex61`, `claude-code`, `off` | `combined` |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |
 | `search.model` | `koen-e5-tiny-int8`, `multilingual-e5-small-int8` | `koen-e5-tiny-int8` |

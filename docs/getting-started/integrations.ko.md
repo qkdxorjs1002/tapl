@@ -113,6 +113,8 @@ Hook 모드와 Fast/Standard/Strict 워크플로 엄격도는 별개입니다. E
 
 Codex가 문맥을 압축하면 TAPL은 `PostCompact` 이벤트를 기록합니다. 이어서 source가 `compact`인 `SessionStart`에서 `known_policy_revision` 없이 `tapl_get_next`를 호출해 전체 정책을 다시 읽도록 Agent에 안내합니다. 일반 진입 시에는 전체 정책이 문맥에 남아 있으면 revision을 재사용할 수 있습니다.
 
+TAPL은 전체 MCP 정책과 짧은 프롬프트 hook 안내로 선택한 행동 지시를 추가합니다. `behavior.profile`의 기본값은 `combined`이며 [설정](../guides/configuration.ko.md#행동-지시-프로필)에서 다른 포팅본이나 `off`를 선택할 수 있습니다. 호스트 권한과 TAPL 승인 규칙은 계속 적용됩니다.
+
 Codex는 `apply_patch`와 쓰기로 분류된 셸 명령처럼 훅과 일치하는 호출에서 영구 변경을 검사합니다. `exec_command`는 훅에 `Bash`로 전달됩니다. Code Mode의 강제 적용 범위는 실제 호출 경로와 호스트가 전달하는 훅에 따라 달라집니다. [Codex 훅 적용 범위](https://learn.chatgpt.com/docs/hooks#tool-coverage)
 
 설치는 TAPL 소유 MCP 항목과 hook을 병합하며 무관한 호스트 설정을 보존합니다. 관리 템플릿에 `--force`를 사용하지 않으면 기존 Codex TOML 값이 우선합니다. Claude의 관리 MCP·hook 항목은 교체하되 다른 서버와 hook은 보존합니다. 런타임 TAPL 설정은 별도의 `--tapl-config-policy`를 사용합니다.

@@ -27,6 +27,26 @@ from taplctl import install as tapl_install
 
 
 class TaplConfigMergeTests(unittest.TestCase):
+    def test_behavior_template_merge_defaults_and_preserves_explicit_choices(self) -> None:
+        template = tapl_install.default_config_text()
+        self.assertEqual(tomllib.loads(template)["behavior"], {"profile": "combined"})
+        for profile in (None, "combined", "codex61", "claude-code", "off"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "config.toml"
+                original = '# user settings\n[user]\nkeep = true\n'
+                if profile is not None:
+                    original += f'\n[behavior]\nprofile = "{profile}" # explicit\n'
+                path.write_text(original, encoding="utf-8")
+                result = tapl_install.merge_tapl_config(path, template, dry_run=False)
+                self.assertEqual(result["action"], "merged")
+                rendered = path.read_text(encoding="utf-8")
+                parsed = tomllib.loads(rendered)
+                self.assertEqual(parsed["behavior"]["profile"], profile or "combined")
+                self.assertEqual(parsed["user"], {"keep": True})
+                self.assertIn("# user settings", rendered)
+                if profile is not None:
+                    self.assertIn("# explicit", rendered)
+
     def test_same_version_install_honors_explicit_config_policy(self) -> None:
         original = (
             "# user settings\n[search]\nmax_results = 3\n\n"
