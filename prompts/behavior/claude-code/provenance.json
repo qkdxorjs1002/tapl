@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "provider": "anthropic-claude-code",
+  "artifacts": [
+    {
+      "id": "cc332-registry",
+      "kind": "npm-registry-metadata",
+      "locator": "https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest",
+      "sha256": "6f2f4e6d6e452545b7818f576042509cd947ec242f3ea3494d39e733ee472ce7",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Official wrapper metadata observed with latest=2.1.332; native platform packages declared.",
+      "limitations": [
+        "Mutable latest endpoint; hash identifies the observed response only."
+      ]
+    },
+    {
+      "id": "cc332-platform-registry",
+      "kind": "npm-registry-metadata",
+      "locator": "https://registry.npmjs.org/@anthropic-ai%2fclaude-code-linux-arm64/2.1.332",
+      "sha256": "7a5a329bb95fe0abd3d9d6ca57756b67720f47a2b18e2195ab9040cdc3f438f6",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Exact official platform package metadata.",
+      "limitations": [
+        "Registry integrity matched downloaded bytes; signing identity was not independently verified."
+      ]
+    },
+    {
+      "id": "cc332-package",
+      "kind": "npm-tarball",
+      "locator": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.332.tgz",
+      "sha256": "171a15f1192f411094f606a6602d11617e20d69984733ded2a79e85d9f5cc236",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "183973219-byte official tarball; SHA-512 SRI verified against metadata.",
+      "limitations": [
+        "Not an installed user runtime; other platform builds were not examined."
+      ]
+    },
+    {
+      "id": "cc332-native",
+      "kind": "package-member",
+      "locator": "npm:@anthropic-ai/claude-code-linux-arm64@2.1.332!package/claude",
+      "sha256": "50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Native ELF member containing stored JavaScript.",
+      "limitations": [
+        "Never executed. REA full artifact inventory hit expanded-byte admission; complete Bun graph unknown."
+      ]
+    },
+    {
+      "id": "cc332-module",
+      "kind": "stored-javascript",
+      "locator": "artifact:cc332-native#bytes=323184695-329522122",
+      "sha256": "181f1516098af34c3cf32d596fdfca1e121eaebd959cd5f37328116ea09683e5",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "UTF-8 NUL-delimited stored source, 6337427 bytes; begins with Bun/bytecode marker and Version 2.1.332; includes behavior definitions and composer.",
+      "limitations": [
+        "Recovered by explicit byte slicing after locating the composer text, not by executing or decompiling bytecode. Module logical filename and complete graph were not established. Other chunks and dynamically served instructions remain outside this recovery."
+      ]
+    },
+    {
+      "id": "cc332-text-dcs",
+      "kind": "decoded-template-text",
+      "locator": "artifact:cc332-module#utf8-bytes=2409801-2412591;literal=dcs",
+      "sha256": "c16ef3a0e06b3d972a5e807774881233d98218ec63a670c2bf29c11ce108fdb6",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Static literal body decoded to UTF-8; no trailing newline added.",
+      "limitations": [
+        "Conditional template, not a captured runtime prompt. JavaScript escapes decoded; any ${...} expression remains uninterpreted text."
+      ]
+    },
+    {
+      "id": "cc332-text-hcs",
+      "kind": "decoded-template-text",
+      "locator": "artifact:cc332-module#utf8-bytes=2415134-2416717;literal=hcs",
+      "sha256": "a978bb61a32acb289575f27a15b216e94f04b987cad5637b5c951a2c5057c7cd",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Static literal body decoded to UTF-8; no trailing newline added.",
+      "limitations": [
+        "Conditional template, not a captured runtime prompt. JavaScript escapes decoded; any ${...} expression remains uninterpreted text."
+      ]
+    },
+    {
+      "id": "cc332-text-nks",
+      "kind": "decoded-template-text",
+      "locator": "artifact:cc332-module#utf8-bytes=2418721-2420105;literal=nks",
+      "sha256": "07f554da420e04451c918c66113892bb9aa367499b239a7be344400832a9d8ca",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Static literal body decoded to UTF-8; no trailing newline added.",
+      "limitations": [
+        "Conditional template, not a captured runtime prompt. JavaScript escapes decoded; any ${...} expression remains uninterpreted text."
+      ]
+    },
+    {
+      "id": "cc332-text-bks",
+      "kind": "decoded-template-text",
+      "locator": "artifact:cc332-module#utf8-bytes=2436633-2438675;literal=bks",
+      "sha256": "7e908e68a04f6843807edaad1c02377e546372c7c0c9d26b1a384eb280e472c8",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Static literal body decoded to UTF-8; no trailing newline added.",
+      "limitations": [
+        "Conditional template, not a captured runtime prompt. JavaScript escapes decoded; any ${...} expression remains uninterpreted text."
+      ]
+    },
+    {
+      "id": "cc332-text-wks",
+      "kind": "decoded-template-text",
+      "locator": "artifact:cc332-module#utf8-bytes=2436349-2436626;literal=wks",
+      "sha256": "4e4e48fb23ceb764b0bfb78bc43ad0809284a1bd080f32264bb4826251e8ca38",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Static literal body decoded to UTF-8; no trailing newline added.",
+      "limitations": [
+        "Conditional template, not a captured runtime prompt. JavaScript escapes decoded; any ${...} expression remains uninterpreted text."
+      ]
+    },
+    {
+      "id": "cc332-text-Xks",
+      "kind": "decoded-template-text",
+      "locator": "artifact:cc332-module#utf8-bytes=2457559-2457844;literal=Xks",
+      "sha256": "9856a95edb9c2bdb8c358ad8c5fc2cca559292698d599df68041d787236d1103",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Static literal body decoded to UTF-8; no trailing newline added.",
+      "limitations": [
+        "Conditional template, not a captured runtime prompt. JavaScript escapes decoded; any ${...} expression remains uninterpreted text."
+      ]
+    },
+    {
+      "id": "cc332-selected-behavior-definitions",
+      "kind": "selected-source-excerpt",
+      "locator": "artifact:cc332-module#utf8-bytes=2409792-2439934",
+      "sha256": "6669942c9163dcc4ae314af5543b5ebc9c4aed38472c68290fcd3b14a21950b1",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Exact unmodified source slice supplied to REA 7.0.0.",
+      "limitations": [
+        "Analysis of excerpts does not establish dependencies or runtime activation."
+      ]
+    },
+    {
+      "id": "cc332-selected-composition",
+      "kind": "selected-source-excerpt",
+      "locator": "artifact:cc332-module#utf8-bytes=2442298-2451020",
+      "sha256": "047dd44383403682cf87e254589c00c28a56eaa5ae7893111bb41596ce1a6995",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Exact unmodified source slice supplied to REA 7.0.0.",
+      "limitations": [
+        "Analysis of excerpts does not establish dependencies or runtime activation."
+      ]
+    },
+    {
+      "id": "cc332-selected-context",
+      "kind": "selected-source-excerpt",
+      "locator": "artifact:cc332-module#utf8-bytes=2457550-2457846",
+      "sha256": "43a0c9bf4b6fe3acc658c1f9ae46b4fac961a4c3de1a68962e6bd8568538f1ed",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "Exact unmodified source slice supplied to REA 7.0.0.",
+      "limitations": [
+        "Analysis of excerpts does not establish dependencies or runtime activation."
+      ]
+    },
+    {
+      "id": "cc332-rea-selected",
+      "kind": "rea-evidence-bundle",
+      "locator": "private-evidence:claude-code/rea-selected/bundle.json",
+      "sha256": "c39301b8c42c55cf12eff6a2a9944a731e7a2e364fb65408d79e114cad0b06f9",
+      "version": "2.1.332",
+      "observed_at_utc": "2026-11-30T11:49:26Z",
+      "scope": "REA 7.0.0 static analysis of 39160 bytes in 3 exact excerpts; parent ev_3b92680937fec4f4372d1a3272643806038ee7346c01570de67f1a6a5dce903f.",
+      "limitations": [
+        "Syntax complete for all 3 excerpts. Application graph partial; semantic graph partial with 24 unknowns; parent result capacity prevented semantics for behavior-definitions.js and composition.js. No target execution."
+      ]
+    }
+  ],
+  "coverage": {
+    "status": "targeted-static-recovery",
+    "source_version": "2.1.332",
+    "latest_observation": "Official wrapper latest metadata resolved to 2.1.332 during acquisition; not a permanent latest claim.",
+    "method": [
+      "Acquire official npm metadata and platform tarball without running lifecycle scripts or the target.",
+      "Verify tarball SHA-512 against registry and SHA-256 for tarball/member.",
+      "Recover one exact UTF-8 stored source range from native member.",
+      "Read behavior definitions and conditional composition; decode selected literal bodies without evaluating source.",
+      "Use REA CLI on exact bounded excerpts after full artifact admission and full-module resource limits."
+    ],
+    "conditional_generation": "Aks collects model, lean/bare/output-style/tool/session flags and remote-served values; Mks composes sections; O3n and Hks choose local text. bks, hcs, dcs, nks and wks are conditionally selected. Static presence does not establish activation. Bare mode returns no ordinary instruction body; lean and output styles change inclusion.",
+    "complete_runtime_prompt_recovered": false,
+    "runtime_evaluation_performed": false,
+    "historical_probe": "2.0.76 official metadata and tar inventory established a cli.js member during a preliminary probe; it is not the basis of this port.",
+    "limits": [
+      "No installed Claude version was established; this is a port from an identified official distribution.",
+      "Complete native artifact REA inventory failed an expanded-byte admission. Whole stored module REA parsing was killed; only bounded excerpts completed syntax analysis.",
+      "Other modules, remote configuration, memories, tool definitions, actual runtime choices and full prompt assembly are unobserved.",
+      "Prompt draft includes explicit host and user-scope adaptations; it is not a proprietary prompt import or measured behavior claim."
+    ],
+    "private_evidence": "private-evidence:claude-code/",
+    "package_integrity": "sha512-BlHNEtK38KBPWU31F4lUSS9sHclCyfWbThT1CErvxxH8+XcljYLZlQwdyXBkTD62rw1TgfE1u1a+quMWS0NSJg=="
+  },
+  "raw_materials_committed": false
+}

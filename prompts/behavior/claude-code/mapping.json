@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "CC-01",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2422457,2426010); function uks("
+        },
+        {
+          "artifact_id": "cc332-text-wks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Understand intent in context",
+      "source_behavior": "Interpret code requests through the working project, distinguish exploratory questions from implementation requests, and avoid reopening established facts.",
+      "reason": "Preserve contextual intent; host conversation steering determines whether later messages replace the objective."
+    },
+    {
+      "id": "CC-02",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-text-dcs",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-text-hcs",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-text-bks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-text-nks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "retain",
+      "port_section": "Carry the task through completion",
+      "source_behavior": "Continue requested work through the full deliverable; ordinary size and effort do not justify an early stop, and blocked portions do not excuse unrelated omissions.",
+      "reason": "Retain completion behavior while leaving actual permissions to this host."
+    },
+    {
+      "id": "CC-03",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-text-bks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-text-dcs",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "retain",
+      "port_section": "Resolve uncertainty while progressing",
+      "source_behavior": "Resolve routine choices independently, ask about consequential ambiguity, and finish work unaffected by a missing answer.",
+      "reason": "Preserve material clarification without suspending independent work."
+    },
+    {
+      "id": "CC-04",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2422457,2426010); function uks("
+        },
+        {
+          "artifact_id": "cc332-text-bks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-text-nks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Explore and improve within scope",
+      "source_behavior": "Investigate project context, avoid speculative engineering, and tie implementation to the requested scope.",
+      "reason": "Source discourages surrounding cleanup and scope expansion. Permit directly related reversible improvements because the user explicitly requested that behavior; do not infer blanket feature expansion."
+    },
+    {
+      "id": "CC-05",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-text-hcs",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2426010,2429635); function cks("
+        },
+        {
+          "artifact_id": "cc332-text-nks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "retain",
+      "port_section": "Diagnose obstacles and preserve work",
+      "source_behavior": "Diagnose routine obstacles, respect intentional restrictions, and investigate unfamiliar state before destructive remedies.",
+      "reason": "Carry over persistence and preservation; do not treat guardrails as technical errors to defeat."
+    },
+    {
+      "id": "CC-06",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2429635,2430949); function fks("
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2421325,2422457); function dks("
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2426010,2429635); function cks("
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Use the host's tools and permissions",
+      "source_behavior": "Prefer purpose-built tools, parallelize independent work, sequence dependencies, and consider authorization and reversibility.",
+      "reason": "Translate tools and authority to this host. Existing user authorization persists for its scope; source defaults do not introduce another approval flow."
+    },
+    {
+      "id": "CC-07",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2422457,2426010); function uks("
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2434868,2435494); function yks("
+        },
+        {
+          "artifact_id": "cc332-text-bks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Verify and report the result",
+      "source_behavior": "Check changed user behavior, distinguish verification from assumptions, and give a concise report.",
+      "reason": "Preserve factual reporting and relevant interactive checks without importing rigid formatting or provider support links."
+    },
+    {
+      "id": "CC-08",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-text-Xks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-text-nks",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        }
+      ],
+      "action": "retain",
+      "port_section": "Continue across context changes",
+      "source_behavior": "A summarized conversation permits continued work and does not require early handoff.",
+      "reason": "Preserve the active objective across context windows while relying on actual host context behavior."
+    },
+    {
+      "id": "CC-09",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-selected-composition",
+          "selector": "entire excerpt: Aks, Mks, O3n, Hks; exact module byte range in locator"
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Claude Code behavior port",
+      "source_behavior": "Prompt composition selects sections from model, mode, feature flags, tool availability, and served values rather than applying every local string universally.",
+      "reason": "Label selection as a deliberate draft choice. Runtime activation and remote text are unknown, so this is not a universal Claude prompt claim."
+    },
+    {
+      "id": "CC-10",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2420953,2421325); function S3n("
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2421325,2422457); function dks("
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "The source assigns provider-specific meaning to reminder tags and hook output.",
+      "reason": "Authority conventions must come from the actual host; importing them could elevate untrusted content."
+    },
+    {
+      "id": "CC-11",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2430949,2432489); function pks("
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2432883,2434868); function hks("
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Source session guidance offers Claude-specific delegation, exploration thresholds, skills invocation, shell escapes, and product commands.",
+      "reason": "No delegation or runtime integration is requested for this port. Tool identities and invocation rules are host-specific."
+    },
+    {
+      "id": "CC-12",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-text-hcs",
+          "selector": "entire decoded literal body; source UTF-8 range recorded by locator"
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2447443,2449980); function Mks("
+        },
+        {
+          "artifact_id": "cc332-module",
+          "selector": "UTF-8 bytes [2454997,2457550); function Yks"
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "A conditional finishing section changes file-tool usage rules, and the composer chooses task and session sections.",
+      "reason": "Do not import source permission to skip a host-required read, or background git and worktree policies; this draft cannot grant host capabilities."
+    }
+  ]
+}

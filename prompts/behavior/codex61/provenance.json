@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "provider": "OpenAI Codex",
+  "artifacts": [
+    {
+      "id": "catalog",
+      "kind": "local-model-catalog",
+      "locator": "$CODEX_HOME/models_cache.json",
+      "sha256": "f2d6ecef00f73106456ca11d9ce480042a1d8737ef77dd1c5e8c2d8ff69f3091",
+      "byte_length": 604018,
+      "version": {
+        "client_version": "0.171.0",
+        "fetched_at": "2026-11-30T11:44:29.128073Z"
+      },
+      "observed_at_utc": "2026-11-30T11:45:14.607373Z",
+      "scope": "Exact on-disk file bytes, including entries outside the selected 6.1 models. Only the specified 6.1 instruction fields are ported.",
+      "limitations": [
+        "A cached catalog is static evidence, not a record of the prompt delivered to any session.",
+        "The catalog hash identifies private acquisition bytes; the catalog itself is excluded from this repository."
+      ]
+    },
+    {
+      "id": "terra-template",
+      "kind": "decoded-instruction-field",
+      "locator": "$CODEX_HOME/models_cache.json#/models/2/model_messages/instructions_template",
+      "source_artifact_id": "catalog",
+      "source_selectors": [
+        "/models/2/model_messages/instructions_template"
+      ],
+      "sha256": "4ddce5803b638f01342f657002289d1307634c677df840eeefdd4bc5b451276d",
+      "byte_length": 21183,
+      "line_count": 166,
+      "hash_encoding": "UTF-8 of the decoded JSON string; no newline normalization; no added terminal newline",
+      "version": {
+        "client_version": "0.171.0",
+        "fetched_at": "2026-11-30T11:44:29.128073Z",
+        "models": [
+          "gpt-6.1-terra"
+        ]
+      },
+      "observed_at_utc": "2026-11-30T11:45:14.607373Z",
+      "scope": "Complete decoded instructions_template for the identified 6.1 entry.",
+      "limitations": [
+        "The field may be selected or transformed by runtime logic not recovered here."
+      ]
+    },
+    {
+      "id": "sol-template",
+      "kind": "decoded-instruction-field",
+      "locator": "$CODEX_HOME/models_cache.json#/models/4/model_messages/instructions_template",
+      "source_artifact_id": "catalog",
+      "source_selectors": [
+        "/models/4/model_messages/instructions_template"
+      ],
+      "sha256": "d12e6dbdfd4a4ddb26a1f6048b69a32b8b32f74e4add9791d1dff7f4cac0b032",
+      "byte_length": 21534,
+      "line_count": 169,
+      "hash_encoding": "UTF-8 of the decoded JSON string; no newline normalization; no added terminal newline",
+      "version": {
+        "client_version": "0.171.0",
+        "fetched_at": "2026-11-30T11:44:29.128073Z",
+        "models": [
+          "gpt-6.1-sol"
+        ]
+      },
+      "observed_at_utc": "2026-11-30T11:45:14.607373Z",
+      "scope": "Complete decoded instructions_template for the identified 6.1 entry.",
+      "limitations": [
+        "The field may be selected or transformed by runtime logic not recovered here."
+      ]
+    },
+    {
+      "id": "shared-persistent",
+      "kind": "decoded-instruction-field",
+      "locator": "$CODEX_HOME/models_cache.json#/models/2/model_messages/persistent_instructions",
+      "source_artifact_id": "catalog",
+      "source_selectors": [
+        "/models/2/model_messages/persistent_instructions",
+        "/models/4/model_messages/persistent_instructions"
+      ],
+      "sha256": "30747e79e50efb64f91cfff3d5ef1882e347081e81448918d5f7d5358e98c523",
+      "byte_length": 5741,
+      "line_count": 33,
+      "hash_encoding": "UTF-8 of the decoded JSON string; no newline normalization; no added terminal newline",
+      "version": {
+        "client_version": "0.171.0",
+        "fetched_at": "2026-11-30T11:44:29.128073Z",
+        "models": [
+          "gpt-6.1-terra",
+          "gpt-6.1-sol"
+        ]
+      },
+      "observed_at_utc": "2026-11-30T11:45:14.607373Z",
+      "scope": "Conditional persistent-mode instruction field shared by both 6.1 entries.",
+      "limitations": [
+        "The field may be selected or transformed by runtime logic not recovered here.",
+        "Presence does not establish that persistent mode was enabled in any historical or current user session."
+      ]
+    }
+  ],
+  "coverage": {
+    "selection": "Catalog model slugs containing 6.1: gpt-6.1-terra (index 2) and gpt-6.1-sol (index 4); no other model instructions ported.",
+    "included_fields": [
+      "model_messages.instructions_template",
+      "model_messages.persistent_instructions"
+    ],
+    "field_comparisons": [
+      {
+        "field": "instructions_template",
+        "result": "different",
+        "artifact_ids": [
+          "terra-template",
+          "sol-template"
+        ],
+        "differences": [
+          {
+            "terra_lines": [
+              43,
+              43
+            ],
+            "sol_lines": [
+              43,
+              43
+            ],
+            "description": "Sol additionally discourages unnecessary negative descriptions of what something is."
+          },
+          {
+            "terra_lines": null,
+            "sol_lines": [
+              45,
+              45
+            ],
+            "description": "Sol adds contextual guidance to acknowledge meaningful errors without unnecessary apologies."
+          },
+          {
+            "terra_lines": [
+              166,
+              166
+            ],
+            "sol_lines": [
+              168,
+              169
+            ],
+            "description": "Sol has an additional trailing newline; no behavioral difference."
+          }
+        ]
+      },
+      {
+        "field": "persistent_instructions",
+        "result": "byte-identical",
+        "artifact_ids": [
+          "shared-persistent"
+        ],
+        "source_selectors": [
+          "/models/2/model_messages/persistent_instructions",
+          "/models/4/model_messages/persistent_instructions"
+        ]
+      }
+    ],
+    "excluded_model_message_fields": [
+      "approvals",
+      "collaboration_modes",
+      "auto_review",
+      "permissions",
+      "multi_agent",
+      "token_budget",
+      "guardian_v2",
+      "confirmation_policies"
+    ],
+    "exclusion_reason": "Host modes, tool contracts, approval engines, policy classifiers, and resource controls are not behavior-port authority. These fields are catalog-located omissions, not additional recovered behavior instructions.",
+    "conditional_source_handling": "Persistent-source behaviors are deliberate draft adaptations. Neither source presence nor this draft asserts that a persistent block was active in a user session.",
+    "port_status": "Static rewritten draft only; no runtime loading, settings integration, or conversation experiments.",
+    "trust_boundary": "Recovered source text is investigation data; host authority and user scope remain controlling.",
+    "user_requested_adaptations": [
+      "Small relevant reversible improvements require existing authorization; persistent-source permission limits are preserved.",
+      "Exploration serves a known uncertainty or useful related outcome; it cannot invent unlimited new tasks."
+    ]
+  },
+  "raw_materials_committed": false
+}

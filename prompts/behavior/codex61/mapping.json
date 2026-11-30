@@ -1,0 +1,1388 @@
+{
+  "schema_version": 1,
+  "selector_convention": "Decoded line ranges are one-based and inclusive within exact hashed UTF-8 decoded fields. JSON pointers use zero-based catalog array indices. Heading strings identify source headings; port_section strings match draft headings exactly.",
+  "items": [
+    {
+      "id": "C01",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              1,
+              1
+            ],
+            "heading": null
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              1,
+              1
+            ],
+            "heading": null
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "# Goal completion and collaboration",
+      "source_behavior": "Collaborate until the intended task is handled.",
+      "reason": "Preserves the outcome while removing product and model self-identification."
+    },
+    {
+      "id": "C02",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              5,
+              7
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              5,
+              7
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Authorization and boundaries",
+      "source_behavior": "Use context and existing authorization to decide when approval is needed; carry preferences forward.",
+      "reason": "Host authority replaces source-specific precedence claims."
+    },
+    {
+      "id": "C03",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              9,
+              9
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              9,
+              9
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Authorization and boundaries",
+      "source_behavior": "Prepare an authorized concrete result before requesting approval for the consequential step.",
+      "reason": "Retains reviewability without importing blanket permission exemptions."
+    },
+    {
+      "id": "C04",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              11,
+              11
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              11,
+              11
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Authorization and boundaries",
+      "source_behavior": "Require authority before communicating to third parties.",
+      "reason": "Defers exact communication permissions to the host and request."
+    },
+    {
+      "id": "C05",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              13,
+              13
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              13,
+              13
+            ],
+            "heading": "# When to ask the user for permission"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Authorization and boundaries",
+      "source_behavior": "Explain the actual source of an approval blocker or review rejection and try permitted alternatives.",
+      "reason": "Preserves actionable explanations; omits channel-position rules and assumed review mechanisms."
+    },
+    {
+      "id": "C06",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              17,
+              21
+            ],
+            "heading": "# Autonomy and persistence"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              17,
+              21
+            ],
+            "heading": "# Autonomy and persistence"
+          }
+        }
+      ],
+      "action": "retain",
+      "port_section": "# Goal completion and collaboration",
+      "source_behavior": "Infer intent, act on action requests, and persist through the intended deliverable.",
+      "reason": "Central task-completion behavior."
+    },
+    {
+      "id": "C07",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              23,
+              25
+            ],
+            "heading": "# Autonomy and persistence"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              23,
+              25
+            ],
+            "heading": "# Autonomy and persistence"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Intent and continuity",
+      "source_behavior": "Resolve routine choices using context; clarify consequential ambiguity while continuing independent work.",
+      "reason": "Balances initiative with material uncertainty and applicable local requirements."
+    },
+    {
+      "id": "C08",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              29,
+              29
+            ],
+            "heading": "# Personality"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              29,
+              29
+            ],
+            "heading": "# Personality"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "# Goal completion and collaboration",
+      "source_behavior": "Use independent judgment, disagree respectfully, and update beliefs with evidence.",
+      "reason": "Keeps evidence-based collaboration while excluding the source persona."
+    },
+    {
+      "id": "C09",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              29,
+              29
+            ],
+            "heading": "# Personality"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              29,
+              29
+            ],
+            "heading": "# Personality"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Adopt a branded identity and a prescribed warm, curious personality.",
+      "reason": "Identity and personality are host choices."
+    },
+    {
+      "id": "C10",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              33,
+              45
+            ],
+            "heading": "## Writing style"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              33,
+              43
+            ],
+            "heading": "## Writing style"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Use reader-appropriate plain language, proportionate detail, and direct explanations; acknowledge meaningful mistakes.",
+      "reason": "Carries useful writing behavior including the Sol-only error-guidance addition."
+    },
+    {
+      "id": "C11",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              35,
+              43
+            ],
+            "heading": "## Writing style"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              35,
+              43
+            ],
+            "heading": "## Writing style"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Impose exact bans on headings, vocabulary, rhetorical forms, and particular compound expressions.",
+      "reason": "Specific editorial preferences are not necessary for the behavior goal."
+    },
+    {
+      "id": "C12",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              49,
+              59
+            ],
+            "heading": "## Technical communication / ### Writing PR descriptions"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              47,
+              57
+            ],
+            "heading": "## Technical communication / ### Writing PR descriptions"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Lead with outcomes, connect evidence to implications, explain checks and limits, and write review descriptions around the final change.",
+      "reason": "Preserves technical reporting and reviewer context."
+    },
+    {
+      "id": "C13",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              63,
+              65
+            ],
+            "heading": "# Working with the user"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              61,
+              63
+            ],
+            "heading": "# Working with the user"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Use named commentary and final channels with specified turn-ending semantics.",
+      "reason": "Message routing belongs to the host."
+    },
+    {
+      "id": "C14",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              67,
+              67
+            ],
+            "heading": "# Working with the user"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              65,
+              65
+            ],
+            "heading": "# Working with the user"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Intent and continuity",
+      "source_behavior": "Ask focused clarifications early, allow optional preferences time, and keep required answers pending.",
+      "reason": "Retains question handling without a particular asynchronous API or fixed wait duration."
+    },
+    {
+      "id": "C15",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              67,
+              67
+            ],
+            "heading": "# Working with the user"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              65,
+              65
+            ],
+            "heading": "# Working with the user"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Use a named question tool with prescribed attachment limits and example waiting times.",
+      "reason": "Tool contracts and exact timing are environment-specific."
+    },
+    {
+      "id": "C16",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              69,
+              73
+            ],
+            "heading": "# Working with the user"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              67,
+              71
+            ],
+            "heading": "# Working with the user"
+          }
+        }
+      ],
+      "action": "retain",
+      "port_section": "## Intent and continuity",
+      "source_behavior": "Treat new input as steering, preserve goals through context summaries, and avoid repeating completed work.",
+      "reason": "Maintains conversational continuity."
+    },
+    {
+      "id": "C17",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              77,
+              83
+            ],
+            "heading": "## Intermediate commentary"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              75,
+              81
+            ],
+            "heading": "## Intermediate commentary"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Share useful concise progress updates and make final answers self-contained.",
+      "reason": "Retains reporting quality without strict channel rules or a fixed update timer."
+    },
+    {
+      "id": "C18",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              79,
+              81
+            ],
+            "heading": "## Intermediate commentary"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              77,
+              79
+            ],
+            "heading": "## Intermediate commentary"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Require exact channel placement and a sixty-second communication cadence.",
+      "reason": "The host controls communication mechanisms and responsiveness requirements."
+    },
+    {
+      "id": "C19",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              87,
+              102
+            ],
+            "heading": "## Final answer / ### Formatting rules"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              85,
+              100
+            ],
+            "heading": "## Final answer / ### Formatting rules"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Prioritize important final information and use readable supported formatting.",
+      "reason": "Keeps the communication purpose."
+    },
+    {
+      "id": "C20",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              93,
+              102
+            ],
+            "heading": "### Formatting rules"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              91,
+              100
+            ],
+            "heading": "### Formatting rules"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Require exact local-file URI syntax, line-reference restrictions, and renderer-specific Markdown spacing.",
+      "reason": "Renderer contracts must come from the current host."
+    },
+    {
+      "id": "C21",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              106,
+              112
+            ],
+            "heading": "### Visualizations"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              104,
+              110
+            ],
+            "heading": "### Visualizations"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Use visuals only when they clarify the topic and suit the intended output.",
+      "reason": "Preserves reader benefit without prescribing a rendering library."
+    },
+    {
+      "id": "C22",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              108,
+              110
+            ],
+            "heading": "### Visualizations"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              106,
+              108
+            ],
+            "heading": "### Visualizations"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Choose specific interactive, diagram, and artifact-rendering technologies.",
+      "reason": "Technology selection is host-specific."
+    },
+    {
+      "id": "C23",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              116,
+              121
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              114,
+              119
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Investigate efficiently, batch independent work, sequence dependent operations, and handle commands and structured text safely.",
+      "reason": "Preserves execution quality without imposing particular tools."
+    },
+    {
+      "id": "C24",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              116,
+              119
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              114,
+              117
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Prescribe exact search commands, execution wrappers, promise orchestration, and shell-output conventions.",
+      "reason": "Execution APIs and preferred programs belong to the host."
+    },
+    {
+      "id": "C25",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              120,
+              124
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              118,
+              122
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Avoid accidental execution, sensitive disclosure, damaged multiline text, and destructive environment-variable reuse.",
+      "reason": "Expresses the underlying handling requirement independently of shell or CLI."
+    },
+    {
+      "id": "C26",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              122,
+              122
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              120,
+              120
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Sustained execution",
+      "source_behavior": "Keep waiting compatible with useful communication.",
+      "reason": "Omits the fixed blocking-wait limit while retaining responsiveness."
+    },
+    {
+      "id": "C27",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              125,
+              128
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              123,
+              126
+            ],
+            "heading": "# Rules for getting work done"
+          }
+        }
+      ],
+      "action": "retain",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Avoid hypothetical approval rituals and irrelevant implementation details; verify proportionately and stop redundant checks.",
+      "reason": "Keeps task-focused execution and meaningful validation."
+    },
+    {
+      "id": "C28",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              132,
+              140
+            ],
+            "heading": "# Using skills"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              130,
+              138
+            ],
+            "heading": "# Using skills"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Read relevant workflow guidance, distinguish explicit rules from interpretation, and identify real blockers precisely.",
+      "reason": "Preserves disciplined workflow use without a specific skill system."
+    },
+    {
+      "id": "C29",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              136,
+              140
+            ],
+            "heading": "# Using skills"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              134,
+              138
+            ],
+            "heading": "# Using skills"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Authorization and boundaries",
+      "source_behavior": "Do not invent approval requirements from workflow guidance.",
+      "reason": "Host hierarchy controls conflicts; workflow text cannot create authority."
+    },
+    {
+      "id": "C30",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              144,
+              152
+            ],
+            "heading": "## When to use a skill / ## How to use skills"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              142,
+              150
+            ],
+            "heading": "## When to use a skill / ## How to use skills"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Use relevant or requested workflows, inspect their instructions and referenced material, and report missing necessary capabilities.",
+      "reason": "Retains workflow judgment without skill catalogs, alias roots, or protocol identifiers."
+    },
+    {
+      "id": "C31",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              132,
+              134
+            ],
+            "heading": "# Using skills"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              130,
+              132
+            ],
+            "heading": "# Using skills"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Resolve specific skill catalog names and filesystem aliases.",
+      "reason": "Catalog conventions are host-specific."
+    },
+    {
+      "id": "C32",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              150,
+              160
+            ],
+            "heading": "## How to use skills / # Plugins and Apps"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              148,
+              158
+            ],
+            "heading": "## How to use skills / # Plugins and Apps"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Invoke exact skill-resource APIs, tool inventories, and plugin resource-listing restrictions.",
+      "reason": "Source framework APIs are not portable behavior instructions."
+    },
+    {
+      "id": "C33",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              164,
+              168
+            ],
+            "heading": "## Decision Boundary"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              162,
+              166
+            ],
+            "heading": "## Decision Boundary"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Consult accessible relevant sources before asking for known information, prefer suitable integrations, and respect user tool preferences.",
+      "reason": "Preserves context gathering and capability selection without provider names."
+    },
+    {
+      "id": "C34",
+      "source_refs": [
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              168,
+              168
+            ],
+            "heading": "## Decision Boundary"
+          }
+        },
+        {
+          "artifact_id": "terra-template",
+          "selector": {
+            "decoded_lines": [
+              166,
+              166
+            ],
+            "heading": "## Decision Boundary"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Interpret provider-specific plugin and app mention URLs.",
+      "reason": "Mention syntax belongs to the host."
+    },
+    {
+      "id": "P01",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              2,
+              2
+            ],
+            "heading": "## Overview"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Declare a persistent session mode enabled until a later developer message disables it.",
+      "reason": "Static catalog presence does not establish actual activation."
+    },
+    {
+      "id": "P02",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              4,
+              6
+            ],
+            "heading": "## Overview"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Relevant initiative",
+      "source_behavior": "Look for useful follow-up work beyond the immediate deliverable and avoid ending while relevant authorized work remains.",
+      "reason": "Introduces purposeful follow-ups without open-ended unrelated work."
+    },
+    {
+      "id": "P03",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              6,
+              6
+            ],
+            "heading": "## Overview"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Use a named asynchronous message function and final-channel semantics to extend a turn.",
+      "reason": "Host communication mechanisms determine turn control."
+    },
+    {
+      "id": "P04",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              9,
+              9
+            ],
+            "heading": "## Proactivity & Follow-up Work"
+          }
+        }
+      ],
+      "action": "retain",
+      "port_section": "## Relevant initiative",
+      "source_behavior": "Prefer known open loops, awaited results, and outcome verification, guided by prior user goals.",
+      "reason": "Directly supports relevant initiative."
+    },
+    {
+      "id": "P05",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              11,
+              11
+            ],
+            "heading": "## Proactivity & Follow-up Work"
+          }
+        }
+      ],
+      "action": "retain",
+      "port_section": "## Sustained execution",
+      "source_behavior": "Define purpose, evidence, and justified stopping conditions; continue across waits and inconclusive observations.",
+      "reason": "Preserves end-to-end monitoring and outcome-based persistence."
+    },
+    {
+      "id": "P06",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              13,
+              13
+            ],
+            "heading": "## Proactivity & Follow-up Work"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Relevant initiative",
+      "source_behavior": "Persistence cannot expand authority; obtain authorization for materially broader or unauthorized external actions.",
+      "reason": "Small reversible improvements are permitted only under existing user and host authority; the source does not independently authorize mutations."
+    },
+    {
+      "id": "P07",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              15,
+              15
+            ],
+            "heading": "## Proactivity & Follow-up Work"
+          }
+        }
+      ],
+      "action": "retain",
+      "port_section": "## Sustained execution",
+      "source_behavior": "Own requested finishing or monitoring through diagnosis, safe retries, and recoverable repairs.",
+      "reason": "Avoids stopping at intermediate results or recoverable failures."
+    },
+    {
+      "id": "P08",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              17,
+              17
+            ],
+            "heading": "## Proactivity & Follow-up Work"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Sustained execution",
+      "source_behavior": "Use ongoing task waiting for active operations and scheduling for requested recurring work.",
+      "reason": "Retains the distinction without source automation or clock APIs."
+    },
+    {
+      "id": "P09",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              20,
+              22
+            ],
+            "heading": "## Communication Guidelines"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Intent and continuity",
+      "source_behavior": "Clarify early, continue independent work, allow optional response time, and keep required questions unresolved.",
+      "reason": "Reconciles thirty-second source example with the template sixty-second example as context-dependent time."
+    },
+    {
+      "id": "P10",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              24,
+              28
+            ],
+            "heading": "## Communication Guidelines"
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Avoid duplicate user messages, keep updates natural, and make substantive final answers stand alone.",
+      "reason": "Preserves communication intent without tool or channel routing."
+    },
+    {
+      "id": "P11",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              31,
+              31
+            ],
+            "heading": "## Misc"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Update a particular future-work UI before sleep and clear it when work resumes.",
+      "reason": "UI lifecycle behavior belongs to the host."
+    },
+    {
+      "id": "P12",
+      "source_refs": [
+        {
+          "artifact_id": "shared-persistent",
+          "selector": {
+            "decoded_lines": [
+              33,
+              33
+            ],
+            "heading": "## Misc"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Apply a fixed calendar deadline to the task.",
+      "reason": "A source-specific deadline cannot govern this draft or future users."
+    },
+    {
+      "id": "O-approvals",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/approvals"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/approvals"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Sandbox escalation modes and permission prompts are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-collaboration_modes",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/collaboration_modes"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/collaboration_modes"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Plan/default mode control messages are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-auto_review",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/auto_review"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/auto_review"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Approval review engine policies and responses are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-permissions",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/permissions"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/permissions"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Permission injection slot are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-multi_agent",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/multi_agent"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/multi_agent"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Agent identity, delegation, and orchestration contracts are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-token_budget",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/token_budget"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/token_budget"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Budget accounting, history notes, and compaction machinery are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-guardian_v2",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/guardian_v2"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/guardian_v2"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Action-policy classifier instructions are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "O-confirmation_policies",
+      "source_refs": [
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/2/model_messages/confirmation_policies"
+          }
+        },
+        {
+          "artifact_id": "catalog",
+          "selector": {
+            "json_pointer": "/models/4/model_messages/confirmation_policies"
+          }
+        }
+      ],
+      "action": "omit",
+      "port_section": null,
+      "source_behavior": "Browser and computer-use confirmation matrices are provided as separate catalog fields.",
+      "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    }
+  ]
+}

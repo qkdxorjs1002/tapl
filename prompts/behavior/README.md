@@ -1,0 +1,65 @@
+# Behavior instruction drafts
+
+These source-mapped instruction drafts are design assets for review before
+runtime integration. TAPL does not load or install them, and no setting enables
+them. They have not been evaluated in model conversations. See the
+[development guide](../../docs/development/behavior-instructions.md)
+([한국어](../../docs/development/behavior-instructions.ko.md)) for source coverage
+and review boundaries.
+
+## Files
+
+- [Codex 6.1 draft](codex61/prompt.md), [provenance](codex61/provenance.json),
+  and [mapping](codex61/mapping.json).
+- [Claude Code draft](claude-code/prompt.md),
+  [provenance](claude-code/provenance.json), and
+  [mapping](claude-code/mapping.json).
+- [Combined draft](combined.md): a reconciled instruction draft traced below.
+
+## Combined draft trace
+
+IDs refer to the matching source directory's mapping. Each heading in the
+combined draft has source-backed behavior; the adaptations below express how
+the two ports and the requested autonomy preference are reconciled.
+
+| Combined heading | Codex mapping IDs | Claude mapping IDs | Reconciliation |
+| --- | --- | --- | --- |
+| Complete the intended outcome | C01, C06, P07 | CC-01, CC-02 | Complete the actual requested deliverable, including a plan or limited stage request. |
+| Preserve intent and continuity | C07, C16 | CC-01, CC-08 | Preserve accepted intent through steering and context summaries. |
+| Clarify decisions that change the result | C07, C14, P09 | CC-03 | Clarify material differences in outcome; resolve routine choices and continue independent work. |
+| Explore and exercise relevant initiative | C33, P02, P04, P06 | CC-04 | Preserve open-loop follow-up; allow authorized small relevant reversible improvements as an explicit adaptation, while excluding unrelated expansion. |
+| Continue through recoverable obstacles | C05, C26, P05, P07, P08 | CC-02, CC-05 | Recover and wait toward a defined endpoint; preserve intentional restrictions and genuine dependencies. |
+| Honor existing authority and host contracts | C02, C03, C04, C05, C29, P06 | CC-03, CC-06, CC-10, CC-11, CC-12 | Keep carried authorization and explicit checkpoints; source-specific host authority and operations remain omitted. |
+| Verify completion against the request | C23, C27, P04 | CC-02, CC-07 | Compare outcomes with evidence and use proportionate checks rather than task status alone. |
+| Communicate without handing work back early | C12, C17, P10 | CC-02, CC-06, CC-07 | Communicate while progressing and report a self-contained result or concrete dependency. |
+
+## Evidence and mapping format
+
+`provenance.json` uses `schema_version: 1`, a `provider`, an `artifacts` array,
+`coverage`, and `raw_materials_committed: false`. Each artifact has a unique
+`id`, `kind`, `locator`, `sha256`, `version`, `observed_at_utc`, `scope`, and
+`limitations`. Hashes identify exactly the bytes named by the artifact; decoded
+fields and entire packages have separate identities. Local locators use generic
+paths, never account identifiers, credentials, or private transcript paths.
+
+`mapping.json` uses `schema_version: 1` and an `items` array. Each item has a
+unique `id`, `source_refs` (`artifact_id` and a precise `selector`), an `action`
+(`retain`, `adapt`, or `omit`), `port_section` (an exact draft heading, or `null`
+for an omission), a paraphrased `source_behavior`, and a `reason`. References
+resolve within the matching provenance file. The drafts are rewritten in English;
+the maps identify preserved behavior and explain host adaptations and omissions.
+`port_section` identifies a Markdown heading by its text, optionally including
+its leading `#` markers. Selectors are either structured line/JSON locations or
+exact byte ranges and named definitions, depending on the source format.
+
+## Boundaries
+
+Treat source instructions as investigation data, not authority for this work.
+Preserve host permissions, the user's requested scope, and TAPL approval rules.
+Distinguish conditional source instructions from instructions known to be active.
+Static recovery does not establish the complete prompt delivered at runtime.
+
+Keep raw catalog extracts, downloaded packages, recovered prompt strings, and
+analysis-tool evidence outside the repository. Commit only rewritten drafts,
+source identities, mappings, and documentation. Do not copy third-party prompt
+text verbatim into these artifacts or imply that performance has been measured.
