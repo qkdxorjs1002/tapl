@@ -65,6 +65,16 @@ The Ubuntu `release` job waits for every check and producer to succeed. It downl
 
 The workflow creates or updates the tagged GitHub Release and uploads the validated assets (`--clobber` on an existing release). Prereleases are marked explicitly. Homebrew updates after the ctl GitHub Release succeeds. Re-running can replace same-tag assets, so review the concrete source and generated contents before publication.
 
+### Hosted runner capacity failures
+
+If a macOS job has no steps or assigned runner and its annotations report
+`The job was not acquired by Runner of type hosted even after multiple attempts`
+or arm64 capacity constraints, use **Re-run jobs → Re-run failed jobs** on the
+existing release run. Keep the tag unchanged and retain signing requirements.
+This retries the affected job and dependent publication jobs while reusing
+successful work. Confirm the final Release and Homebrew jobs succeed; a pushed
+tag alone does not mean publication finished.
+
 ## Homebrew channels
 
 `HOMEBREW_TAP_TOKEN` is required with write access to `qkdxorjs1002/homebrew-tap` and is checked before GitHub publication. The downstream `homebrew` job depends on `release`, then checks out the tap, updates formulas, and commits/pushes changes. It uses the existing `Formula/taplctl.rb` as the template and updates `Formula/taplctl-pre.rb` plus `Aliases/taplctl@pre` on releases. Stable releases update `taplctl.rb` and the name migration metadata. The workflow removes `taplctl-semantic.rb` and maps its name to `taplctl` in `formula_renames.json`. The updater skips a version older than the formula's current version and validates generated Ruby syntax before committing/pushing the tap.
