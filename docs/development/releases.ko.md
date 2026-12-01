@@ -65,6 +65,15 @@ Ubuntu `release` job은 모든 검사와 생성 job의 성공을 기다립니다
 
 Workflow는 태그의 GitHub Release를 만들거나 갱신하고 검증한 자산을 올립니다. 기존 릴리스에서는 `--clobber`를 사용합니다. Prerelease 여부는 명시적으로 지정합니다. ctl GitHub Release 게시에 성공하면 Homebrew를 갱신합니다. 재실행은 같은 태그 자산을 교체할 수 있으므로 게시 전에 구체적 소스와 생성 내용을 검토하세요.
 
+### 호스팅 실행기 용량 부족
+
+macOS 작업에 실행 단계나 할당된 실행기가 없고 annotation에
+`The job was not acquired by Runner of type hosted even after multiple attempts`
+또는 arm64 용량 제약이 표시되면, 기존 릴리스 실행에서 **Re-run jobs → Re-run failed jobs**를
+선택합니다. 태그와 서명 요구사항은 유지합니다. 성공한 작업을 재사용하면서 해당 작업과
+의존 게시 작업을 재시도합니다. 최종 Release와 Homebrew 작업의 성공까지 확인해야 하며,
+태그 push만으로 게시가 완료된 것은 아닙니다.
+
 ## Homebrew 채널
 
 `qkdxorjs1002/homebrew-tap` 쓰기 권한을 가진 `HOMEBREW_TAP_TOKEN`이 필요하며 GitHub 게시 전에 확인합니다. 후속 `homebrew` job은 `release`에 의존하며 tap을 checkout한 뒤 formula를 갱신하고 변경을 commit·push합니다. 기존 `Formula/taplctl.rb`를 템플릿으로 사용하고 릴리스 시 `Formula/taplctl-pre.rb`와 `Aliases/taplctl@pre`를 갱신합니다. 정식 릴리스만 `taplctl.rb`와 이름 이전 메타데이터를 갱신합니다. 기존 `taplctl-semantic.rb`는 제거하고 `formula_renames.json`에 `taplctl`로 이전하는 항목을 둡니다. Updater는 현재 formula보다 오래된 버전을 건너뛰며 생성 Ruby 구문을 검사한 뒤 tap에 commit·push합니다.
