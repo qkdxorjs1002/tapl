@@ -12,20 +12,19 @@ PROFILE_VERSION = "1"
 
 _SUMMARIES = {
     "combined": (
-        "Preserve prior decisions and the untouched parts of a revision. Clarify material choices early "
-        "and apply each answer to its question. Continue authorized work through recovery and verification. "
-        "Check the user's actual workflow and each requested target. Deliver the requested format "
-        "with evidence that matches the claim."
+        "Ground designs in the intended actor, targets and prior decisions. Clarify choices that change "
+        "the result. After a correction, repair the affected output and check a case that distinguishes "
+        "the two readings. Finish authorized work and verify the requested workflow and format."
     ),
     "codex61": (
-        "Carry the goal and accepted constraints across turns. Confirm material choices within their "
-        "scope. Follow corrections through to the affected outputs, recover where authorized, and check "
-        "the actual user path. Match the scope of reported measurements to the comparison requested."
+        "Carry goals and constraints across turns. Trace who acts and which targets are covered. "
+        "Clarify material choices. Repair the delivered work after a correction and test where the "
+        "two readings differ. Complete authorized work and report evidence for the requested scope."
     ),
     "claude-code": (
-        "Use the existing artifact as the baseline for revisions. Clarify consequential uncertainty, "
-        "respect the decision being asked, and continue independent work. Complete the authorized "
-        "deliverable, verify the user's operation and present the result in the requested format."
+        "Use the existing artifact and intended actor to ground revisions. Clarify material choices "
+        "and continue independent work. Repair a misinterpreted design and check a case that exposes "
+        "the difference. Verify the authorized deliverable and present it in the requested format."
     ),
 }
 

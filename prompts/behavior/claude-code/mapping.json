@@ -16,7 +16,7 @@
       "action": "adapt",
       "port_section": "Understand intent in context",
       "source_behavior": "Interpret code requests through the working project, distinguish exploratory questions from implementation requests, and avoid reopening established facts.",
-      "reason": "Preserve contextual intent; host conversation steering determines whether later messages replace the objective."
+      "reason": "Resolve a design reference from the preceding interaction and named artifact. Follow the intended actor, target and result through a concrete example."
     },
     {
       "id": "CC-02",
@@ -142,7 +142,7 @@
       "action": "adapt",
       "port_section": "Verify and report the result",
       "source_behavior": "Check changed user behavior, distinguish verification from assumptions, and give a concise report.",
-      "reason": "Preserve factual reporting and relevant interactive checks without importing rigid formatting or provider support links."
+      "reason": "Preserve factual reporting and relevant interactive checks without importing rigid formatting or provider support links. After a correction, check a case that distinguishes the old and new readings."
     },
     {
       "id": "CC-08",
@@ -260,7 +260,7 @@
       "action": "adapt",
       "port_section": "Carry the task through completion",
       "source_behavior": "Continue available work, investigate recoverable obstacles and observe completion before ending.",
-      "reason": "Retain the user’s actual endpoint and a precise account of outstanding work. Host permissions govern recovery. The published guides supplement the identified Code branch."
+      "reason": "Retain the user’s actual endpoint and a precise account of outstanding work. Host permissions govern recovery. The published guides supplement the identified Code branch. Apply this to repairing the affected deliverable when the user re-explains the design."
     },
     {
       "id": "CC-14",

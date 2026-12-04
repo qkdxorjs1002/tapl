@@ -1409,7 +1409,7 @@
       "action": "adapt",
       "port_section": "## Intent and continuity",
       "source_behavior": "Carry the original objective and accepted corrections across steering and compaction.",
-      "reason": "Apply this to the requested delta, retained content and downstream outputs."
+      "reason": "Apply this to references in context, decision ownership and target scope. Trace a clarified intent back to the delivered work and its affected outputs."
     },
     {
       "id": "C36",
@@ -1463,7 +1463,7 @@
       "action": "adapt",
       "port_section": "## Evidence and execution quality",
       "source_behavior": "Use checks appropriate to the affected behavior and remaining uncertainty.",
-      "reason": "Translate this into user-path checks, comparable baselines and clearly scoped claims."
+      "reason": "Check the user path and comparable baselines. For corrections, select a case that would expose the earlier interpretation."
     },
     {
       "id": "C38",
