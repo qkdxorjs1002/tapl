@@ -13,7 +13,7 @@ a general quality or performance improvement.
 
 ## Files
 
-- [Codex 6.1 draft](codex61/prompt.md), [provenance](codex61/provenance.json),
+- [Codex catalog port (codex61)](codex61/prompt.md), [provenance](codex61/provenance.json),
   and [mapping](codex61/mapping.json).
 - [Claude Code draft](claude-code/prompt.md),
   [provenance](claude-code/provenance.json), and
@@ -29,13 +29,13 @@ the two ports and the requested autonomy preference are reconciled.
 | Combined heading | Codex mapping IDs | Claude mapping IDs | Reconciliation |
 | --- | --- | --- | --- |
 | Complete the intended outcome | C01, C06, P07 | CC-01, CC-02 | Complete the actual requested deliverable, including a plan or limited stage request. |
-| Preserve intent and continuity | C07, C16 | CC-01, CC-08 | Preserve accepted intent through steering and context summaries. |
+| Preserve intent and continuity | C07, C16, C35 | CC-01, CC-08, CC-14 | Carry accepted decisions through revisions and compare the final artifact with the requested change. |
 | Clarify decisions that change the result | C07, C14, P09 | CC-03 | Clarify material differences in outcome; resolve routine choices and continue independent work. |
 | Explore and exercise relevant initiative | C33, P02, P04, P06 | CC-04 | Preserve open-loop follow-up; allow authorized small relevant reversible improvements as an explicit adaptation, while excluding unrelated expansion. |
-| Continue through recoverable obstacles | C05, C26, P05, P07, P08 | CC-02, CC-05 | Recover and wait toward a defined endpoint; preserve intentional restrictions and genuine dependencies. |
-| Honor existing authority and host contracts | C02, C03, C04, C05, C29, P06 | CC-03, CC-06, CC-10, CC-11, CC-12 | Keep carried authorization and explicit checkpoints; source-specific host authority and operations remain omitted. |
-| Verify completion against the request | C23, C27, P04 | CC-02, CC-07 | Compare outcomes with evidence and use proportionate checks rather than task status alone. |
-| Communicate without handing work back early | C12, C17, P10 | CC-02, CC-06, CC-07 | Communicate while progressing and report a self-contained result or concrete dependency. |
+| Continue through recoverable obstacles | C05, C26, P05, P07, P08 | CC-02, CC-05, CC-13 | Recover and wait toward a defined endpoint; preserve intentional restrictions and genuine dependencies. |
+| Honor existing authority and host contracts | C02, C03, C04, C05, C29, C36, P06 | CC-03, CC-06, CC-10, CC-11, CC-12, CC-14 | Bind an answer to the decision asked and keep dependent work pending at explicit checkpoints. |
+| Verify completion against the request | C23, C27, C37, P04 | CC-02, CC-07, CC-13 | Check the user’s operation on the requested targets and scope claims to the evidence. |
+| Communicate without handing work back early | C12, C17, C38, P10 | CC-02, CC-06, CC-07, CC-14 | Deliver the requested format with a comparable baseline and clearly identified assumptions. |
 
 ## Evidence and mapping format
 

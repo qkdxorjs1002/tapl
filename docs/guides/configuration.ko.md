@@ -67,8 +67,8 @@ SubAgent 라우팅·모델 선택과 별개입니다. 내장 기본값은 `combi
 
 | 값 | 추가 지시 |
 | --- | --- |
-| `combined` | Codex 6.1과 Claude Code 행동을 조정한 통합본. 기본값입니다. |
-| `codex61` | 원문과 대응되는 Codex 6.1 행동 포팅본. |
+| `combined` | Codex 카탈로그와 Claude Code 지시를 조합한 기본 프로필. |
+| `codex61` | GPT-6 Astra와 GPT-6.1 Sol을 포함한 Codex 카탈로그 행동 지시. |
 | `claude-code` | 원문과 대응되는 Claude Code 행동 포팅본. |
 | `off` | 추가 행동 본문을 해제하고 기본 호스트·TAPL 정책을 유지합니다. |
 

@@ -16,7 +16,7 @@ a general quality or performance improvement.
 
 ## Drafts and traceability
 
-- [Codex 6.1 draft](../../prompts/behavior/codex61/prompt.md): behavior rewritten
+- [Codex catalog port](../../prompts/behavior/codex61/prompt.md): behavior rewritten
   from identified catalog instruction fields.
 - [Claude Code draft](../../prompts/behavior/claude-code/prompt.md): behavior
   rewritten from selected definitions in an official distribution.
@@ -36,6 +36,7 @@ describe the same behavior and boundaries.
 | Source | Identified version | What is established | Boundary |
 | --- | --- | --- | --- |
 | Codex catalog | Client `0.171.0`, cache fetched `2026-11-30T11:44:29.128073Z` | `gpt-6.1-sol` and `gpt-6.1-terra` instruction templates; identical conditional persistent-mode field | Cached fields do not establish the instructions activated in a session. |
+| Codex catalog | Client `0.173.0`, 2026-12-04 snapshot | Exact `gpt-6-astra` and `gpt-6.1-sol` templates and shared conditional persistence field | `codex61` remains the setting for the Codex port. |
 | Official Claude Code distribution | `2.1.332`, `@anthropic-ai/claude-code-linux-arm64` | Selected behavior definitions and conditional composition recovered from stored JavaScript in the native package | Targeted static recovery, not the complete prompt delivered at runtime. |
 
 The Codex template differences concern writing guidance and trailing whitespace.
@@ -48,8 +49,11 @@ integrity check, not an independent signature verification. The selected source
 shows composition controlled by models, feature flags, output styles, session
 state, and served values. REA completed syntax analysis of bounded excerpts;
 graph and semantic results were partial. Full artifact and full module analysis
-did not complete. Other modules, remote configuration, and actual runtime
-selection remain unobserved. An older JavaScript package was considered during
+did not complete. Three additional stored modules identify the default model branches. Under ordinary
+local selection, Fable 5.2 receives the `hcs` finishing-work guidance and Fable 5.1
+receives the `bks` delivery guidance. Remote overrides, output modes and replay can
+change selection. The Opus 5.5 source used here is its published prompting guide.
+See the [Fable guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2) and [Opus guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5). An older JavaScript package was considered during
 source discovery but is not the basis of the Claude draft.
 
 ## Behavior and adaptation
@@ -59,6 +63,12 @@ result, while allowing routine choices and independent work to proceed. It
 preserves prior decisions through follow-ups and context summaries, continues
 through recoverable failures, and compares the final result with the full
 request and verification evidence.
+
+When revising an artifact, the agent compares the requested change with the
+original and checks its effect in the user’s workflow and each requested
+environment. An answer to a design question authorizes that decision. The agent
+preserves the requested output format and compares like workloads using a stated
+baseline, units and scope. These checks apply to all three active profiles.
 
 Small, directly related, reversible improvements are allowed only within
 existing authorization. This is an explicit adaptation of the source behavior;

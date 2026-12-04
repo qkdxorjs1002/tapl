@@ -228,6 +228,64 @@
       "port_section": null,
       "source_behavior": "A conditional finishing section changes file-tool usage rules, and the composer chooses task and session sections.",
       "reason": "Do not import source permission to skip a host-required read, or background git and worktree policies; this draft cannot grant host capabilities."
+    },
+    {
+      "id": "CC-13",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-model-catalog",
+          "selector": "UTF-8 offset 19013: Fable 5.2 capabilities; OR resolution at 27587"
+        },
+        {
+          "artifact_id": "cc332-capabilities",
+          "selector": "UTF-8 offsets 1100 (y), 1810 (Jv), 2487 (fallback M); finishing_work_guidance"
+        },
+        {
+          "artifact_id": "cc332-selected-composition",
+          "selector": "Aks selects hasFinishingWorkGuidance; O3n includes hcs"
+        },
+        {
+          "artifact_id": "cc332-text-hcs",
+          "selector": "Finishing work; completion and recovery paragraphs"
+        },
+        {
+          "artifact_id": "fable52-guide",
+          "selector": "Finish the whole task"
+        },
+        {
+          "artifact_id": "opus55-guide",
+          "selector": "Unattended agentic runs"
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Carry the task through completion",
+      "source_behavior": "Continue available work, investigate recoverable obstacles and observe completion before ending.",
+      "reason": "Retain the user’s actual endpoint and a precise account of outstanding work. Host permissions govern recovery. The published guides supplement the identified Code branch."
+    },
+    {
+      "id": "CC-14",
+      "source_refs": [
+        {
+          "artifact_id": "cc332-model-catalog",
+          "selector": "Fable 5.1 entry with fable_5_1_prompt_bundle"
+        },
+        {
+          "artifact_id": "cc332-bundle-tests",
+          "selector": "UTF-8 offset 404: mmt selects the Fable 5.1 bundle"
+        },
+        {
+          "artifact_id": "cc332-selected-composition",
+          "selector": "Aks deliversWork and O3n inclusion of bks"
+        },
+        {
+          "artifact_id": "cc332-text-bks",
+          "selector": "Delivering work; scope and substantive uncertainty paragraphs"
+        }
+      ],
+      "action": "adapt",
+      "port_section": "Understand intent in context",
+      "source_behavior": "Deliver the requested scope and continue independent work when a decision is pending.",
+      "reason": "Use the existing artifact and the decision actually asked as boundaries. Preserve unaffected content and check the final deliverable in its requested medium."
     }
   ]
 }

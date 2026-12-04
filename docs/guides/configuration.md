@@ -68,8 +68,8 @@ and updates preserve explicit selections.
 
 | Value | Additional instructions |
 | --- | --- |
-| `combined` | Reconciled Codex 6.1 and Claude Code behavior; the default. |
-| `codex61` | The source-mapped Codex 6.1 behavior port. |
+| `combined` | Default profile combining the Codex catalog and Claude Code guidance. |
+| `codex61` | Codex catalog guidance, including GPT-6 Astra and GPT-6.1 Sol. |
 | `claude-code` | The source-mapped Claude Code behavior port. |
 | `off` | No additional behavior body; retain base host and TAPL policy. |
 

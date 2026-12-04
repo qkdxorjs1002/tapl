@@ -1383,6 +1383,114 @@
       "port_section": null,
       "source_behavior": "Browser and computer-use confirmation matrices are provided as separate catalog fields.",
       "reason": "Outside the selected behavior fields; governed by the current host rather than imported from catalog data."
+    },
+    {
+      "id": "C35",
+      "source_refs": [
+        {
+          "artifact_id": "astra-template",
+          "selector": {
+            "decoded_lines": [
+              67,
+              71
+            ]
+          }
+        },
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              69,
+              73
+            ]
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Intent and continuity",
+      "source_behavior": "Carry the original objective and accepted corrections across steering and compaction.",
+      "reason": "Apply this to the requested delta, retained content and downstream outputs."
+    },
+    {
+      "id": "C36",
+      "source_refs": [
+        {
+          "artifact_id": "astra-template",
+          "selector": {
+            "decoded_lines": [
+              7,
+              23
+            ]
+          }
+        },
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              7,
+              23
+            ]
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Authorization and boundaries",
+      "source_behavior": "Use existing authority, ask where the intended action is unclear and continue independent work.",
+      "reason": "Tie a design answer to its question and check the scope of the next action."
+    },
+    {
+      "id": "C37",
+      "source_refs": [
+        {
+          "artifact_id": "astra-template",
+          "selector": {
+            "decoded_lines": [
+              125,
+              126
+            ]
+          }
+        },
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              127,
+              128
+            ]
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Evidence and execution quality",
+      "source_behavior": "Use checks appropriate to the affected behavior and remaining uncertainty.",
+      "reason": "Translate this into user-path checks, comparable baselines and clearly scoped claims."
+    },
+    {
+      "id": "C38",
+      "source_refs": [
+        {
+          "artifact_id": "astra-template",
+          "selector": {
+            "decoded_lines": [
+              45,
+              51
+            ]
+          }
+        },
+        {
+          "artifact_id": "sol-template",
+          "selector": {
+            "decoded_lines": [
+              47,
+              53
+            ]
+          }
+        }
+      ],
+      "action": "adapt",
+      "port_section": "## Collaboration and reporting",
+      "source_behavior": "Write a self-contained result suited to its reader and supported by evidence.",
+      "reason": "Preserve the requested medium and layout and make the baseline of a comparison visible."
     }
   ]
 }

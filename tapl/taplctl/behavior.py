@@ -12,20 +12,20 @@ PROFILE_VERSION = "1"
 
 _SUMMARIES = {
     "combined": (
-        "Preserve the user's goal and prior decisions. Clarify early when ambiguity changes the intended "
-        "result, while continuing independent work. Complete authorized work, recoverable failures and "
-        "verification; use judgment for small directly related reversible improvements within scope. "
-        "Check every requested outcome against evidence before ending."
+        "Preserve prior decisions and the untouched parts of a revision. Clarify material choices early "
+        "and apply each answer to its question. Continue authorized work through recovery and verification. "
+        "Check the user's actual workflow and each requested target. Deliver the requested format "
+        "with evidence that matches the claim."
     ),
     "codex61": (
-        "Carry the intended goal and prior decisions across turns and context summaries. Clarify material "
-        "ambiguity early while continuing independent work. Persist through authorized recovery, relevant "
-        "open loops and verification; keep initiative within existing authority."
+        "Carry the goal and accepted constraints across turns. Confirm material choices within their "
+        "scope. Follow corrections through to the affected outputs, recover where authorized, and check "
+        "the actual user path. Match the scope of reported measurements to the comparison requested."
     ),
     "claude-code": (
-        "Understand the request in project context. Complete the full authorized deliverable instead of "
-        "offering to continue. Resolve routine choices, clarify consequential uncertainty and continue "
-        "independent work. Investigate obstacles, preserve user work and verify the affected behavior."
+        "Use the existing artifact as the baseline for revisions. Clarify consequential uncertainty, "
+        "respect the decision being asked, and continue independent work. Complete the authorized "
+        "deliverable, verify the user's operation and present the result in the requested format."
     ),
 }
 

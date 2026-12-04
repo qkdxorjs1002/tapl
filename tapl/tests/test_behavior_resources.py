@@ -1,5 +1,6 @@
 """The runtime must ship the reviewed ports and keep off/selection unambiguous."""
 
+import json
 from importlib import resources
 from pathlib import Path
 
@@ -26,6 +27,28 @@ def test_installed_resources_match_reviewed_ports(profile):
     if not source.exists():
         pytest.skip("Reviewed draft tree is present only in the repository checkout")
     assert packaged == source.read_bytes(), "Update the reviewed source and packaged port together"
+
+
+@pytest.mark.parametrize("profile", ["codex61", "claude-code"])
+def test_source_mapping_ids_and_references_resolve(profile):
+    source = Path(__file__).resolve().parents[2] / "prompts" / "behavior" / profile
+    if not source.is_dir():
+        pytest.skip("Source mappings are maintained in the repository checkout")
+    artifacts = json.loads((source / "provenance.json").read_text(encoding="utf-8"))["artifacts"]
+    items = json.loads((source / "mapping.json").read_text(encoding="utf-8"))["items"]
+    artifact_ids = {artifact["id"] for artifact in artifacts}
+    assert len(artifact_ids) == len(artifacts)
+    assert len({item["id"] for item in items}) == len(items)
+    headings = {
+        line.lstrip("# ").strip()
+        for line in behavior.profile_text(profile).splitlines() if line.startswith("#")
+    }
+    for item in items:
+        assert item["source_refs"], item["id"]
+        for ref in item["source_refs"]:
+            assert ref["artifact_id"] in artifact_ids, item["id"]
+        if item["port_section"]:
+            assert item["port_section"].lstrip("# ").strip() in headings, item["id"]
 
 
 def test_off_removes_additions_and_supersedes_retained_selection():

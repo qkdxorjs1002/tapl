@@ -6,7 +6,7 @@ from pathlib import Path
 from mcp import Client
 import pytest
 
-from taplctl import config, db, mcp_server, prompt
+from taplctl import behavior, config, db, mcp_server, prompt
 from taplctl.application import WorkflowApplication, WorkflowApplicationError
 
 
@@ -255,7 +255,12 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             assert "bounded read-only exploration/research" in hook_guidance
             assert "compact helper handoffs, shared scout limits" in hook_guidance
             assert helper_contract not in hook_guidance
-            assert len(hook_guidance) < 2_800
+            # The onboarding budget predates the separately bounded profile reminder.
+            sections = hook.structured_content["workflow_guidance"]
+            assert sections[-1] == behavior.hook_guidance()
+            assert len(" ".join(sections[:-1])) < 2_800
+            assert len(sections[-1].split()) < 140
+            assert len(hook_guidance) < 3_500
             next_actions = " ".join(hook.structured_content["next_actions"])
             assert prompt.summarize_request_next_action() in next_actions
             assert "prefer one eligible read-only helper under current subagent_guidance" in next_actions

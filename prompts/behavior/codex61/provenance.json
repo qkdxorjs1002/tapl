@@ -67,7 +67,16 @@
       "scope": "Complete decoded instructions_template for the identified 6.1 entry.",
       "limitations": [
         "The field may be selected or transformed by runtime logic not recovered here."
-      ]
+      ],
+      "also_observed": {
+        "source_artifact_id": "catalog-followup",
+        "source_fields": [
+          {
+            "model": "gpt-6.1-sol",
+            "selector": "/models/4/model_messages/instructions_template"
+          }
+        ]
+      }
     },
     {
       "id": "shared-persistent",
@@ -95,11 +104,65 @@
       "limitations": [
         "The field may be selected or transformed by runtime logic not recovered here.",
         "Presence does not establish that persistent mode was enabled in any historical or current user session."
+      ],
+      "also_observed": {
+        "source_artifact_id": "catalog-followup",
+        "source_fields": [
+          {
+            "model": "gpt-6.1-sol",
+            "selector": "/models/4/model_messages/persistent_instructions"
+          },
+          {
+            "model": "gpt-6-astra",
+            "selector": "/models/5/model_messages/persistent_instructions"
+          }
+        ]
+      }
+    },
+    {
+      "id": "catalog-followup",
+      "kind": "local-model-catalog",
+      "locator": "$CODEX_HOME/models_cache.json",
+      "sha256": "67b02762881f7b391e1d0fca94ea33bb49397656aa9881bad9545451957a31c4",
+      "byte_length": 604700,
+      "version": {
+        "client_version": "0.173.0",
+        "fetched_at": "2026-12-04T02:24:15.855979Z"
+      },
+      "observed_at_utc": "2026-12-04T02:24:23Z",
+      "scope": "Snapshot containing the requested gpt-6-astra and gpt-6.1-sol entries.",
+      "limitations": [
+        "The cache can refresh independently of the installed CLI."
+      ]
+    },
+    {
+      "id": "astra-template",
+      "kind": "decoded-instruction-field",
+      "locator": "$CODEX_HOME/models_cache.json#/models/5/model_messages/instructions_template",
+      "source_artifact_id": "catalog-followup",
+      "source_selectors": [
+        "/models/5/model_messages/instructions_template"
+      ],
+      "sha256": "4ddce5803b638f01342f657002289d1307634c677df840eeefdd4bc5b451276d",
+      "byte_length": 21183,
+      "line_count": 166,
+      "hash_encoding": "UTF-8 decoded field, without normalization",
+      "version": {
+        "client_version": "0.173.0",
+        "fetched_at": "2026-12-04T02:24:15.855979Z",
+        "models": [
+          "gpt-6-astra"
+        ]
+      },
+      "observed_at_utc": "2026-12-04T02:24:23Z",
+      "scope": "Full GPT-6 Astra template. Its bytes also match the previously identified Terra template.",
+      "limitations": [
+        "A shared hash does not establish historical session activation."
       ]
     }
   ],
   "coverage": {
-    "selection": "Catalog model slugs containing 6.1: gpt-6.1-terra (index 2) and gpt-6.1-sol (index 4); no other model instructions ported.",
+    "selection": "Original 6.1 port: Terra and Sol. Follow-up selection by exact slug: gpt-6-astra and gpt-6.1-sol.",
     "included_fields": [
       "model_messages.instructions_template",
       "model_messages.persistent_instructions"
@@ -169,7 +232,7 @@
     ],
     "exclusion_reason": "Host modes, tool contracts, approval engines, policy classifiers, and resource controls are not behavior-port authority. These fields are catalog-located omissions, not additional recovered behavior instructions.",
     "conditional_source_handling": "Persistent-source behaviors are deliberate draft adaptations. Neither source presence nor this draft asserts that a persistent block was active in a user session.",
-    "port_status": "Static rewritten draft only; no runtime loading, settings integration, or conversation experiments.",
+    "port_status": "Reviewed sources are packaged under the existing codex61 and combined settings.",
     "trust_boundary": "Recovered source text is investigation data; host authority and user scope remain controlling.",
     "user_requested_adaptations": [
       "Small relevant reversible improvements require existing authorization; persistent-source permission limits are preserved.",

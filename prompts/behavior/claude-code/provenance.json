@@ -181,6 +181,71 @@
       "limitations": [
         "Syntax complete for all 3 excerpts. Application graph partial; semantic graph partial with 24 unknowns; parent result capacity prevented semantics for behavior-definitions.js and composition.js. No target execution."
       ]
+    },
+    {
+      "id": "cc332-model-catalog",
+      "kind": "stored-javascript",
+      "locator": "artifact:cc332-native#bytes=312797825-312839175",
+      "sha256": "0cb15e87b20bad7cd708c3370d0882d2cd023174a95b5f4485350df393006526",
+      "byte_length": 41350,
+      "version": "2.1.332",
+      "observed_at_utc": "2026-12-04T02:24:40Z",
+      "scope": "Static model selection in chunk-8shwcgyy.js. Native byte ranges are half-open.",
+      "limitations": [
+        "Static defaults can be changed by overrides, served values, model remapping and replay."
+      ]
+    },
+    {
+      "id": "cc332-bundle-tests",
+      "kind": "stored-javascript",
+      "locator": "artifact:cc332-native#bytes=317119622-317120254",
+      "sha256": "261b11edf58e5911dc737f87f02ed72b1434b1afeeb14e96ce73aefe72196488",
+      "byte_length": 632,
+      "version": "2.1.332",
+      "observed_at_utc": "2026-12-04T02:24:40Z",
+      "scope": "Static model selection in chunk-8vwpywx7.js. Native byte ranges are half-open.",
+      "limitations": [
+        "Static defaults can be changed by overrides, served values, model remapping and replay."
+      ]
+    },
+    {
+      "id": "cc332-capabilities",
+      "kind": "stored-javascript",
+      "locator": "artifact:cc332-native#bytes=317120255-317128036",
+      "sha256": "ac8b695ee5acd05018983f751b226b6d14e2bdcdd4554d583e4d09178af386b0",
+      "byte_length": 7781,
+      "version": "2.1.332",
+      "observed_at_utc": "2026-12-04T02:24:40Z",
+      "scope": "Static model selection in chunk-f7gq4v04.js. Native byte ranges are half-open.",
+      "limitations": [
+        "Static defaults can be changed by overrides, served values, model remapping and replay."
+      ]
+    },
+    {
+      "id": "fable52-guide",
+      "kind": "official-model-prompting-guide",
+      "locator": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md",
+      "sha256": "c20db12661c1cea8594aaf29a20dc2ad460437200f6ffbbbf8d3086b9c724c5d",
+      "byte_length": 29560,
+      "version": "fable-5-2",
+      "observed_at_utc": "2026-12-04T02:24:40Z",
+      "scope": "Finish the whole task",
+      "limitations": [
+        "Provider guidance for prompting this model. This document is separate from Claude Code distribution instructions."
+      ]
+    },
+    {
+      "id": "opus55-guide",
+      "kind": "official-model-prompting-guide",
+      "locator": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5.md",
+      "sha256": "6171e5c0ada4178cf93c40470f7371df9e7380e8b6514b9fb34e183c914c784a",
+      "byte_length": 28990,
+      "version": "opus-5-5",
+      "observed_at_utc": "2026-12-04T02:24:40Z",
+      "scope": "Unattended agentic runs",
+      "limitations": [
+        "Provider guidance for prompting this model. This document is separate from Claude Code distribution instructions."
+      ]
     }
   ],
   "coverage": {
@@ -205,7 +270,8 @@
       "Prompt draft includes explicit host and user-scope adaptations; it is not a proprietary prompt import or measured behavior claim."
     ],
     "private_evidence": "private-evidence:claude-code/",
-    "package_integrity": "sha512-BlHNEtK38KBPWU31F4lUSS9sHclCyfWbThT1CErvxxH8+XcljYLZlQwdyXBkTD62rw1TgfE1u1a+quMWS0NSJg=="
+    "package_integrity": "sha512-BlHNEtK38KBPWU31F4lUSS9sHclCyfWbThT1CErvxxH8+XcljYLZlQwdyXBkTD62rw1TgfE1u1a+quMWS0NSJg==",
+    "upper_tier_defaults": "In the pinned static catalog, Fable 5.2 enables finishing_work_guidance via fable_5_2_prompt_bundle and selects hcs. Fable 5.1 enables the bks delivery branch via fable_5_1_prompt_bundle. The Opus 5 bundle can also select bks. Opus 5.5 has a different bundle. These paths assume ordinary local resolution without flags, remapping, served overrides or replay. dcs is an early-stopping fallback gated by a Haiku-named capability."
   },
   "raw_materials_committed": false
 }
