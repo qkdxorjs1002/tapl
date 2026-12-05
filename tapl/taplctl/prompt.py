@@ -287,7 +287,9 @@ When work finishes, report changed files/behavior, verification commands/results
 
 When the user asks to run, test, inspect, or show output, lead with the observed result and include the relevant raw output or a faithful excerpt; never substitute generic success/completion wording. Keep excerpts scoped and redact secrets.
 
-Record the final result with `tapl_finish_run` before archiving with `tapl_finish_archive`."""
+Record the final result with `tapl_finish_run` before archiving with `tapl_finish_archive`.
+
+If explicitly asked to commit the TAPL DB, commit any authorized work product separately first. After `tapl_finish_archive` succeeds, stage a fresh, consistent DB snapshot containing that archive and commit only its exact path in a separate Git commit. Preserve unrelated staged changes and verify the DB-only commit."""
 
 CONTEXT_INJECTION_PROMPT_TEMPLATE = """# TAPL MCP
 
