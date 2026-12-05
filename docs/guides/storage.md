@@ -61,7 +61,9 @@ Peer memory updates and deletion are rejected. Include `source_db` in finish-tim
 
 `--purge-db` removes the selected scope's local UUID database, any legacy database, and their SQLite sidecars. It preserves peer databases, backups, and `~/.tapl/installation_id`. `--purge-config` removes configuration only. See [CLI removal options](../reference/cli.md#uninstall).
 
-Discovery is local file access, not synchronization between Git clones. This repository ignores workflow databases by default. To transfer history, stop its writers or create a consistent SQLite backup before copying it; do not copy only a live main file while committed records remain in its WAL. The same identity used in multiple independent clones can still modify the same database filename, so file discovery does not resolve binary merge conflicts.
+Discovery reads local files. Git tracking depends on the repository. To transfer history, stop its writers or create a consistent SQLite backup that includes any committed records in the WAL. Using the same installation identity in multiple clones can produce changes to the same database filename and cause binary merge conflicts.
+
+When you explicitly ask the agent to commit the TAPL database, it first commits any authorized work product separately. It records the RUN result with `tapl_finish_run` and waits for `tapl_finish_archive` to succeed. It then stages a fresh SQLite snapshot that includes that archive and verifies that the separate Git commit contains only the database path. Other staged changes are preserved. An `enforce` hook can [block Git writes](../concepts/workflow.md#verification-and-closure) after the RUN closes.
 
 ## Related pages
 
