@@ -3,6 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.TaplMcpClientPool = exports.WorkspaceTaplMcpClient = exports.TaplMcpToolError = void 0;
 exports.taplMcpCommandCandidates = taplMcpCommandCandidates;
 exports.taplMcpEnvironment = taplMcpEnvironment;
+const node_fs_1 = require("node:fs");
+const node_os_1 = require("node:os");
+const node_path_1 = require("node:path");
 const index_js_1 = require("@modelcontextprotocol/sdk/client/index.js");
 const stdio_js_1 = require("@modelcontextprotocol/sdk/client/stdio.js");
 const REQUEST_TIMEOUT_MS = 10000;
@@ -191,16 +194,81 @@ class TaplMcpClientPool {
     }
 }
 exports.TaplMcpClientPool = TaplMcpClientPool;
-function taplMcpCommandCandidates(configuredMcpPath, platform = process.platform) {
+function taplMcpCommandCandidates(configuredMcpPath, platform = process.platform, options = {}) {
     // A configured value is one executable, passed unchanged without a shell.
     if (configuredMcpPath !== '')
         return [configuredMcpPath];
-    const executable = platform === 'win32' ? 'tapl-mcp.exe' : 'tapl-mcp';
+    const { env = process.env, homeDir = (0, node_os_1.homedir)() } = options;
+    const windows = platform === 'win32';
+    const paths = windows ? node_path_1.win32 : node_path_1.posix;
+    const executable = windows ? 'tapl-mcp.exe' : 'tapl-mcp';
+    const brewPrefix = absoluteDirectory(env.HOMEBREW_PREFIX, paths);
+    const installRoots = standaloneInstallRoots(platform, env, homeDir);
     return uniqueStrings([
         executable,
-        platform === 'win32' ? undefined : '/opt/homebrew/bin/tapl-mcp',
-        platform === 'win32' ? undefined : '/usr/local/bin/tapl-mcp'
+        !windows && brewPrefix ? paths.join(brewPrefix, 'bin', executable) : undefined,
+        platform === 'linux' ? '/home/linuxbrew/.linuxbrew/bin/tapl-mcp' : undefined,
+        windows ? undefined : '/opt/homebrew/bin/tapl-mcp',
+        windows ? undefined : '/usr/local/bin/tapl-mcp',
+        ...installRoots.map((root) => standaloneMcpExecutable(root, paths, windows))
     ]);
+}
+function standaloneInstallRoots(platform, env, homeDir) {
+    if (platform === 'win32') {
+        const appData = absoluteDirectory(env.LOCALAPPDATA, node_path_1.win32);
+        return uniqueStrings([
+            absoluteDirectory(env.TAPL_INSTALL_ROOT, node_path_1.win32),
+            appData ? node_path_1.win32.join(appData, 'tapl') : undefined
+        ]);
+    }
+    if (platform !== 'linux')
+        return [];
+    const home = absoluteDirectory(homeDir, node_path_1.posix);
+    const dataHome = absoluteDirectory(env.XDG_DATA_HOME, node_path_1.posix) ?? (home ? node_path_1.posix.join(home, '.local', 'share') : undefined);
+    return uniqueStrings([
+        absoluteDirectory(env.TAPL_INSTALL_ROOT, node_path_1.posix),
+        dataHome ? node_path_1.posix.join(dataHome, 'tapl') : undefined
+    ]);
+}
+function standaloneMcpExecutable(root, paths, windows) {
+    try {
+        const installRoot = (0, node_fs_1.realpathSync)(root);
+        const metadataPath = paths.join(installRoot, 'install.json');
+        if (!(0, node_fs_1.lstatSync)(metadataPath).isFile())
+            return undefined;
+        const metadata = JSON.parse((0, node_fs_1.readFileSync)(metadataPath, 'utf8'));
+        if (!isRecord(metadata) || metadata.schema_version !== 1 || metadata.method !== (windows ? 'powershell' : 'curl-sh')) {
+            return undefined;
+        }
+        const recordedRoot = absoluteDirectory(metadata.install_root, paths);
+        const recordedVenv = absoluteDirectory(metadata.venv, paths);
+        if (!recordedRoot || !recordedVenv || paths.relative(installRoot, (0, node_fs_1.realpathSync)(recordedRoot)) !== '')
+            return undefined;
+        const venv = (0, node_fs_1.realpathSync)(recordedVenv);
+        if (!isPathInside(paths.join(installRoot, 'versions'), venv, paths))
+            return undefined;
+        const command = windows ? paths.join(venv, 'Scripts', 'tapl-mcp.exe') : paths.join(venv, 'bin', 'tapl-mcp');
+        const realCommand = (0, node_fs_1.realpathSync)(command);
+        if (!isPathInside(venv, realCommand, paths) || !(0, node_fs_1.statSync)(realCommand).isFile())
+            return undefined;
+        return command;
+    }
+    catch {
+        // A broken or incomplete install should leave other discovery candidates available.
+        return undefined;
+    }
+}
+function absoluteDirectory(value, paths) {
+    if (typeof value !== 'string' || !paths.isAbsolute(value))
+        return undefined;
+    // Windows treats paths rooted at the current drive as absolute too.
+    if (paths === node_path_1.win32 && paths.parse(value).root.length === 1)
+        return undefined;
+    return paths.normalize(value);
+}
+function isPathInside(directory, target, paths) {
+    const relative = paths.relative(directory, target);
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
 }
 function taplMcpEnvironment() {
     const delimiter = process.platform === 'win32' ? ';' : ':';

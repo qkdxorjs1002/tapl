@@ -14,6 +14,7 @@ function load(source) {
   return mod.exports;
 }
 const { loadViewerConfig, viewerConfigRequiresTrust } = load('viewerConfig');
+const { taplMcpCommandCandidates } = load('taplMcpClient');
 const defaults = { language: 'auto', layout: 'auto', mcp_path: '' };
 test('user-scoped relative executables still require workspace trust', () => {
   const configuration = (scope, mcp_path) => ({ scope, path: '/config.toml', exists: true, preferences: { ...defaults, mcp_path } });
@@ -80,10 +81,86 @@ test('bootstrap observes external edits, creation, deletion and exact executable
 });
 
 test('configured MCP command is the sole unchanged executable; only empty discovers defaults', () => {
-  const { taplMcpCommandCandidates } = load('taplMcpClient');
   for (const value of ['/a directory/tapl-mcp', 'tapl-mcp --flag', ' ', '  tapl-mcp  ']) {
     assert.deepEqual(taplMcpCommandCandidates(value), [value]);
   }
-  assert.deepEqual(taplMcpCommandCandidates('', 'linux'), ['tapl-mcp', '/opt/homebrew/bin/tapl-mcp', '/usr/local/bin/tapl-mcp']);
-  assert.deepEqual(taplMcpCommandCandidates('', 'win32'), ['tapl-mcp.exe']);
+});
+
+test('host PATH precedes Homebrew fallbacks and relative prefixes are ignored', () => {
+  const linux = ['tapl-mcp', '/home/linuxbrew/.linuxbrew/bin/tapl-mcp', '/opt/homebrew/bin/tapl-mcp', '/usr/local/bin/tapl-mcp'];
+  assert.deepEqual(taplMcpCommandCandidates('', 'linux', { env: { HOMEBREW_PREFIX: 'relative' }, homeDir: '' }), linux);
+  assert.deepEqual(taplMcpCommandCandidates('', 'linux', { env: { HOMEBREW_PREFIX: '/home/linuxbrew/.linuxbrew' }, homeDir: '' }), linux);
+  assert.deepEqual(taplMcpCommandCandidates('', 'darwin', { env: { HOMEBREW_PREFIX: '/custom/brew' } }), [
+    'tapl-mcp', '/custom/brew/bin/tapl-mcp', '/opt/homebrew/bin/tapl-mcp', '/usr/local/bin/tapl-mcp'
+  ]);
+  assert.deepEqual(taplMcpCommandCandidates('', 'win32', { env: {} }), ['tapl-mcp.exe']);
+});
+
+test('Linux standalone discovery uses the active version and falls back from an invalid custom root', {
+  skip: process.platform === 'win32'
+}, t => {
+  const { homeDir, write } = fixture(t);
+  const defaultRoot = path.join(homeDir, '.local', 'share', 'tapl');
+  const xdgData = path.join(homeDir, 'custom data');
+  const xdgRoot = path.join(xdgData, 'tapl');
+  const overrideRoot = path.join(homeDir, 'custom install');
+  const metadataFor = (root, venv) => JSON.stringify({ schema_version: 1, method: 'curl-sh', install_root: root, venv });
+  const install = (root, version) => {
+    const venv = path.join(root, 'versions', version);
+    const command = path.join(venv, 'bin', 'tapl-mcp');
+    write(command, '');
+    write(path.join(root, 'install.json'), metadataFor(root, venv));
+    return fs.realpathSync(command);
+  };
+  install(defaultRoot, 'old');
+  const active = install(defaultRoot, 'active');
+  const xdgCommand = install(xdgRoot, 'active');
+  const overridden = install(overrideRoot, 'active');
+  const discover = (env = {}) => taplMcpCommandCandidates('', 'linux', { env, homeDir });
+  assert.equal(discover().at(-1), active);
+  assert.equal(discover({ XDG_DATA_HOME: xdgData }).at(-1), xdgCommand);
+  const env = { XDG_DATA_HOME: xdgData, TAPL_INSTALL_ROOT: overrideRoot };
+  assert.deepEqual(discover(env).slice(-2), [overridden, xdgCommand]);
+
+  write(path.join(overrideRoot, 'install.json'), metadataFor(overrideRoot, path.join(defaultRoot, 'versions', 'active')));
+  assert.deepEqual(discover(env).slice(-2), ['/usr/local/bin/tapl-mcp', xdgCommand]);
+  const escaped = path.join(overrideRoot, 'versions', 'escaped');
+  fs.symlinkSync(path.join(defaultRoot, 'versions', 'active'), escaped);
+  write(path.join(overrideRoot, 'install.json'), metadataFor(overrideRoot, escaped));
+  assert.deepEqual(discover(env).slice(-2), ['/usr/local/bin/tapl-mcp', xdgCommand]);
+  const command = install(overrideRoot, 'symlink');
+  fs.unlinkSync(command);
+  fs.symlinkSync(active, command);
+  assert.deepEqual(discover(env).slice(-2), ['/usr/local/bin/tapl-mcp', xdgCommand]);
+  write(path.join(overrideRoot, 'install.json'), '{invalid');
+  assert.deepEqual(discover(env).slice(-2), ['/usr/local/bin/tapl-mcp', xdgCommand]);
+  fs.unlinkSync(path.join(xdgRoot, 'install.json'));
+  assert.equal(discover(env).at(-1), '/usr/local/bin/tapl-mcp');
+});
+
+test('Windows standalone discovery selects the native MCP in the active venv', t => {
+  const root = 'C:\\Users\\User Name\\AppData\\Local\\tapl';
+  const venv = path.win32.join(root, 'versions', 'active');
+  const metadataPath = path.win32.join(root, 'install.json');
+  const command = path.win32.join(venv, 'Scripts', 'tapl-mcp.exe');
+  const files = new Set([metadataPath, command]);
+  const paths = new Set([...files, root, venv]);
+  const isFile = (file) => ({ isFile: () => files.has(file) });
+  t.mock.method(fs, 'lstatSync', isFile);
+  t.mock.method(fs, 'statSync', isFile);
+  t.mock.method(fs, 'realpathSync', (file) => {
+    if (paths.has(file)) return file;
+    throw new Error(`Missing path: ${file}`);
+  });
+  t.mock.method(fs, 'readFileSync', (file) => {
+    assert.equal(file, metadataPath);
+    return JSON.stringify({ schema_version: 1, method: 'powershell', install_root: root, venv });
+  });
+  const discover = (env) => taplMcpCommandCandidates('', 'win32', { env });
+  assert.deepEqual(discover({ LOCALAPPDATA: path.win32.dirname(root) }), ['tapl-mcp.exe', command]);
+  assert.deepEqual(discover({ TAPL_INSTALL_ROOT: root }), ['tapl-mcp.exe', command]);
+  assert.deepEqual(discover({ TAPL_INSTALL_ROOT: '\\tapl' }), ['tapl-mcp.exe']);
+  files.delete(command);
+  paths.delete(command);
+  assert.deepEqual(discover({ LOCALAPPDATA: path.win32.dirname(root) }), ['tapl-mcp.exe']);
 });

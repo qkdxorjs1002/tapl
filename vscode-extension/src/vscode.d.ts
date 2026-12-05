@@ -204,6 +204,16 @@ declare module 'path' {
 }
 
 declare module 'node:path' {
+  interface PlatformPath {
+    readonly sep: string;
+    isAbsolute(path: string): boolean;
+    join(...paths: string[]): string;
+    normalize(path: string): string;
+    parse(path: string): { root: string };
+    relative(from: string, to: string): string;
+  }
+  export const posix: PlatformPath;
+  export const win32: PlatformPath;
   export function basename(path: string): string;
   export function dirname(path: string): string;
   export function isAbsolute(path: string): boolean;
@@ -218,8 +228,11 @@ declare module 'node:os' {
 }
 
 declare module 'node:fs' {
+  export function lstatSync(path: string): { isFile(): boolean };
   export function readFileSync(path: string): Uint8Array;
-  export function statSync(path: string): unknown;
+  export function readFileSync(path: string, encoding: 'utf8'): string;
+  export function realpathSync(path: string): string;
+  export function statSync(path: string): { isFile(): boolean };
 }
 
 declare module 'node:fs/promises' {

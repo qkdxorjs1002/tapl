@@ -16,12 +16,17 @@ Marketplace에서 `paragonnov.tapl-workflow-viewer`를 설치하거나 [GitHub R
 
 대시보드는 VS Code에서 연 워크스페이스를 사용하며 워크스페이스 변경 버튼이나 폴더 선택 모달을 표시하지 않습니다. Viewer 내부의 폴더 선택은 [웹 Viewer](viewer.ko.md#viewer-탐색)에서만 제공합니다.
 
-기본 검색 경로는 `PATH`, `/opt/homebrew/bin/tapl-mcp`, `/usr/local/bin/tapl-mcp`이며 Windows에서는 `tapl-mcp.exe`를 사용합니다. 필요하면 다음처럼 지정합니다.
+`viewer.mcp_path`가 비어 있으면 확장은 호스트의 `PATH`에서 `tapl-mcp`(Windows에서는 `tapl-mcp.exe`)를 찾고 다음 설치 위치를 확인합니다.
+
+- **Homebrew 설치**를 찾을 때는 호스트에 `HOMEBREW_PREFIX`가 설정되어 있으면 해당 경로를 확인합니다. Linux의 `/home/linuxbrew/.linuxbrew/bin`, macOS의 `/opt/homebrew/bin` 및 `/usr/local/bin` 같은 일반적인 실행 파일 경로도 확인합니다.
+- **Linux·Windows 독립 설치**는 `install.json`에서 현재 활성 설치의 MCP 실행 파일을 찾습니다. 호스트에 `TAPL_INSTALL_ROOT`가 설정되어 있으면 해당 경로를 확인하고 OS별 기본 설치 경로도 확인합니다. Linux의 기본 경로는 `${XDG_DATA_HOME:-$HOME/.local/share}/tapl`이며 Windows는 `%LOCALAPPDATA%\tapl`입니다.
+
+이 검색 범위 밖에 설치했다면 `viewer.mcp_path`에 실행 파일의 절대 경로를 지정하세요.
 
 ```toml
 # .tapl/config.toml (or ~/.tapl/config.toml)
 [viewer]
-mcp_path = "/opt/homebrew/bin/tapl-mcp"
+mcp_path = "/absolute/path/to/tapl-mcp"
 layout = "auto"
 language = "auto"
 ```
@@ -79,4 +84,4 @@ npm run test:host
 npm run compile
 ```
 
-호스트 테스트는 워크스페이스 라우팅, 새로 고침·화면 이동, 세션·메모리 화면, 실행 시간, 확인된 폐기를 다룹니다. 컴파일은 확장과 공유 webview를 번들링하고 브라우저 자산을 동기화합니다. 의존성 준비는 [기여와 검증](../development/contributing.ko.md), 문제 보고는 [문제 해결](troubleshooting.ko.md)을 참고하세요.
+호스트 테스트는 실행 파일 검색, 워크스페이스 라우팅, 새로 고침·화면 이동, 세션·메모리 화면, 실행 시간, 확인된 폐기를 다룹니다. 컴파일은 확장과 공유 webview를 번들링하고 브라우저 자산을 동기화합니다. 의존성 준비는 [기여와 검증](../development/contributing.ko.md), 문제 보고는 [문제 해결](troubleshooting.ko.md)을 참고하세요.

@@ -1,3 +1,6 @@
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { posix, win32 } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -256,16 +259,79 @@ export class TaplMcpClientPool {
 
 export function taplMcpCommandCandidates(
   configuredMcpPath: string,
-  platform = process.platform
+  platform = process.platform,
+  options: { env?: typeof process.env; homeDir?: string } = {}
 ): string[] {
   // A configured value is one executable, passed unchanged without a shell.
   if (configuredMcpPath !== '') return [configuredMcpPath];
-  const executable = platform === 'win32' ? 'tapl-mcp.exe' : 'tapl-mcp';
+  const { env = process.env, homeDir = homedir() } = options;
+  const windows = platform === 'win32';
+  const paths = windows ? win32 : posix;
+  const executable = windows ? 'tapl-mcp.exe' : 'tapl-mcp';
+  const brewPrefix = absoluteDirectory(env.HOMEBREW_PREFIX, paths);
+  const installRoots = standaloneInstallRoots(platform, env, homeDir);
   return uniqueStrings([
     executable,
-    platform === 'win32' ? undefined : '/opt/homebrew/bin/tapl-mcp',
-    platform === 'win32' ? undefined : '/usr/local/bin/tapl-mcp'
+    !windows && brewPrefix ? paths.join(brewPrefix, 'bin', executable) : undefined,
+    platform === 'linux' ? '/home/linuxbrew/.linuxbrew/bin/tapl-mcp' : undefined,
+    windows ? undefined : '/opt/homebrew/bin/tapl-mcp',
+    windows ? undefined : '/usr/local/bin/tapl-mcp',
+    ...installRoots.map((root) => standaloneMcpExecutable(root, paths, windows))
   ]);
+}
+
+function standaloneInstallRoots(platform: string, env: typeof process.env, homeDir: string): string[] {
+  if (platform === 'win32') {
+    const appData = absoluteDirectory(env.LOCALAPPDATA, win32);
+    return uniqueStrings([
+      absoluteDirectory(env.TAPL_INSTALL_ROOT, win32),
+      appData ? win32.join(appData, 'tapl') : undefined
+    ]);
+  }
+  if (platform !== 'linux') return [];
+  const home = absoluteDirectory(homeDir, posix);
+  const dataHome = absoluteDirectory(env.XDG_DATA_HOME, posix) ?? (home ? posix.join(home, '.local', 'share') : undefined);
+  return uniqueStrings([
+    absoluteDirectory(env.TAPL_INSTALL_ROOT, posix),
+    dataHome ? posix.join(dataHome, 'tapl') : undefined
+  ]);
+}
+
+function standaloneMcpExecutable(root: string, paths: typeof posix, windows: boolean): string | undefined {
+  try {
+    const installRoot = realpathSync(root);
+    const metadataPath = paths.join(installRoot, 'install.json');
+    if (!lstatSync(metadataPath).isFile()) return undefined;
+    const metadata: unknown = JSON.parse(readFileSync(metadataPath, 'utf8'));
+    if (!isRecord(metadata) || metadata.schema_version !== 1 || metadata.method !== (windows ? 'powershell' : 'curl-sh')) {
+      return undefined;
+    }
+    const recordedRoot = absoluteDirectory(metadata.install_root, paths);
+    const recordedVenv = absoluteDirectory(metadata.venv, paths);
+    if (!recordedRoot || !recordedVenv || paths.relative(installRoot, realpathSync(recordedRoot)) !== '') return undefined;
+
+    const venv = realpathSync(recordedVenv);
+    if (!isPathInside(paths.join(installRoot, 'versions'), venv, paths)) return undefined;
+    const command = windows ? paths.join(venv, 'Scripts', 'tapl-mcp.exe') : paths.join(venv, 'bin', 'tapl-mcp');
+    const realCommand = realpathSync(command);
+    if (!isPathInside(venv, realCommand, paths) || !statSync(realCommand).isFile()) return undefined;
+    return command;
+  } catch {
+    // A broken or incomplete install should leave other discovery candidates available.
+    return undefined;
+  }
+}
+
+function absoluteDirectory(value: unknown, paths: typeof posix): string | undefined {
+  if (typeof value !== 'string' || !paths.isAbsolute(value)) return undefined;
+  // Windows treats paths rooted at the current drive as absolute too.
+  if (paths === win32 && paths.parse(value).root.length === 1) return undefined;
+  return paths.normalize(value);
+}
+
+function isPathInside(directory: string, target: string, paths: typeof posix): boolean {
+  const relative = paths.relative(directory, target);
+  return relative !== '' && relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
 }
 
 export function taplMcpEnvironment(): Record<string, string> {

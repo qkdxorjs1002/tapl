@@ -16,12 +16,17 @@ Starting with extension **2.26.0** and `taplctl` **2.27.0**, VS Code loads the d
 
 The dashboard uses the workspace opened in VS Code and has no workspace-change button or folder-selection modal. Folder selection inside the Viewer is available only in the [browser Viewer](viewer.md#navigate-the-viewer).
 
-The default executable search uses `PATH`, `/opt/homebrew/bin/tapl-mcp`, and `/usr/local/bin/tapl-mcp`; Windows uses `tapl-mcp.exe`. Override it when necessary:
+With `viewer.mcp_path` empty, the extension looks for `tapl-mcp` on the extension host's `PATH` (`tapl-mcp.exe` on Windows) and checks these installation locations.
+
+- For **Homebrew**, the extension checks the host's `HOMEBREW_PREFIX` if available and common bin directories, including `/home/linuxbrew/.linuxbrew/bin` on Linux and `/opt/homebrew/bin` and `/usr/local/bin` on macOS.
+- For **standalone installs on Linux and Windows**, the extension reads `install.json` and uses the MCP executable in the active installation. It checks the host's `TAPL_INSTALL_ROOT` if set and the default installation root for that platform. The Linux default is `${XDG_DATA_HOME:-$HOME/.local/share}/tapl`. The Windows default is `%LOCALAPPDATA%\tapl`.
+
+For a custom installation outside these locations, set `viewer.mcp_path` to the full executable path.
 
 ```toml
 # .tapl/config.toml (or ~/.tapl/config.toml)
 [viewer]
-mcp_path = "/opt/homebrew/bin/tapl-mcp"
+mcp_path = "/absolute/path/to/tapl-mcp"
 layout = "auto"
 language = "auto"
 ```
@@ -79,4 +84,4 @@ npm run test:host
 npm run compile
 ```
 
-Host tests cover workspace routing, refresh/navigation, session and memory views, execution timing, and confirmed discard. Compilation bundles the extension and shared webview and syncs browser assets. See [Contributing](../development/contributing.md) for dependency setup and [Troubleshooting](troubleshooting.md) for reports.
+Host tests cover executable discovery, workspace routing, refresh/navigation, session and memory views, execution timing, and confirmed discard. Compilation bundles the extension and shared webview and syncs browser assets. See [Contributing](../development/contributing.md) for dependency setup and [Troubleshooting](troubleshooting.md) for reports.
