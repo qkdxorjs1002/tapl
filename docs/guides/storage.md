@@ -63,7 +63,7 @@ Peer memory updates and deletion are rejected. Include `source_db` in finish-tim
 
 Discovery reads local files. Git tracking depends on the repository. To transfer history, stop its writers or create a consistent SQLite backup that includes any committed records in the WAL. Using the same installation identity in multiple clones can produce changes to the same database filename and cause binary merge conflicts.
 
-When you explicitly ask the agent to commit the TAPL database, it first commits any authorized work product separately. It records the RUN result with `tapl_finish_run` and waits for `tapl_finish_archive` to succeed. It then stages a fresh SQLite snapshot that includes that archive and verifies that the separate Git commit contains only the database path. Other staged changes are preserved. An `enforce` hook can [block Git writes](../concepts/workflow.md#verification-and-closure) after the RUN closes.
+When a work-product commit is authorized, the agent commits the work product first. It records the RUN result with `tapl_finish_run` and waits for `tapl_finish_archive` to succeed. It checks the local database path with `git check-ignore --quiet --no-index -- <db-path>` and proceeds only if the check reports no ignore match (exit code 1). This applies even when Git already tracks the database. The agent stages a fresh SQLite snapshot that includes the archive, commits only the changed database path, and verifies that commit. Other staged changes are preserved. The same archive and ignore checks apply when you explicitly request a database-only commit. An `enforce` hook can [block Git writes](../concepts/workflow.md#verification-and-closure) after the RUN closes.
 
 ## Related pages
 

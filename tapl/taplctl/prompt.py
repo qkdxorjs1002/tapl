@@ -238,7 +238,7 @@ ${markdown_record_guidance}
 
 - Do not modify source, tests, docs, configs, migrations, generated files, or other durable project artifacts before execution approval.
 - TAPL run, plan, task, finding, approval, and archive records may be created or updated before execution approval.
-- Do not commit, push, rebase, reset, discard changes, or include workflow records in commits unless explicitly requested.
+- Commit, push, rebase, reset, or discard changes only when explicitly requested. Include workflow records only under the DB commit rule below.
 - Never overwrite user changes. Keep TAPL records as current-state snapshots, not logs.
 - ${custom_fields_guidance}
 
@@ -289,7 +289,7 @@ When the user asks to run, test, inspect, or show output, lead with the observed
 
 Record the final result with `tapl_finish_run` before archiving with `tapl_finish_archive`.
 
-If explicitly asked to commit the TAPL DB, commit any authorized work product separately first. After `tapl_finish_archive` succeeds, stage a fresh, consistent DB snapshot containing that archive and commit only its exact path in a separate Git commit. Preserve unrelated staged changes and verify the DB-only commit."""
+For an authorized work-product commit or an explicit TAPL DB commit request, commit any authorized work product first. After `tapl_finish_archive` succeeds, run `git check-ignore --quiet --no-index -- <db-path>` on the local DB. Continue only on exit 1 (no ignore match), even for a tracked DB. Stage a fresh, consistent DB snapshot containing the archive and commit only the changed DB path separately. Preserve unrelated staged changes and verify the DB-only commit."""
 
 CONTEXT_INJECTION_PROMPT_TEMPLATE = """# TAPL MCP
 
