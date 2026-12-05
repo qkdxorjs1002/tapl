@@ -846,7 +846,7 @@ class TaplRuntimeTests(unittest.TestCase):
 
         # Includes readable record examples, memory and DB commit ordering.
         # This full policy loads once; repeated transport instructions stay <900.
-        self.assertLess(len(instructions), 14_750)
+        self.assertLess(len(instructions), 14_950)
         for guidance in (
             "Default to one RUN",
             "For independent topics use separate plan_ids (PLAN-001, PLAN-002, ...)",
@@ -867,13 +867,14 @@ class TaplRuntimeTests(unittest.TestCase):
                             subagents=tapl_config.SubagentsConfig(strategy=strategy, setup_complete=True)
                         )
                     ),
-                    14_200,
+                    14_400,
                 )
         required_policy = (
             "Do not modify source, tests, docs, configs, migrations, generated files",
             "before execution approval",
             "TAPL run, plan, task, finding, approval, and archive records may be created or updated before execution approval",
-            "Do not commit, push, rebase, reset, discard changes",
+            "Commit, push, rebase, reset, or discard changes only when explicitly requested",
+            "Include workflow records only under the DB commit rule below",
             "Never overwrite user changes",
             "current-state snapshots, not logs",
             "Use `custom_fields` for durable searchable metadata",
@@ -941,11 +942,13 @@ class TaplRuntimeTests(unittest.TestCase):
         for policy in required_policy:
             self.assertIn(policy, instructions)
         db_commit_steps = (
-            "If explicitly asked to commit the TAPL DB",
-            "commit any authorized work product separately first",
+            "For an authorized work-product commit or an explicit TAPL DB commit request",
+            "commit any authorized work product first",
             "After `tapl_finish_archive` succeeds",
-            "stage a fresh, consistent DB snapshot containing that archive",
-            "commit only its exact path in a separate Git commit",
+            "git check-ignore --quiet --no-index -- <db-path>",
+            "Continue only on exit 1 (no ignore match), even for a tracked DB",
+            "Stage a fresh, consistent DB snapshot containing the archive",
+            "commit only the changed DB path separately",
         )
         positions = [instructions.index(step) for step in db_commit_steps]
         self.assertEqual(positions, sorted(positions))
