@@ -239,11 +239,10 @@ taplctl viewer
 # tapl viewer: http://127.0.0.1:8000
 ```
 
-Open **<http://127.0.0.1:8000>** in your browser to inspect runs, plans, tasks,
+Open the printed address in your browser to inspect runs, plans, tasks,
 findings, archives, and associative memories. Memory screens support read-only
 list, search, detail, and original-source inspection. Ask the agent explicitly to
-edit or delete a memory through MCP. The command does not open a browser automatically;
-press `Ctrl+C` to stop it.
+edit or delete a memory through MCP. If the CLI started the Viewer, press `Ctrl+C` to stop it.
 
 Use **Management → Settings** to select the Viewer language and edit, save or reset CLI-supported configuration. See [configuration](docs/guides/configuration.md#viewer-settings) for file scope and behavior.
 
@@ -252,8 +251,8 @@ RUN ID exactly to confirm. RUNs with records are force-archived with their depen
 work; truly empty RUNs are deleted without an archive. Cancellation changes nothing.
 See [RUN discard behavior](docs/guides/viewer.md) for scope and execution details.
 
-Use `taplctl viewer --port 9000` if port 8000 is busy. If no workspace is selected,
-the viewer asks for an initialized workspace folder.
+An agent's RUN notice links to the local Viewer when it is ready. If no workspace
+is selected, the Viewer asks for an initialized workspace folder.
 
 For login services, reverse proxies, and the optional VS Code viewer, see
 [viewer setup](docs/guides/viewer.md).

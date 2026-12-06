@@ -149,7 +149,7 @@ Check original evidence from `tapl_get_item` or `tapl_get_archive` before using 
 
 ## RUNs, plans, findings, and approval
 
-A successful `tapl_summarize_run` returns `viewer_url` for the classification notice. Use that URL unchanged for the [local Viewer link](../guides/viewer.md#open-a-workspace).
+When the browser Viewer is ready, a successful `tapl_summarize_run` includes `viewer_url` for the classification notice. Use that URL unchanged for the [local Viewer link](../guides/viewer.md#open-a-workspace). A RUN can be recorded successfully even if the Viewer is unavailable.
 
 | Tool | Required arguments | Optional arguments and behavior |
 | --- | --- | --- |

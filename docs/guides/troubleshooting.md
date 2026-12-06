@@ -29,7 +29,8 @@ taplctl config get
 | Symptom | Check and remedy |
 | --- | --- |
 | Viewer asks for a workspace | Choose a folder that already contains `.tapl/tapl-{UUID}.db`, or initialize the intended folder with `taplctl init --workspace-root /path/to/workspace`. A login service may start outside your repository. |
-| Port 8000 is in use | Stop the matching Homebrew service or run `taplctl viewer --port 9000`. Multiple formula services use the same default port. |
+| Port 8000 is in use | Run `taplctl viewer status` to find an existing Viewer. If another application is using port 8000, start the Viewer with `taplctl viewer --port 9000`. |
+| The agent notice omits the Viewer link | Check `taplctl viewer status` and try running `taplctl viewer` to see any startup error. The Viewer uses loopback UDP port 18080 to coordinate startup. If another application owns it, make that port available. |
 | Viewer page opens but data reads fail | Check workspace read/traversal access and SQLite WAL/SHM sidecars. A protected WAL directory may need permission to create missing sidecars. See [Database access](viewer.md#database-access-and-protected-services). |
 | Viewer reports a schema mismatch | Migrate an older DB with write access outside the Viewer service, or upgrade TAPL for a newer DB. See [Database access](viewer.md#database-access-and-protected-services). |
 | Proxy or tunnel shows `Origin is not allowed.` | Allow the exact public HTTP(S) origin with `--allowed-origin` or `viewer.allowed_origins`, then restart the service. An origin has no path. See [Viewer](viewer.md#reverse-proxies-and-tunnels). |

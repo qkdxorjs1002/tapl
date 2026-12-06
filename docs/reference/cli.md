@@ -163,11 +163,13 @@ taplctl viewer
 taplctl viewer --port 9000
 taplctl viewer --allowed-origin https://tapl.example.com
 taplctl --db /path/to/history.db viewer
+taplctl viewer status
+taplctl viewer stop
 ```
 
-`--port PORT` defaults to `8000`. Repeat `--allowed-origin ORIGIN` to allow additional HTTP(S) browser origins; CLI origins combine with `viewer.allowed_origins`. Use an origin's scheme, host, and optional port without a path.
+`--port PORT` defaults to `8000` for a new Viewer. Repeat `--allowed-origin ORIGIN` to allow additional HTTP(S) browser origins. CLI origins combine with `viewer.allowed_origins`. Use an origin's scheme, host, and optional port without a path.
 
-The service listens on `127.0.0.1`, does not open a browser automatically, and stops with `Ctrl+C`. Without a database override it uses a database only in the current folder; otherwise the page can ask for an initialized workspace. There is no public `--workspace` flag. See [Viewer and services](../guides/viewer.md) for service startup, proxy access, and RUN discard.
+`taplctl viewer` starts a foreground Viewer on `127.0.0.1` or prints the address of the existing one. `status` shows its address and startup source. `stop` applies only to a Viewer started through the CLI by the same user. See [Viewer and services](../guides/viewer.md) for workspace selection, service startup, proxy access, and RUN discard.
 
 ## update
 

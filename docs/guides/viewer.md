@@ -20,7 +20,15 @@ taplctl viewer
 taplctl viewer --port 9000
 ```
 
-Open the printed URL yourself. The command does not launch a browser and stops with `Ctrl+C`. The CLI binds to `127.0.0.1` only. It selects `.tapl/tapl-{UUID}.db` in the starting folder, without searching parent folders. A child directory is a separate workspace when initialized there.
+Open the printed URL in your browser. TAPL runs one browser Viewer in each local OS environment, even when startup requests specify different ports or workspaces. If a Viewer is already running, `taplctl viewer` prints its address and exits. Run `taplctl viewer status` to see the address and how it was started.
+
+| Started by | How to stop it |
+| --- | --- |
+| `taplctl viewer` | Press `Ctrl+C` in the starting terminal or run `taplctl viewer stop` as the same user. |
+| `brew services start taplctl` | Run `brew services stop taplctl` for the formula that started it. |
+| Codex or Claude Code's `tapl-mcp` | Close the last agent MCP session using it. |
+
+The Viewer listens on `127.0.0.1`. For a new CLI start, it selects `.tapl/tapl-{UUID}.db` in the starting folder, without searching parent folders. A child directory is a separate workspace when initialized there.
 
 If the starting folder has no database, choose a folder containing `.tapl/tapl-{UUID}.db` on the page. The browser remembers its last successful selection. This is useful when a login service starts outside your repository. Selection does not initialize a folder; use `taplctl init --workspace-root /path/to/workspace` first. There is no Viewer `--workspace` option.
 
@@ -28,7 +36,7 @@ The workspace picker lists subfolders, including hidden folders. Click a folder 
 
 RUN tabs open the selected RUN's records. Archives and history let you revisit earlier work, and the memory view links reusable cues to their original evidence.
 
-Use **Open Viewer** in an agent’s RUN classification notice to open its workspace and RUN in the local browser Viewer. The link uses the default port 8000 and requires the Viewer to be running on the same machine. If the RUN is gone, the link opens the workspace overview. The link applies to the current tab and keeps the browser’s remembered workspace selection.
+An agent's `tapl-mcp` reuses the local browser Viewer or starts one in the background. **Open Viewer** in the RUN classification notice uses the running Viewer's actual port and opens that workspace and RUN. If startup fails, the agent can continue recording the RUN and the notice omits the link. The link is for a browser on the same host as the Viewer. If the RUN is gone, it opens the workspace overview. The link applies to the current tab and keeps the browser's remembered workspace selection.
 
 ## Navigate the Viewer
 
@@ -130,7 +138,7 @@ Discard is available for RUNs in the local database. The browser requires an all
 
 ## Run as a Homebrew service
 
-Start the formula you installed; all three serve port 8000, so run only one Viewer service on that port:
+Start the formula you installed. If CLI or MCP already owns the Viewer, the Homebrew service reports that address and exits. Stop the existing Viewer first if you want Homebrew to manage it.
 
 ```sh
 brew services start taplctl
@@ -139,7 +147,7 @@ brew services restart taplctl
 brew services stop taplctl
 ```
 
-Upgrade/reinstall attempts to restart a running Viewer service. The first open of a workspace after an upgrade can trigger a background semantic index rebuild. See [Search indexing](search.md#semantic-dependencies-and-index).
+When upgrading from a version without `taplctl viewer status`, stop the old Viewer before upgrading. For Homebrew, use `brew services stop taplctl` before the upgrade and `brew services start taplctl` afterward to load the new service definition. On later upgrades, the formula attempts to restart a running service. Opening a workspace after an upgrade can trigger a background semantic index rebuild. See [Search indexing](search.md#semantic-dependencies-and-index).
 
 The semantic formula does not preload a search daemon. On Unix, start it separately when wanted:
 
@@ -172,7 +180,7 @@ allowed_origins = [
 brew services restart taplctl
 ```
 
-An origin contains only an HTTP(S) scheme, host, and optional port; paths, credentials, queries, fragments, and wildcards are not accepted. Repeat `--allowed-origin` for multiple values. CLI and configured origins are combined with the local origin. This permits requests from those browser origins; it does not enable general CORS or change loopback binding. The proxy must provide authentication and TLS before exposing access to local workflow data.
+An origin contains only an HTTP(S) scheme, host, and optional port; paths, credentials, queries, fragments, and wildcards are not accepted. Repeat `--allowed-origin` for multiple values. CLI and configured origins are combined with the local origin when the Viewer starts. For a proxy, start it from the CLI or the service, since automatic MCP startup allows loopback origins only. This permits requests from those browser origins; it does not enable general CORS or change loopback binding. The proxy must provide authentication and TLS before exposing access to local workflow data.
 
 ## Verification and related pages
 

@@ -161,7 +161,7 @@ brew upgrade taplctl
 # 설치한 formula가 taplctl-pre라면 그 이름을 사용합니다.
 ```
 
-`taplctl update`는 Homebrew나 소스 체크아웃을 갱신하지 않습니다. Homebrew 업그레이드·재설치 중 Viewer 서비스가 이미 실행 중인 경우에만 재시작을 시도합니다. 신규 설치나 중지된 서비스는 중지 상태를 유지하며, 수동으로 시작한 MCP stdio와 `searchd` 프로세스는 재시작하지 않습니다.
+`taplctl update`는 Homebrew나 소스 체크아웃을 갱신하지 않습니다. Homebrew 업그레이드·재설치 중 Viewer 서비스가 이미 실행 중인 경우에만 재시작을 시도합니다. 신규 설치나 중지된 서비스는 중지 상태를 유지하며, 수동으로 시작한 MCP stdio와 `searchd` 프로세스는 재시작하지 않습니다. `taplctl viewer status`를 지원하지 않는 버전에서 업그레이드할 때는 [Viewer 서비스 전환 절차](../guides/viewer.ko.md#homebrew-서비스로-실행)를 참고하세요.
 
 독립 설치에서 `taplctl update`가 새 릴리스를 활성화하면 현재 작업 공간의 호환되지 않는 로컬 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. Homebrew 업그레이드 후에는 Viewer에서 작업 공간을 처음 열거나 해당 작업 공간에서 MCP를 시작할 때 확인합니다. 조건과 수동 색인 명령은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 

@@ -238,7 +238,9 @@ class HomebrewFormulaUpdaterTests(unittest.TestCase):
         self.assertIn('bin.install_symlink libexec/"bin/tapl-hook"', base_after_first)
         self.assertIn('assert_path_exists bin/"tapl-hook"', base_after_first)
         self.assertIn('from taplctl.mcp_server import create_server', base_after_first)
-        self.assertIn('run [opt_bin/"taplctl", "viewer"]', base_after_first)
+        self.assertIn('run [opt_bin/"taplctl", "viewer", "--service"]', base_after_first)
+        self.assertIn('run_at_load true', base_after_first)
+        self.assertIn('keep_alive successful_exit: false', base_after_first)
         self._assert_running_service_restart_contract(base_after_first)
 
         self.assertEqual(

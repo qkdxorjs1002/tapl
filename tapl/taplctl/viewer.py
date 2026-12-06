@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
+import os
+import socket
 import sqlite3
 from contextlib import closing
 from http import HTTPStatus
@@ -43,10 +45,10 @@ DEFAULT_STATUS: dict[str, Any] = {
 }
 
 
-def workspace_run_url(workspace: Path, run_id: str, source_db: str) -> str:
+def workspace_run_url(workspace: Path, run_id: str, source_db: str, *, port: int = DEFAULT_PORT) -> str:
     """Create a loopback link whose initial HTTP request omits local paths."""
     target = urlencode({"workspace": str(workspace), "run": run_id, "source_db": source_db}, quote_via=quote)
-    return f"http://{DEFAULT_HOST}:{DEFAULT_PORT}/#{target}"
+    return f"http://{DEFAULT_HOST}:{port}/#{target}"
 
 
 class ViewerError(RuntimeError):
@@ -1058,6 +1060,12 @@ class ViewerApplication:
 class ViewerHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def server_bind(self) -> None:
+        if os.name == "nt":
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def __init__(
         self,
         server_address: tuple[str, int],
@@ -1209,7 +1217,7 @@ def create_server(
     try:
         return ViewerHTTPServer((host, port), app, allowed_origins=allowed_origins)
     except OSError as exc:
-        if getattr(exc, "errno", None) in {48, 98, 10048}:
+        if getattr(exc, "errno", None) in {48, 98, 10048} or getattr(exc, "winerror", None) in {10013, 10048}:
             raise ViewerError(
                 f"Port {port} is already in use on {host}. Choose another port with `taplctl viewer --port PORT`."
             ) from exc
@@ -1224,25 +1232,14 @@ def serve(
     default_workspace: Path | None = None,
     asset_root: Path | None = None,
     config_path: Path | None = None,
+    service: bool = False,
 ) -> None:
+    from . import viewer_runtime
+
     app = ViewerApplication(
         default_db=default_db,
         default_workspace=default_workspace,
         asset_root=asset_root,
         config_path=config_path,
     )
-    index_path = app.asset_root / INDEX_PATH
-    if not index_path.is_file():
-        raise ViewerError(f"Viewer assets are missing: {index_path}")
-    server = create_server(app, port=port, allowed_origins=allowed_origins)
-    print(f"tapl viewer: {server.browser_origin}", flush=True)
-    if default_workspace:
-        print(f"workspace: {default_workspace}", flush=True)
-    else:
-        print("workspace: choose one in the browser", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\ntapl viewer stopped", flush=True)
-    finally:
-        server.server_close()
+    viewer_runtime.serve(app, owner="service" if service else "cli", port=port, allowed_origins=tuple(allowed_origins))

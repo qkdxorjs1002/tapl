@@ -28,6 +28,7 @@ from . import (
     sessions,
     updater,
     viewer,
+    viewer_runtime,
 )
 from . import install as tapl_install
 from . import uninstall as tapl_uninstall
@@ -238,7 +239,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_agent_output_args(config_unset)
     config_unset.set_defaults(handler=cmd_config_unset)
 
-    viewer_cmd = sub.add_parser("viewer", help="Serve the workflow viewer locally.")
+    viewer_cmd = sub.add_parser("viewer", help="Start, inspect, or stop the local workflow Viewer.")
+    viewer_cmd.add_argument(
+        "viewer_action", nargs="?", choices=("status", "stop"),
+        help="Show the running Viewer and its owner, or stop a Viewer started by this user through the CLI.",
+    )
+    viewer_cmd.add_argument("--service", action="store_true", help=argparse.SUPPRESS)
     viewer_cmd.add_argument(
         "--port",
         type=viewer_port_arg,
@@ -506,6 +512,15 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 
 def cmd_viewer(args: argparse.Namespace) -> int:
+    action = getattr(args, "viewer_action", None)
+    if action == "status":
+        running = viewer_runtime.status()
+        print(f"tapl viewer: {running.url} (via {running.owner})" if running else "tapl viewer is not running")
+        return 0
+    if action == "stop":
+        stopped = viewer_runtime.stop_cli()
+        print("tapl viewer stopped" if stopped else "tapl viewer is not running")
+        return 0
     workspace = None if args.db is not None else viewer.existing_workspace()
     selected_db = args.db.expanduser().resolve() if args.db is not None else None
     if workspace is not None:
@@ -525,6 +540,7 @@ def cmd_viewer(args: argparse.Namespace) -> int:
         default_db=selected_db,
         default_workspace=workspace,
         config_path=args.config,
+        service=getattr(args, "service", False),
     )
     return 0
 

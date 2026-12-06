@@ -146,7 +146,7 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 ## RUN·계획·발견 사항·승인
 
-`tapl_summarize_run`이 성공하면 RUN 분류 안내에 쓸 `viewer_url`을 반환합니다. 반환된 주소 그대로 [로컬 Viewer 링크](../guides/viewer.ko.md#워크스페이스-열기)에 사용합니다.
+브라우저 Viewer가 준비되면 성공한 `tapl_summarize_run` 응답에 RUN 분류 안내용 `viewer_url`이 포함됩니다. 반환된 주소 그대로 [로컬 Viewer 링크](../guides/viewer.ko.md#워크스페이스-열기)에 사용합니다. Viewer를 사용할 수 없는 경우에도 RUN은 기록할 수 있습니다.
 
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |

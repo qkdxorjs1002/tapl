@@ -20,7 +20,15 @@ taplctl viewer
 taplctl viewer --port 9000
 ```
 
-출력된 URL을 직접 여세요. 명령은 브라우저를 자동 실행하지 않으며 `Ctrl+C`로 종료합니다. CLI는 `127.0.0.1`에만 바인딩합니다. 시작 폴더의 `.tapl/tapl-{UUID}.db`를 선택하며 부모 폴더를 검색하지 않습니다. 하위 폴더를 별도로 초기화하면 별도 워크스페이스입니다.
+출력된 URL을 브라우저에서 여세요. 시작 요청의 포트나 워크스페이스가 달라도 같은 OS 환경에서는 브라우저 Viewer 하나를 사용합니다. 이미 실행 중이면 `taplctl viewer`는 기존 주소를 출력하고 끝납니다. `taplctl viewer status`에서 현재 주소와 시작 경로를 확인할 수 있습니다.
+
+| 시작 경로 | 종료 방법 |
+| --- | --- |
+| `taplctl viewer` | 시작한 터미널에서 `Ctrl+C`를 누르거나 같은 사용자로 `taplctl viewer stop`을 실행합니다. |
+| `brew services start taplctl` | 시작에 사용한 formula를 `brew services stop taplctl`로 종료합니다. |
+| Codex나 Claude Code의 `tapl-mcp` | Viewer를 사용 중인 마지막 Agent MCP 세션을 닫습니다. |
+
+Viewer는 `127.0.0.1`에서만 수신합니다. CLI로 새로 시작하면 시작 폴더의 `.tapl/tapl-{UUID}.db`를 선택하며 부모 폴더를 검색하지 않습니다. 하위 폴더를 별도로 초기화하면 별도 워크스페이스입니다.
 
 시작 폴더에 DB가 없으면 페이지에서 `.tapl/tapl-{UUID}.db`가 있는 폴더를 선택합니다. 브라우저는 마지막으로 성공한 선택을 기억합니다. 로그인 서비스가 저장소 밖에서 시작될 때 유용합니다. 폴더 선택은 초기화 작업이 아니므로 먼저 `taplctl init --workspace-root /path/to/workspace`를 실행하세요. Viewer에는 `--workspace` 옵션이 없습니다.
 
@@ -28,7 +36,7 @@ taplctl viewer --port 9000
 
 RUN 탭에서 선택한 RUN의 기록을 엽니다. 아카이브와 이력 검색으로 이전 작업을 찾고, 메모리 화면에서 재사용 단서의 원본 근거로 이동할 수 있습니다.
 
-Agent의 RUN 분류 안내에서 **Viewer 바로가기**를 누르면 로컬 브라우저 Viewer에서 해당 워크스페이스와 RUN을 엽니다. 링크는 기본 포트 8000을 사용하며 같은 컴퓨터에서 Viewer가 실행 중이어야 합니다. RUN이 사라졌으면 해당 워크스페이스의 개요를 엽니다. 링크는 현재 탭에 적용되며 브라우저가 기억하는 워크스페이스 선택을 유지합니다.
+Agent용 `tapl-mcp`는 로컬 브라우저 Viewer를 재사용하거나 백그라운드에서 시작합니다. RUN 분류 안내의 **Viewer 바로가기**는 실행 중인 Viewer의 실제 포트에서 해당 워크스페이스와 RUN을 엽니다. Viewer 시작에 실패하면 Agent는 RUN 기록을 계속하고 안내에는 링크를 생략합니다. Viewer와 같은 호스트의 브라우저에서 링크를 여세요. RUN이 사라졌으면 해당 워크스페이스의 개요를 엽니다. 링크는 현재 탭에 적용되며 브라우저가 기억하는 워크스페이스 선택을 유지합니다.
 
 ## Viewer 탐색
 
@@ -130,7 +138,7 @@ RUN 탭을 선택한 뒤 왼쪽 패널의 **관리 → RUN 폐기**를 누르고
 
 ## Homebrew 서비스로 실행
 
-설치한 formula를 시작합니다. 세 formula 모두 8000 포트를 사용하므로 해당 포트에서는 Viewer 서비스를 하나만 실행하세요.
+설치한 formula를 시작합니다. CLI나 MCP가 이미 Viewer를 띄웠다면 Homebrew 서비스는 해당 주소를 출력하고 끝납니다. Homebrew에서 관리하려면 기존 Viewer를 먼저 종료하세요.
 
 ```sh
 brew services start taplctl
@@ -139,7 +147,7 @@ brew services restart taplctl
 brew services stop taplctl
 ```
 
-업그레이드·재설치는 실행 중인 Viewer 서비스의 재시작을 시도합니다. 업그레이드 후 작업 공간을 처음 열면 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. [검색 색인](search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
+`taplctl viewer status`를 지원하지 않는 버전에서 업그레이드할 때는 기존 Viewer를 먼저 종료하세요. Homebrew에서는 업그레이드 전에 `brew services stop taplctl`, 업그레이드 후에 `brew services start taplctl`을 실행해 새 서비스 정의를 불러옵니다. 이후 업그레이드부터는 실행 중인 서비스의 재시작을 시도합니다. 업그레이드 후 작업 공간을 처음 열면 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. [검색 색인](search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 
 semantic formula는 검색 데몬을 미리 올리지 않습니다. Unix에서 필요할 때 따로 시작하세요.
 
@@ -172,7 +180,7 @@ allowed_origins = [
 brew services restart taplctl
 ```
 
-origin에는 HTTP(S) 스킴, 호스트, 선택적 포트만 넣습니다. 경로·사용자 정보·쿼리·프래그먼트·와일드카드는 허용하지 않습니다. 여러 값은 `--allowed-origin`을 반복합니다. CLI와 설정의 origin은 로컬 origin과 합쳐집니다. 이 설정은 해당 브라우저 origin의 요청을 허용하며 일반 CORS를 켜거나 loopback 바인딩을 바꾸지 않습니다. 로컬 Workflow 데이터에 외부 접근을 제공하기 전에 프록시에서 인증과 TLS를 처리해야 합니다.
+origin에는 HTTP(S) 스킴, 호스트, 선택적 포트만 넣습니다. 경로·사용자 정보·쿼리·프래그먼트·와일드카드는 허용하지 않습니다. 여러 값은 `--allowed-origin`을 반복합니다. Viewer를 시작할 때 CLI와 설정의 origin을 로컬 origin과 합칩니다. MCP에서 자동 시작하면 로컬 origin만 허용하므로 프록시를 쓸 때는 CLI나 서비스에서 시작하세요. 이 설정은 해당 브라우저 origin의 요청을 허용하며 일반 CORS를 켜거나 loopback 바인딩을 바꾸지 않습니다. 로컬 Workflow 데이터에 외부 접근을 제공하기 전에 프록시에서 인증과 TLS를 처리해야 합니다.
 
 ## 검증과 관련 문서
 
