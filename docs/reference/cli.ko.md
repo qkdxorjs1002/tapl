@@ -163,11 +163,13 @@ taplctl viewer
 taplctl viewer --port 9000
 taplctl viewer --allowed-origin https://tapl.example.com
 taplctl --db /path/to/history.db viewer
+taplctl viewer status
+taplctl viewer stop
 ```
 
-`--port PORT` 기본값은 `8000`입니다. `--allowed-origin ORIGIN`을 반복해 HTTP(S) 브라우저 origin을 추가할 수 있으며 CLI 값은 `viewer.allowed_origins`와 합칩니다. 경로 없이 스킴·호스트·선택 포트만 사용합니다.
+Viewer를 새로 시작할 때 `--port PORT` 기본값은 `8000`입니다. `--allowed-origin ORIGIN`을 반복해 HTTP(S) 브라우저 origin을 추가할 수 있으며 CLI 값은 `viewer.allowed_origins`와 합칩니다. 경로 없이 스킴·호스트·선택 포트만 사용합니다.
 
-서비스는 `127.0.0.1`에서만 수신하고 브라우저를 자동으로 열지 않으며 `Ctrl+C`로 종료합니다. DB 재정의가 없으면 현재 폴더의 DB만 사용하고, 없을 때 페이지에서 초기화된 작업 공간을 선택할 수 있습니다. 공개 `--workspace` 옵션은 없습니다. 서비스 시작·프록시 접속·RUN 폐기는 [Viewer와 서비스](../guides/viewer.ko.md)를 참고하세요.
+`taplctl viewer`는 `127.0.0.1`에서 Viewer를 포그라운드로 시작하거나 기존 주소를 출력합니다. `status`는 주소와 시작 경로를 표시합니다. `stop`은 같은 사용자가 CLI로 시작한 Viewer에만 적용됩니다. 워크스페이스 선택·서비스 시작·프록시 접속·RUN 폐기는 [Viewer와 서비스](../guides/viewer.ko.md)를 참고하세요.
 
 ## update
 

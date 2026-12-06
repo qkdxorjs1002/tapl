@@ -29,7 +29,8 @@ taplctl config get
 | 증상 | 확인과 해결 |
 | --- | --- |
 | Viewer에서 워크스페이스를 요청함 | `.tapl/tapl-{UUID}.db`가 있는 폴더를 선택하거나 `taplctl init --workspace-root /path/to/workspace`로 의도한 폴더를 초기화합니다. 로그인 서비스는 저장소 밖에서 시작할 수 있습니다. |
-| 8000 포트 사용 중 | 해당 Homebrew 서비스를 멈추거나 `taplctl viewer --port 9000`을 실행합니다. 여러 formula 서비스가 같은 기본 포트를 사용합니다. |
+| 8000 포트 사용 중 | `taplctl viewer status`로 실행 중인 Viewer를 찾습니다. 다른 프로그램이 8000번 포트를 사용 중이면 `taplctl viewer --port 9000`으로 시작합니다. |
+| Agent 안내에 Viewer 링크가 없음 | `taplctl viewer status`를 확인하고 `taplctl viewer`를 실행해 시작 오류를 확인합니다. Viewer는 시작을 조정하는 데 루프백 UDP 18080번 포트를 사용합니다. 다른 프로그램이 사용하고 있다면 해당 포트를 비웁니다. |
 | Viewer 페이지는 열리지만 데이터 조회 실패 | 워크스페이스의 읽기·탐색 권한과 SQLite WAL/SHM 보조 파일을 확인합니다. 보호된 WAL 디렉터리에도 없는 보조 파일을 생성할 권한이 필요할 수 있습니다. [DB 접근](viewer.ko.md#db-접근과-보호된-서비스)을 보세요. |
 | Viewer가 스키마 불일치를 안내함 | 구버전 DB는 Viewer 서비스 밖에서 쓰기 권한으로 마이그레이션하고, 신버전 DB는 TAPL을 업그레이드합니다. [DB 접근](viewer.ko.md#db-접근과-보호된-서비스)을 보세요. |
 | 프록시·터널에서 `Origin is not allowed.` 표시 | 공개 HTTP(S) origin을 `--allowed-origin` 또는 `viewer.allowed_origins`로 정확히 허용하고 서비스를 재시작합니다. origin에는 경로가 없습니다. [Viewer](viewer.ko.md#역방향-프록시와-터널)를 보세요. |

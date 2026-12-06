@@ -75,8 +75,9 @@ end
 def viewer_service_block(indent)
   [
     "#{indent}service do\n",
-    "#{indent}  run [opt_bin/\"taplctl\", \"viewer\"]\n",
-    "#{indent}  keep_alive true\n",
+    "#{indent}  run [opt_bin/\"taplctl\", \"viewer\", \"--service\"]\n",
+    "#{indent}  run_at_load true\n",
+    "#{indent}  keep_alive successful_exit: false\n",
     "#{indent}  restart_delay 5\n",
     "#{indent}  log_path var/\"log/taplctl-viewer.log\"\n",
     "#{indent}  error_log_path var/\"log/taplctl-viewer.log\"\n",

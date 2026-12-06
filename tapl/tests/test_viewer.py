@@ -197,7 +197,7 @@ allowed_origins = [
         )
         self.assertLess(workflow.index("- name: Build shared Viewer assets"), workflow.index("- name: Build Python wheel"))
         self.assertIn(".github/scripts/update_homebrew_formula.rb", workflow)
-        self.assertIn('run [opt_bin/\\"taplctl\\", \\"viewer\\"]', formula_updater)
+        self.assertIn('run [opt_bin/\\"taplctl\\", \\"viewer\\", \\"--service\\"]', formula_updater)
         self.assertNotIn('run [opt_bin/\\"taplctl\\", \\"searchd\\", \\"run\\"]', formula_updater)
         self.assertIn('restart_delay 5', formula_updater)
         self.assertIn('log_path var/\\"log/taplctl-viewer.log\\"', formula_updater)
@@ -385,6 +385,7 @@ allowed_origins = [
                 default_db=db_path.resolve(),
                 default_workspace=None,
                 config_path=config_path,
+                service=False,
             )
 
     def test_view_messages_use_read_only_cli_contract(self) -> None:

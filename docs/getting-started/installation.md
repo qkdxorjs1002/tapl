@@ -161,7 +161,7 @@ brew upgrade taplctl
 # Use taplctl-pre if that is your installed formula.
 ```
 
-`taplctl update` does not update Homebrew or source checkouts. During Homebrew upgrade/reinstall, the formula attempts to restart its Viewer service only if already running. A fresh install or stopped service remains stopped. Manually started MCP stdio and `searchd` processes are not restarted.
+`taplctl update` does not update Homebrew or source checkouts. During Homebrew upgrade/reinstall, the formula attempts to restart its Viewer service only if already running. A fresh install or stopped service remains stopped. Manually started MCP stdio and `searchd` processes are not restarted. When upgrading from a version without `taplctl viewer status`, follow the [Viewer service transition](../guides/viewer.md#run-as-a-homebrew-service).
 
 A standalone `taplctl update` that activates a new release can rebuild an incompatible local semantic index in the current workspace in the background. After a Homebrew upgrade, that check happens when you first open the workspace in the Viewer or start MCP there. See [Search indexing](../guides/search.md#semantic-dependencies-and-index) for eligibility and manual indexing.
 

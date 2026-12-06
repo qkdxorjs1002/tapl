@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import sqlite3
 import tempfile
+from contextlib import closing
 import pytest
 from pathlib import Path
 from unittest import mock
@@ -32,7 +33,9 @@ def test_mcp_module_has_no_cli_subprocess_data_plane() -> None:
     assert not hasattr(mcp_server, "run_taplctl_write")
 
 
-def test_mcp_pins_starting_cwd_and_explicit_root_to_distinct_databases() -> None:
+def test_mcp_pins_starting_cwd_and_explicit_root_to_distinct_databases(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = mcp_server.viewer_runtime
+    monkeypatch.setattr(runtime, "status", lambda: runtime.Status("service", 9123, "viewer-instance"))
     with tempfile.TemporaryDirectory() as tmp:
         parent = Path(tmp) / "parent"
         child = parent / "한글 child # (branch)"
@@ -61,7 +64,7 @@ def test_mcp_pins_starting_cwd_and_explicit_root_to_distinct_databases() -> None
                     assert receipt["operation"] == "run_summarize"
                     address = urlsplit(receipt["viewer_url"])
                     assert (address.scheme, address.hostname, address.port, address.path, address.query) == (
-                        "http", "127.0.0.1", 8000, "/", ""
+                        "http", "127.0.0.1", 9123, "/", ""
                     )
                     assert parse_qs(address.fragment) == {
                         "workspace": [str(workspace.resolve())],
@@ -73,7 +76,7 @@ def test_mcp_pins_starting_cwd_and_explicit_root_to_distinct_databases() -> None
         asyncio.run(exercise())
 
         def summaries(root: Path) -> list[str]:
-            with sqlite3.connect(db.default_db_path(root)) as conn:
+            with closing(sqlite3.connect(db.default_db_path(root))) as conn:
                 return [row[0] for row in conn.execute("SELECT request_summary FROM workflow_runs")]
 
         assert summaries(parent) == []

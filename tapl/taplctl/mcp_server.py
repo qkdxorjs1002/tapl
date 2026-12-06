@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -14,6 +15,7 @@ from mcp_types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import __version__, auto_reindex, db, history, install as tapl_install, prompt as tapl_prompt, run_references, sessions, settings
+from . import viewer_runtime
 from .application import WorkflowApplication
 from .command_runtime import configure_stdio
 from .clients import client_scope, resolve_client, validate_session_key
@@ -501,6 +503,7 @@ def create_server(
     refresh_install: bool = False,
     client: str | None = None,
     viewer_mode: bool | None = None,
+    agent_viewer: viewer_runtime.AgentViewer | None = None,
 ) -> MCPServer[None]:
     """Create a workspace-bound stdio MCP server."""
 
@@ -508,11 +511,12 @@ def create_server(
         viewer_mode = os.environ.get("TAPL_MCP_MODE") == "viewer"
     with client_scope(resolve_client(client)):
         return _create_server(workspace_root=workspace_root, instructions=instructions,
-                              refresh_install=refresh_install, viewer_mode=viewer_mode)
+                              refresh_install=refresh_install, viewer_mode=viewer_mode, agent_viewer=agent_viewer)
 
 
 def _create_server(
     *, workspace_root: Path | None, instructions: str | None, refresh_install: bool, viewer_mode: bool,
+    agent_viewer: viewer_runtime.AgentViewer | None,
 ) -> MCPServer[None]:
     """Keep host policy active while registering tool schemas and help."""
     selected_client = resolve_client()
@@ -880,7 +884,7 @@ def _create_server(
         recall_query: Annotated[str | None, Field(description="Optional focused terms/identifiers for one recall per RUN; uses the first eight lexical tokens. Omitted or empty uses the request summary with the same limit.", max_length=500)] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Classify the RUN. Append the returned viewer_url verbatim as a localized Markdown link to the classification notice."""
+        """Classify the RUN. If viewer_url is returned, append it verbatim as a localized Markdown link."""
 
         receipt = await call_application_write(
             application,
@@ -893,7 +897,11 @@ def _create_server(
         )
         run = receipt.get("active_run")
         if receipt.get("ok") and isinstance(run, dict) and run.get("id"):
-            receipt["viewer_url"] = workspace_run_url(application.workspace_root, run["id"], application.db_path.name)
+            running = await asyncio.to_thread(agent_viewer.status if agent_viewer else viewer_runtime.status)
+            if running is not None:
+                receipt["viewer_url"] = workspace_run_url(
+                    application.workspace_root, run["id"], application.db_path.name, port=running.port,
+                )
         return receipt
 
     @register_tool(name="tapl_discard_run", title="Discard confirmed TAPL run", annotations=ToolAnnotations(
@@ -1270,7 +1278,10 @@ def main() -> None:
     """Run the local TAPL MCP server over stdio."""
     configure_stdio()
     try:
-        create_server(refresh_install=True).run()
+        viewer_mode = os.environ.get("TAPL_MCP_MODE") == "viewer"
+        viewer_context = nullcontext() if viewer_mode else viewer_runtime.AgentViewer()
+        with viewer_context as agent_viewer:
+            create_server(refresh_install=True, viewer_mode=viewer_mode, agent_viewer=agent_viewer).run()
     except Exception as exc:
         print(f"tapl-mcp startup failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

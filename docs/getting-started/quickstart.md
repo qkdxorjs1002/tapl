@@ -65,7 +65,7 @@ taplctl viewer
 # tapl viewer: http://127.0.0.1:8000
 ```
 
-Open <http://127.0.0.1:8000>. Inspect the selected RUN, plans, tasks, findings, archives, and memories. The command does not open a browser automatically; press `Ctrl+C` to stop it. Use `taplctl viewer --port 9000` when port 8000 is busy.
+Open the printed address to inspect the selected RUN, plans, tasks, findings, archives, and memories. If this command started the Viewer, press `Ctrl+C` to stop it. Agent RUN notices can also link to the local Viewer. See [Viewer and services](../guides/viewer.md) for ownership and port options.
 
 For later work, ask your coding agent to find the relevant previous task or continue the current session's work. Session-owned RUNs remain isolated even in the same folder; working files remain shared. See [workflow boundaries](../concepts/workflow.md#workspace-and-session-boundaries).
 
