@@ -24,7 +24,7 @@ Put global options before the command. Use `taplctl --help`, `taplctl COMMAND --
 
 Without an explicit database, database-using commands select the working folder's `.tapl/tapl-{UUID}.db`, never a parent database. Config selection prefers the exact working folder's `.tapl/config.toml`, then `~/.tapl/config.toml`. See [configuration](../guides/configuration.md). Codex hooks separately resolve the workspace selected in Codex from validated session metadata; this leaves management command folder selection unchanged. Hook `--db` must identify the resolved workspace's database. See [workspace resolution and storage](../guides/storage.md).
 
-`init`, `doctor`, `update`, both `install`/`uninstall` scopes, all `config` subcommands, `reindex`, and public `searchd` subcommands accept **one** of `--json` (structured JSON) or `--agent` (compact XML-like agent output). `viewer` has neither output flag. `--dry-run` is available only on `install`, `uninstall`, and `reindex`; it previews the command's managed changes rather than creating a general read-only mode for all startup/database activity.
+`init`, `doctor`, `compact-events`, `update`, both `install`/`uninstall` scopes, all `config` subcommands, `reindex`, and public `searchd` subcommands accept **one** of `--json` (structured JSON) or `--agent` (compact XML-like agent output). `viewer` has neither output flag. `--dry-run` previews the changes managed by `compact-events`, `install`, `uninstall`, or `reindex`.
 
 Some database/service commands can refresh existing installations before running unless an explicit `--db` or `--config` is supplied. Help and version exit before handler execution. `doctor` can initialize database state; `config get` does not write files.
 
@@ -40,6 +40,7 @@ Some database/service commands can refresh existing installations before running
 | `viewer` | Serve the browser Viewer on loopback |
 | `update` | Check or update an official standalone installation |
 | `reindex` | Build the optional semantic index |
+| `compact-events` | Compact archived hook payloads in the local database |
 | `searchd start` / `status` / `stop` | Manage the optional Unix-socket semantic daemon |
 
 ## init
@@ -190,6 +191,15 @@ taplctl reindex --json
 ```
 
 Builds the optional semantic index for the workspace's records, with the usual support for `--db`. Use it for the first index or a manual rebuild. `--dry-run` previews indexing work without downloading a model. Semantic indexing requires optional dependencies; full-text search does not. See [Search indexing](../guides/search.md#semantic-dependencies-and-index) for automatic rebuilds and BM25 fallback.
+
+## compact-events
+
+```sh
+taplctl compact-events --dry-run --json
+taplctl compact-events --apply --backup /path/to/private-backups/tapl-events.bak --json
+```
+
+Preview is the default. `--apply` requires `--backup PATH`. A global `--db PATH` is accepted only when it resolves to the current workspace's installation-local UUID DB. JSON output distinguishes logical payload bytes from database and WAL file sizes in `files_before` and `files_after`. If payload changes commit but maintenance cannot finish, the command exits with status 1 and JSON reports `status: committed-maintenance-pending` with a `maintenance_error`. See [scope, backups, and retrying](../guides/storage.md#compacting-hook-events).
 
 ## searchd
 

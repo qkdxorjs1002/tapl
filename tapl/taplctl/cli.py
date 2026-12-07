@@ -2,7 +2,8 @@
 
 Workflow operations are exposed by the dedicated ``tapl-mcp`` server and hook
 events by ``tapl-hook``.  This module intentionally contains only installation,
-configuration, health, viewer, update, and semantic-index management commands.
+configuration, health, viewer, update, database maintenance, and semantic-index
+management commands.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from . import (
     config_editor,
     db,
     embeddings,
+    event_cleanup,
     searchd,
     sessions,
     updater,
@@ -111,7 +113,7 @@ def should_skip_auto_install(args: argparse.Namespace) -> bool:
     command = getattr(args, "command", None)
     if args.db is not None or args.config is not None:
         return True
-    if command in {None, "config", "init", "install", "uninstall", "update", "viewer"}:
+    if command in {None, "config", "init", "install", "uninstall", "update", "viewer", "compact-events"}:
         return True
     return command == "searchd" and getattr(args, "searchd_command", None) == "run"
 
@@ -120,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="taplctl",
         description=(
-            "Manage TAPL installation, configuration, health, indexing, and local services."
+            "Manage TAPL installation, configuration, health, indexing, database maintenance, and local services."
         ),
         epilog="Agent workflow operations are available through the dedicated `tapl-mcp` server.",
     )
@@ -149,6 +151,16 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="Check TAPL runtime dependencies.")
     add_agent_output_args(doctor)
     doctor.set_defaults(handler=cmd_doctor)
+
+    compact = sub.add_parser(
+        "compact-events", help="Preview or compact archived local hook payloads with a backup."
+    )
+    compact_mode = compact.add_mutually_exclusive_group()
+    compact_mode.add_argument("--dry-run", action="store_true", help="Preview without changing database contents (default).")
+    compact_mode.add_argument("--apply", action="store_true", help="Back up, compact payloads, and reclaim database space.")
+    compact.add_argument("--backup", type=Path, help="New backup path, required with --apply (use a .bak suffix).")
+    add_agent_output_args(compact)
+    compact.set_defaults(handler=cmd_compact_events)
 
     update = sub.add_parser(
         "update",
@@ -496,6 +508,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compact_events(args: argparse.Namespace) -> int:
+    if args.apply and args.backup is None:
+        raise ValueError("--apply requires --backup PATH")
+    if not args.apply and args.backup is not None:
+        raise ValueError("--backup is only supported with --apply")
+    path = event_cleanup.local_database(args.db)
+    payload = event_cleanup.compact_events(path, apply=args.apply, backup=args.backup)
+    emit(payload, args.json, args.agent)
+    return 0 if payload["ok"] else 1
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     payload = updater.check_for_update() if args.check else updater.update_installation()
     if not args.check and payload.get("ok") and payload.get("updated") and (venv := payload.get("venv")):
@@ -792,6 +815,16 @@ def print_json(payload: dict[str, Any]) -> None:
 
 
 def humanize(payload: dict[str, Any]) -> str:
+    if payload.get("operation") == "compact-events":
+        action = "Preview" if payload["dry_run"] else "Compacted"
+        count = payload["candidate_events"] if payload["dry_run"] else payload["updated_events"]
+        lines = [f"{action}: {count} archived hook event payload(s); {payload['payload_bytes_saved']} payload byte reduction."]
+        lines.append(f"tapl db: {payload['db']}")
+        if payload.get("backup"):
+            lines.append(f"Backup: {payload['backup']}")
+        if payload.get("maintenance_error"):
+            lines.append(f"Payload changes committed; space reclamation incomplete: {payload['maintenance_error']}")
+        return "\n".join(lines)
     if "error" in payload:
         return f"error: {payload['error']}"
     if "db" in payload:

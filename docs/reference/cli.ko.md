@@ -24,7 +24,7 @@ taplctl [--session-id ID] [--db PATH] [--config PATH] COMMAND ...
 
 DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/tapl-{UUID}.db`를 선택하며 상위 DB를 찾지 않습니다. 설정은 정확한 작업 폴더의 `.tapl/config.toml`, 다음으로 `~/.tapl/config.toml`을 선택합니다. [설정](../guides/configuration.ko.md)을 참고하세요. Codex hook은 별도로 검증한 세션 메타데이터에서 Codex가 선택한 작업 영역을 정하며 관리 명령의 폴더 선택은 바뀌지 않습니다. Hook의 `--db`는 해석한 작업 영역의 DB를 가리켜야 합니다. [작업 영역 해석과 저장](../guides/storage.ko.md)을 참고하세요.
 
-`init`, `doctor`, `update`, 두 `install`·`uninstall` 범위, 모든 `config` 하위 명령, `reindex`, 공개 `searchd` 하위 명령은 `--json`(구조화 JSON)과 `--agent`(간결한 XML 유사 Agent 출력) 중 **하나**를 받습니다. `viewer`에는 두 출력 옵션이 없습니다. `--dry-run`은 `install`, `uninstall`, `reindex`에만 있으며 해당 명령의 관리 변경을 미리 보여 줍니다. 모든 시작·DB 활동을 읽기 전용으로 바꾸는 공통 모드는 아닙니다.
+`init`, `doctor`, `compact-events`, `update`, 두 `install`·`uninstall` 범위, 모든 `config` 하위 명령, `reindex`, 공개 `searchd` 하위 명령은 `--json`(구조화 JSON)과 `--agent`(간결한 XML 유사 Agent 출력) 중 **하나**를 받습니다. `viewer`에는 두 출력 옵션이 없습니다. `--dry-run`은 `compact-events`, `install`, `uninstall`, `reindex`가 수행할 변경을 미리 보여 줍니다.
 
 일부 DB·서비스 명령은 명시적 `--db`나 `--config`가 없으면 실행 전에 기존 설치를 갱신할 수 있습니다. 도움말과 버전은 handler 실행 전에 종료합니다. `doctor`는 DB 상태를 초기화할 수 있고 `config get`은 파일을 쓰지 않습니다.
 
@@ -40,6 +40,7 @@ DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/
 | `viewer` | Loopback에서 브라우저 Viewer 제공 |
 | `update` | 공식 독립 설치의 업데이트 확인·실행 |
 | `reindex` | 선택적 시맨틱 인덱스 생성 |
+| `compact-events` | 로컬 DB의 아카이브 훅 JSON 정리 |
 | `searchd start` / `status` / `stop` | 선택적 Unix 소켓 시맨틱 데몬 관리 |
 
 ## init
@@ -190,6 +191,15 @@ taplctl reindex --json
 ```
 
 작업 공간 기록의 선택적 시맨틱 색인을 만듭니다. `--db`로 대상을 지정할 수도 있습니다. 첫 색인을 만들거나 수동으로 다시 만들 때 사용하세요. `--dry-run`은 모델을 다운로드하지 않고 예정된 작업을 보여 줍니다. 시맨틱 색인에는 선택 의존성이 필요하지만 전문 검색에는 필요하지 않습니다. 자동 재색인과 BM25 대체 동작은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
+
+## compact-events
+
+```sh
+taplctl compact-events --dry-run --json
+taplctl compact-events --apply --backup /path/to/private-backups/tapl-events.bak --json
+```
+
+기본 동작은 미리보기입니다. `--apply`에는 `--backup PATH`가 필요합니다. 전역 옵션 `--db PATH`는 현재 작업 영역의 설치 로컬 UUID DB를 가리킬 때만 받습니다. JSON은 이벤트 JSON의 논리 바이트와 `files_before`, `files_after`의 실제 DB·WAL 파일 크기를 구분해 표시합니다. JSON 변경을 커밋한 뒤 공간 회수를 마치지 못하면 종료 코드 1을 반환하고, JSON에 `status: committed-maintenance-pending`와 `maintenance_error`를 표시합니다. [정리 범위, 백업, 재시도](../guides/storage.ko.md#훅-이벤트-정리)를 참고하세요.
 
 ## searchd
 

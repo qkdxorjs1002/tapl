@@ -274,7 +274,7 @@ def test_explicit_db_is_checked_against_selected_workspace(
 
 
 @pytest.mark.parametrize("client,matching", [("codex", True), ("codex", False), ("claude-code", True)])
-def test_hook_stores_original_event_cwd_with_correct_client_fallback(
+def test_hook_routes_original_event_cwd_with_correct_client_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], client: str, matching: bool,
 ) -> None:
     child = tmp_path / "child"
@@ -290,7 +290,7 @@ def test_hook_stores_original_event_cwd_with_correct_client_fallback(
     with sqlite3.connect(db.local_db_path(selected)) as conn:
         row = conn.execute("SELECT session_id, payload_json FROM events WHERE event_type = 'SessionStart'").fetchone()
     assert row[0] == (f"claude-code:{SESSION_ID}" if client == "claude-code" else SESSION_ID)
-    assert json.loads(row[1]) == payload
+    assert json.loads(row[1]) == {}
     unused = child if selected == tmp_path else tmp_path
     assert not (unused / ".tapl").exists()
 
@@ -422,7 +422,7 @@ def test_observe_subagent_hook_initializes_only_original_project_and_keeps_paren
     with sqlite3.connect(db.local_db_path(selected)) as conn:
         row = conn.execute("SELECT session_id, payload_json FROM events WHERE event_type = 'PreToolUse'").fetchone()
         assert row[0] == SESSION_ID
-        assert json.loads(row[1]) == payload
+        assert json.loads(row[1]) == {}
         assert conn.execute("SELECT count(*) FROM workflow_runs").fetchone()[0] == 0
     if previous_database:
         assert previous_database.read_bytes() == previous_bytes

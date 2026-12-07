@@ -57,6 +57,23 @@ TAPL은 기존 DB를 확인하고 커밋된 WAL 데이터를 반영한 뒤, 독�
 
 다른 환경 메모리의 변경·삭제는 거절합니다. 완료 시 `memory_uses`에도 `source_db`를 포함하세요. 다른 환경의 사용 기록은 읽기 전용 skip으로 보고하며 해당 DB의 기억을 강화하지 않습니다. 다른 DB에 같은 메모리 ID가 있어 원본 생략이 모호하면 원본을 전달할 때까지 사용 기록을 거절합니다. [메모리](memory.ko.md)와 [MCP 참조](../reference/mcp.ko.md)를 참고하세요.
 
+## 훅 이벤트 정리
+
+TAPL은 일반 Codex 및 Claude Code 훅의 이벤트 행, 세션과 RUN ID, 도구명, 시각, 진단 메시지를 저장합니다. `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Stop`, `UserPromptSubmit`, `PostCompact`의 JSON은 빈 객체로 저장합니다. `SessionStart`는 컨텍스트 압축 후 시작을 판별할 수 있도록 제공된 `source`도 보존합니다. 훅 실행 중에는 입력 전체를 사용합니다.
+
+로컬 설치의 DB가 있는 작업 영역에서 기존 아카이브 훅의 정리 대상을 미리 보고 적용할 수 있습니다.
+
+```sh
+taplctl compact-events --dry-run --json
+taplctl compact-events --apply --backup /path/to/private-backups/tapl-events.bak --json
+```
+
+현재 설치의 로컬 UUID DB를 선택합니다. 위 7종 가운데 `observe` 또는 `enforce` 모드이고 아카이브된 RUN과 세션 소유자가 같은 이벤트의 JSON을 정리합니다. 다른 유형의 이벤트, 활성·대기 RUN, 이벤트 행과 메타데이터, 승인, 기억, 참조 증빙은 보존합니다. 유효하지 않거나 객체 형식이 아닌 JSON은 건너뛴 건수로 표시합니다. 미리보기는 DB 내용을 변경하지 않으며 조회 중 SQLite가 [WAL 보조 파일](viewer.ko.md#db-접근과-보호된-서비스)을 만들 수 있습니다.
+
+JSON 변경 대상이 있으면 존재하는 백업 디렉터리와 새 백업 파일명이 필요합니다. 백업에는 정리 전 데이터가 들어 있으므로 비공개로 보관하세요. TAPL은 변경 전에 일관된 SQLite 백업을 만들고 `VACUUM`으로 파일 공간을 회수합니다. 백업과 SQLite 임시 파일에 필요한 여유 공간을 확보하세요. JSON 변경 후 공간 회수가 지연되면 DB를 사용 중인 연결을 닫고 재시도하세요. 미리보기 대상이 0건이면 같은 백업 경로를 사용하고, 새 변경 대상이 있으면 새 경로를 지정하세요. 백업 복원 전에는 DB 사용 프로세스를 종료하고 백업 이후의 기록을 별도로 보존하세요.
+
+[compact-events CLI 참조](../reference/cli.ko.md#compact-events)를 참고하세요.
+
 ## 제거와 공유 범위
 
 `--purge-db`는 선택한 범위의 로컬 UUID DB, 기존 DB와 해당 SQLite 보조 파일을 제거합니다. 다른 환경의 DB·백업·`~/.tapl/installation_id`는 보존합니다. `--purge-config`는 설정만 제거합니다. [CLI 제거 옵션](../reference/cli.ko.md#uninstall)을 참고하세요.

@@ -17,6 +17,7 @@ MANAGEMENT_COMMANDS = {
     "config",
     "init",
     "doctor",
+    "compact-events",
     "update",
     "install",
     "uninstall",

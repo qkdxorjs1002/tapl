@@ -57,6 +57,23 @@ Search merges per-database ranks rather than comparing raw scores from different
 
 Peer memory updates and deletion are rejected. Include `source_db` in finish-time `memory_uses`; peer uses are reported as read-only skips and do not reinforce another database. If an omitted source would be ambiguous because the same memory ID exists in a peer, the use is rejected until the source is supplied. See [Memory](memory.md) and the [MCP reference](../reference/mcp.md).
 
+## Compacting hook events
+
+TAPL stores the event row, session and RUN IDs, tool name, time, and diagnostic message for ordinary Codex and Claude Code hooks. For `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Stop`, `UserPromptSubmit`, and `PostCompact`, it stores an empty JSON object. `SessionStart` also keeps `source` when supplied so TAPL can recognize a session starting after context compaction. The hook still uses its full input while it runs.
+
+From the workspace containing the local installation's database, preview and then apply cleanup to older archived hook payloads:
+
+```sh
+taplctl compact-events --dry-run --json
+taplctl compact-events --apply --backup /path/to/private-backups/tapl-events.bak --json
+```
+
+The command selects the current installation's local UUID DB. It compacts the seven hook types above in `observe` and `enforce` mode when the event and its archived RUN have the same session owner. It preserves other event types, active and queued RUNs, event rows and metadata, approvals, memory, and reference evidence. Invalid and non-object payloads are reported as skipped. Preview reads the DB without changing its contents. SQLite may create [WAL sidecars](viewer.md#database-access-and-protected-services) during a read.
+
+Apply requires an existing backup directory and a new backup filename when payloads will change. Keep the backup private because it contains data from before cleanup. TAPL writes a consistent SQLite backup before editing and then uses `VACUUM` to reclaim space. Keep enough free space for the backup and SQLite's temporary files. If payload changes succeed but space reclamation is pending, close connections that are using the DB and retry. Reuse the backup path when preview shows zero remaining candidates, or choose a new path if more events need to be changed. Before restoring the backup, stop database users and save any history written after the backup.
+
+See the [compact-events CLI reference](../reference/cli.md#compact-events).
+
 ## Removal and sharing boundaries
 
 `--purge-db` removes the selected scope's local UUID database, any legacy database, and their SQLite sidecars. It preserves peer databases, backups, and `~/.tapl/installation_id`. `--purge-config` removes configuration only. See [CLI removal options](../reference/cli.md#uninstall).

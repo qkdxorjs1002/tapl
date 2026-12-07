@@ -1,6 +1,7 @@
 """Codex native edit gate and compaction hook contracts."""
 
 from contextlib import closing
+from copy import deepcopy
 import io
 import json
 import sys
@@ -66,7 +67,7 @@ def test_native_edit_gate_requires_approval_and_started_task(tmp_path, run_hook)
 
     with closing(db.connect(db.local_db_path(tmp_path), session_id=SESSION_ID)) as conn:
         saved = conn.execute("SELECT payload_json FROM events WHERE event_type = 'UserPromptSubmit'").fetchone()
-        assert "prompt" not in json.loads(saved["payload_json"])
+        assert json.loads(saved["payload_json"]) == {}
 
 
 def test_prompt_hooks_leave_approval_recording_to_the_agent(tmp_path, run_hook):
@@ -168,8 +169,62 @@ def test_compaction_records_event_and_injects_compact_session_scope(tmp_path, ru
     with closing(db.connect(db.local_db_path(tmp_path), session_id=SESSION_ID)) as conn:
         event = conn.execute("SELECT * FROM events WHERE event_type = 'PostCompact'").fetchone()
         assert event["session_id"] == SESSION_ID and event["run_id"] == run_id
-        assert json.loads(event["payload_json"])["trigger"] == trigger
+        assert json.loads(event["payload_json"]) == {}
         assert event["message"] == message
+        resumed = conn.execute("SELECT * FROM events WHERE event_type = 'SessionStart'").fetchone()
+        assert json.loads(resumed["payload_json"]) == {"source": "compact"}
+        assert resumed["message"] == message
+
+
+@pytest.mark.parametrize(
+    "event,fields,stored",
+    [
+        ("PreToolUse", {}, {}),
+        ("PostToolUse", {}, {}),
+        ("PermissionRequest", {}, {}),
+        ("Stop", {}, {}),
+        ("UserPromptSubmit", {}, {}),
+        ("PostCompact", {}, {}),
+        ("SessionStart", {}, {}),
+        ("SessionStart", {"source": "startup"}, {"source": "startup"}),
+        ("SessionStart", {"source": "compact"}, {"source": "compact"}),
+        ("SessionStart", {"source": None}, {"source": None}),
+    ],
+)
+def test_hook_storage_compacts_payload_without_changing_input_or_event_metadata(tmp_path, event, fields, stored):
+    payload = {
+        "session_id": SESSION_ID,
+        "cwd": str(tmp_path),
+        "hook_event_name": event,
+        "prompt": "Original user prompt",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git status"},
+        "tool_response": {"output": "Original tool output"},
+        "last_assistant_message": "Original assistant reply",
+        "trigger": "manual",
+        **fields,
+    }
+    original = deepcopy(payload)
+    with closing(db.connect(db.local_db_path(tmp_path, create_identity=True), session_id=SESSION_ID)) as conn:
+        run_id = db.ensure_active_run(conn)["id"]
+        outcome = hooks.handle_event(conn, event=event, mode="observe", tool=None, payload=payload, client="codex")
+        row = conn.execute("SELECT * FROM events WHERE event_type = ?", (event,)).fetchone()
+        assert json.loads(row["payload_json"]) == stored
+        assert row["run_id"] == run_id
+        assert row["session_id"] == SESSION_ID
+        assert row["tool_name"] == "Bash"
+        assert row["mode"] == "observe"
+        assert row["message"] == outcome["message"]
+        assert outcome["ok"] is True and outcome["block"] is False
+    assert payload == original
+
+
+def test_unrecognized_hook_event_retains_full_payload(tmp_path):
+    payload = {"session_id": SESSION_ID, "prompt": "Keep this", "details": {"output": [1, None]}}
+    with closing(db.connect(db.local_db_path(tmp_path, create_identity=True), session_id=SESSION_ID)) as conn:
+        hooks.handle_event(conn, event="CustomHook", mode="observe", tool=None, payload=payload, client="codex")
+        row = conn.execute("SELECT payload_json FROM events WHERE event_type = 'CustomHook'").fetchone()
+        assert json.loads(row["payload_json"]) == payload
 
 
 @pytest.mark.parametrize("use_template", [True, False])

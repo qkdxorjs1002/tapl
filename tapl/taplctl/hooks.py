@@ -10,6 +10,7 @@ from typing import Any
 from . import config as tapl_config, context as tapl_context, db, prompt as tapl_prompt, validation
 from . import execution_evidence
 from .clients import client_scope, current_client, resolve_client, session_key, validate_session_key
+from .event_payloads import hook_event_payload
 
 
 DURABLE_TOOLS = {"apply_patch", "Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -223,8 +224,7 @@ def _handle_event(
         event_type=event,
         tool_name=tool_name,
         mode=mode,
-        payload={key: value for key, value in payload.items() if key != "prompt"}
-        if event == "UserPromptSubmit" else payload,
+        payload=hook_event_payload(event, payload),
         message=message,
         run_id=record_run_id,
     )
