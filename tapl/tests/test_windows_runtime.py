@@ -11,11 +11,12 @@ import subprocess
 import sys
 import sysconfig
 from unittest import mock
+import venv
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from taplctl import config, db, embeddings, install, searchd, uninstall, updater
+from taplctl import config, db, embeddings, install, searchd, uninstall, updater, viewer_runtime
 from taplctl.command_runtime import windows_hook_command, windows_hook_tokens
 
 
@@ -72,6 +73,37 @@ def test_windows_daemon_is_explicitly_unavailable_and_uses_local_fallback(tmp_pa
     monkeypatch.setattr(embeddings, "local_query_embedding_blob", lambda query, model: b"portable-local-result")
     assert embeddings.query_embedding_blob("query", settings) == b"portable-local-result"
     assert socket.read_text(encoding="utf-8") == "preserve unrelated file"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires the Windows Python venv redirector")
+def test_windows_viewer_background_python_has_no_visible_console(tmp_path):
+    worker = tmp_path / "viewer venv"
+    venv.EnvBuilder(with_pip=False).create(worker)
+    python = worker / "Scripts" / "python.exe"
+    with mock.patch.object(viewer_runtime.subprocess, "Popen") as popen:
+        viewer_runtime._spawn(viewer_runtime.viewer.DEFAULT_PORT)
+    flags = popen.call_args.kwargs["creationflags"]
+    assert flags == subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+
+    probe = """
+import ctypes
+from ctypes import wintypes
+import json
+import os
+
+kernel = ctypes.WinDLL("kernel32")
+kernel.GetConsoleWindow.restype = wintypes.HWND
+window = kernel.GetConsoleWindow()
+visible = ctypes.WinDLL("user32").IsWindowVisible
+visible.argtypes = [wintypes.HWND]
+console_pids = (wintypes.DWORD * 32)()
+count = kernel.GetConsoleProcessList(console_pids, len(console_pids))
+print(json.dumps({"visible": bool(window and visible(window)),
+                  "private_console": not count or os.getppid() in console_pids[:count]}))
+"""
+    result = subprocess.run([str(python), "-c", probe], creationflags=flags,
+                            capture_output=True, text=True, timeout=30, check=True)
+    assert json.loads(result.stdout) == {"visible": False, "private_console": True}
 
 
 def test_connection_is_closed_when_wal_setup_fails(tmp_path, monkeypatch):

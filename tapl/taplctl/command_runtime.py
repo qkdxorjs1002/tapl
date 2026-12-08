@@ -1,10 +1,12 @@
-"""Shell-independent Windows hook launchers and their ownership metadata."""
+"""Process launch options and shell-independent Windows hook commands."""
 
 from __future__ import annotations
 
 import base64
 import binascii
+import os
 import re
+import subprocess
 import sys
 
 
@@ -17,6 +19,14 @@ _LITERAL = r"'((?:[^']|'')*)'"
 _SCRIPT = re.compile(
     re.escape(_STDIO) + rf"& {_LITERAL} '--event' {_LITERAL} '--mode' {_LITERAL}; exit \$LASTEXITCODE"
 )
+
+
+def background_process_options() -> dict[str, int | bool]:
+    if os.name == "nt":
+        # The venv redirector's child can open a console after DETACHED_PROCESS.
+        # CREATE_NO_WINDOW lets the child inherit the redirector's windowless console.
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
 
 
 def configure_stdio() -> None:

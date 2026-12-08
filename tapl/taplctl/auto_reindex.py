@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
-import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -14,6 +13,7 @@ import time
 from typing import Any
 
 from . import config, db, embeddings
+from .command_runtime import background_process_options
 
 
 def is_homebrew_runtime() -> bool:
@@ -67,10 +67,8 @@ def schedule(
         command.extend(["-m", "taplctl.auto_reindex", str(path)])
         if config_path is not None:
             command.extend(["--config", str(config_path.expanduser().resolve())])
-        options = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-                   if os.name == "nt" else {"start_new_session": True})
         process = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, **options)
+                                   stderr=subprocess.DEVNULL, **background_process_options())
     except (OSError, ValueError, sqlite3.Error) as exc:
         return {"status": "failed", "error": str(exc)}
     # Reap the worker in long-lived Viewer and MCP processes. The worker can

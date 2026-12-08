@@ -38,6 +38,8 @@ RUN tabs open the selected RUN's records. Archives and history let you revisit e
 
 An agent's `tapl-mcp` reuses the local browser Viewer or starts one in the background. **Open Viewer** in the RUN classification notice uses the running Viewer's actual port and opens that workspace and RUN. If startup fails, the agent can continue recording the RUN and the notice omits the link. The link is for a browser on the same host as the Viewer. If the RUN is gone, it opens the workspace overview. The link applies to the current tab and keeps the browser's remembered workspace selection.
 
+On Windows, automatic Viewer startup runs without opening a terminal window. After upgrading TAPL, reconnect any agent sessions still using an older MCP process to pick up the new launcher.
+
 ## Navigate the Viewer
 
 ### Product tours

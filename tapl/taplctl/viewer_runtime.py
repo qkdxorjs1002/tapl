@@ -18,6 +18,7 @@ from time import monotonic, sleep
 from typing import Any, Literal
 
 from . import viewer
+from .command_runtime import background_process_options
 
 
 Owner = Literal["cli", "service", "mcp"]
@@ -222,13 +223,10 @@ def serve(app: viewer.ViewerApplication, *, owner: Owner, port: int, allowed_ori
 
 
 def _spawn(port: int) -> subprocess.Popen[bytes]:
-    options = (
-        {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-        if os.name == "nt" else {"start_new_session": True}
-    )
     return subprocess.Popen(
         [sys.executable, "-m", "taplctl.viewer_runtime", str(CONTROL_PORT), str(port)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        **background_process_options(),
     )
 
 
