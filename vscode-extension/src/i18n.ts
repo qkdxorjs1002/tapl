@@ -976,6 +976,7 @@ export function translateKind(locale: SupportedLocale, kind: string | undefined)
 export function settingsFieldText(locale: SupportedLocale, key: string, description: string): { label: string; help: string } {
   const logical = key.replace(/^clients\.claude-code\./, '');
   const copy: Record<string, [string, string, string, string]> = {
+    'behavior.profiles': ['Behavior instruction profiles', 'Select independent behavior instructions. All ten, including Ouroboros, are selected by default. Clear all to disable additions. This selection is separate from SubAgent routing.', '행동 지시 프로필', '적용할 행동 지시를 각각 선택합니다. 기본값은 우로보로스를 포함한 10개 전체 선택이며, 모두 해제하면 추가 지시를 적용하지 않습니다. SubAgent 라우팅과 별개입니다.'],
     'behavior.profile': ['Behavior instruction profile', 'Choose additional behavior instructions. Combined is the default; Off disables the additions. This selection is separate from SubAgent routing.', '행동 지시 프로필', '추가할 행동 지시를 선택합니다. 기본값은 통합이며 미적용은 추가 지시를 해제합니다. SubAgent 라우팅과 별개입니다.'],
     'workflow.authoring_detail': ['Writing detail', 'Plan and task writing detail and task decomposition granularity.', '작성 상세 수준', '계획과 작업의 작성 상세 수준 및 작업 분해 단위를 설정합니다.'],
     'recall.enabled': ['Automatic memory recall', 'Enable automatic memory capture, recall, and reinforcement.', '자동 메모리 회상', '메모리 자동 수집, 회상 및 강화를 활성화합니다.'],

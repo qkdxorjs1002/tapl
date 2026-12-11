@@ -113,7 +113,7 @@ After an upgrade, an existing hosted approval can require confirmation again if 
 
 After a Codex compaction, TAPL records the `PostCompact` event and uses `SessionStart` with source `compact` to remind the agent to reload the complete policy with `tapl_get_next` without `known_policy_revision`. Ordinary entry can reuse the revision while the full policy remains in context.
 
-TAPL adds the selected behavior instructions through the complete MCP policy and a short prompt-hook reminder. `behavior.profile` defaults to `combined`; select another port or `off` through [configuration](../guides/configuration.md#behavior-instruction-profiles). Host permissions and TAPL approval rules remain in force.
+TAPL adds selected behavior instructions through the complete MCP policy and a short prompt-hook reminder. `behavior.profiles` defaults to all ten features, including Ouroboros; choose a subset or `[]` through [configuration](../guides/configuration.md#behavior-instruction-profiles). Existing single-profile settings remain readable. Host permissions and TAPL approval rules remain in force.
 
 In Codex, the durable-work check applies to matched tool calls such as `apply_patch` and shell commands classified as writes, including `exec_command` exposed to the hook as `Bash`. In Code Mode, enforcement depends on the underlying tool path and the hooks the host delivers. [Codex hook coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
 

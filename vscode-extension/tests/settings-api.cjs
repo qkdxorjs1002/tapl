@@ -83,6 +83,23 @@ test('pending settings pause polling refresh and failures stay inline', async ()
   assert.equal(h.api.getState().view.type, 'run'); assert.equal(h.timers.size, 1);
 });
 
+test('behavior profile arrays, including empty selections, round-trip without transport coercion', async () => {
+  const h = harness();
+  const ids = ['intent-continuity', 'clarification', 'completion', 'verification', 'exploration', 'initiative', 'recovery', 'monitoring', 'communication', 'ouroboros'];
+  const document = { ...settings, fields: [{ key: 'behavior.profiles', section: 'behavior', type: 'multi-select', allowed: ids }],
+    values: { 'behavior.profiles': ids }, defaults: { 'behavior.profiles': ids } };
+  h.api.postMessage({ command: 'getSettings', requestId: 'get' });
+  await h.resolve(h.result('get', { settings: document }));
+  assert.deepEqual(JSON.parse(JSON.stringify(h.messages.at(-1).settings.values['behavior.profiles'])), ids);
+  for (const [index, selected] of [[], ['verification', 'ouroboros']].entries()) {
+    const requestId = `save-${index}`;
+    h.api.postMessage({ command: 'saveSettings', requestId, workspace: '/work', revision: 'r1', values: { 'behavior.profiles': selected } });
+    assert.deepEqual(h.calls.at(-1).values, { 'behavior.profiles': selected });
+    await h.resolve(h.result(requestId, { settings: { ...document, values: { 'behavior.profiles': selected } } }));
+    assert.deepEqual(JSON.parse(JSON.stringify(h.messages.at(-1).settings.values['behavior.profiles'])), selected);
+  }
+});
+
 
 test('settings and navigation send system locale and keep authoritative preferences without changing the route', async () => {
   const h = harness({ userLocale: 'en', locale: 'en', layout: 'small' }, 'ko-KR');

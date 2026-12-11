@@ -179,7 +179,7 @@ def test_entry_options_keep_complete_policy_and_fresh_state(tmp_path, search, re
             current = config.load(start=root)
             assert full["workflow_policy"] == prompt.workflow_policy(
                 prompt.mcp_server_instructions(subagents=current.subagents),
-                behavior_profile=current.behavior.profile,
+                behavior_profiles=current.behavior.profiles,
             )
             assert full["subagent_guidance"] == prompt.subagent_current_guidance(current.subagents)
             runtime = full["config"]

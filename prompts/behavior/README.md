@@ -1,24 +1,59 @@
-# Behavior instruction drafts
+# Behavior feature sources
 
-These source-mapped ports are the reviewed source for packaged runtime behavior
-instructions. `behavior.profile` selects `combined` (the default), `codex61`,
-`claude-code`, or `off`. TAPL loads identical copies from `taplctl/_behavior`;
-resource parity checks prevent drift. See [configuration](../../docs/guides/configuration.md#behavior-instruction-profiles)
-for selection and [source coverage](../../docs/development/behavior-instructions.md)
-([한국어](../../docs/development/behavior-instructions.ko.md)) for acquisition
-limits. Provenance describes source acquisition, not current activation.
-The [CLI comparison](../../docs/reference/benchmarks.md#behavior-profile-comparison)
-checks selected-profile delivery and requested behavior; it has not established
-a general quality or performance improvement.
+These reviewed additions are selected independently through `behavior.profiles`.
+All ten features, including Ouroboros, are enabled by default. An explicit empty
+list adds no behavior instructions and preserves the base TAPL policy. Runtime
+composition follows the catalog order below, regardless of selection order.
+[Configuration](../../docs/guides/configuration.md#behavior-instruction-profiles)
+explains selection and migration; [source coverage](../../docs/development/behavior-instructions.md)
+([한국어](../../docs/development/behavior-instructions.ko.md)) explains acquisition limits.
 
-## Files
+## Active feature catalog
 
-- [Codex catalog port (codex61)](codex61/prompt.md), [provenance](codex61/provenance.json),
+Each source in `features/` has an exact packaged copy in `taplctl/_behavior`.
+[Feature mapping](feature-mapping.json) records source headings, historical mapping
+IDs, the responsibility boundary, and deliberate adaptations. The [common boundary](common.md)
+is emitted once for any nonempty selection. Resource parity checks prevent drift.
+
+| Feature | Responsibility |
+| --- | --- |
+| [intent-continuity](features/intent-continuity.md) | Interpret and preserve the goal, context, accepted corrections, and retained content. |
+| [clarification](features/clarification.md) | Resolve material ambiguity and distinguish essential answers from optional preferences. |
+| [completion](features/completion.md) | Carry the requested authorized stage to its endpoint. |
+| [verification](features/verification.md) | Establish affected behavior with evidence and keep claims within that evidence. |
+| [exploration](features/exploration.md) | Investigate factual uncertainty using relevant sources and dependencies. |
+| [initiative](features/initiative.md) | Pursue proportionate related opportunities under existing authority. |
+| [recovery](features/recovery.md) | Diagnose observed failures and use supported remedies. |
+| [monitoring](features/monitoring.md) | Observe requested waits to a defined condition or window. |
+| [communication](features/communication.md) | Present progress and final results clearly in the requested format. |
+| [ouroboros](features/ouroboros.md) | Trace scenarios, close plan gaps, and inspect second-order impacts in a bounded review. |
+
+Ouroboros is a requested planning adaptation. Its recursive review stops when no
+new material gap appears or a finite productive budget is reached; unresolved
+gaps remain explicit. It neither expands authority nor guarantees exhaustive
+coverage or improved model performance. The other features have separate
+responsibilities: task completion owns endpoints, recovery owns observed
+obstacles, and monitoring owns requested waits.
+
+A legacy scalar `combined`, `codex61`, or `claude-code` selection migrates to the
+first nine features; `off` migrates to an empty list. Historical model labels do
+not imply that any feature is exclusive to a model or host.
+
+## Historical ports and acquisition evidence
+
+These unchanged ports, provenance files, mappings, and packaged copies are
+retained as historical evidence. They are not selectable feature modules:
+
+- [Codex catalog port](codex61/prompt.md), [provenance](codex61/provenance.json),
   and [mapping](codex61/mapping.json).
-- [Claude Code draft](claude-code/prompt.md),
-  [provenance](claude-code/provenance.json), and
-  [mapping](claude-code/mapping.json).
-- [Combined draft](combined.md): a reconciled instruction draft traced below.
+- [Claude Code port](claude-code/prompt.md), [provenance](claude-code/provenance.json),
+  and [mapping](claude-code/mapping.json).
+- [Combined port](combined.md), reconciled in the trace below.
+
+Provenance describes source acquisition, not current activation. The
+[CLI comparison](../../docs/reference/benchmarks.md#behavior-profile-comparison)
+checks selected delivery and requested behavior; it establishes no general
+quality or performance improvement.
 
 ## Combined draft trace
 

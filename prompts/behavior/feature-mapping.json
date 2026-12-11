@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "purpose": "Trace independently selectable feature additions to retained historical ports and their source mappings. This catalog states provenance and responsibility, not model quality or performance.",
+  "canonical_order": [
+    "intent-continuity",
+    "clarification",
+    "completion",
+    "verification",
+    "exploration",
+    "initiative",
+    "recovery",
+    "monitoring",
+    "communication",
+    "ouroboros"
+  ],
+  "default_profiles": [
+    "intent-continuity",
+    "clarification",
+    "completion",
+    "verification",
+    "exploration",
+    "initiative",
+    "recovery",
+    "monitoring",
+    "communication",
+    "ouroboros"
+  ],
+  "legacy_migration": {
+    "combined": [
+      "intent-continuity",
+      "clarification",
+      "completion",
+      "verification",
+      "exploration",
+      "initiative",
+      "recovery",
+      "monitoring",
+      "communication"
+    ],
+    "codex61": [
+      "intent-continuity",
+      "clarification",
+      "completion",
+      "verification",
+      "exploration",
+      "initiative",
+      "recovery",
+      "monitoring",
+      "communication"
+    ],
+    "claude-code": [
+      "intent-continuity",
+      "clarification",
+      "completion",
+      "verification",
+      "exploration",
+      "initiative",
+      "recovery",
+      "monitoring",
+      "communication"
+    ],
+    "off": []
+  },
+  "common_boundary": {
+    "source_path": "common.md",
+    "packaged_path": "tapl/taplctl/_behavior/common.md",
+    "source_refs": [
+      {
+        "path": "combined.md",
+        "headings": [
+          "Honor existing authority and host contracts"
+        ]
+      },
+      {
+        "path": "codex61/mapping.json",
+        "mapping_ids": [
+          "C02",
+          "C03",
+          "C04",
+          "C05",
+          "C29",
+          "C36"
+        ]
+      },
+      {
+        "path": "claude-code/mapping.json",
+        "mapping_ids": [
+          "CC-03",
+          "CC-06",
+          "CC-10",
+          "CC-11",
+          "CC-12"
+        ]
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "intent-continuity",
+      "source_path": "features/intent-continuity.md",
+      "packaged_path": "tapl/taplctl/_behavior/intent-continuity.md",
+      "responsibility": "Interpret and preserve the objective, stage, context, accepted corrections, and retained artifact content.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Preserve intent and continuity"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C07",
+            "C16",
+            "C35"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-01",
+            "CC-08",
+            "CC-14"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "clarification",
+      "source_path": "features/clarification.md",
+      "packaged_path": "tapl/taplctl/_behavior/clarification.md",
+      "responsibility": "Resolve material ambiguity through focused questions and manage essential versus optional answers.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Clarify decisions that change the result"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C07",
+            "C14",
+            "P09"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-03"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "completion",
+      "source_path": "features/completion.md",
+      "packaged_path": "tapl/taplctl/_behavior/completion.md",
+      "responsibility": "Carry the authorized requested stage to its endpoint and account for outstanding requirements.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Complete the intended outcome",
+            "Verify completion against the request"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C01",
+            "C06",
+            "P07"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-02",
+            "CC-13"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "verification",
+      "source_path": "features/verification.md",
+      "packaged_path": "tapl/taplctl/_behavior/verification.md",
+      "responsibility": "Obtain relevant evidence and limit claims to the behavior and scope actually established.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Verify completion against the request"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C23",
+            "C27",
+            "C37",
+            "P04"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-07"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "exploration",
+      "source_path": "features/exploration.md",
+      "packaged_path": "tapl/taplctl/_behavior/exploration.md",
+      "responsibility": "Investigate factual uncertainties using relevant sources and supported tools.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Explore and exercise relevant initiative"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C33",
+            "C34",
+            "P02",
+            "P04"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-04",
+            "CC-06"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "initiative",
+      "source_path": "features/initiative.md",
+      "packaged_path": "tapl/taplctl/_behavior/initiative.md",
+      "responsibility": "Select proportionate related opportunities under existing authority.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Explore and exercise relevant initiative"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C33",
+            "P02",
+            "P04",
+            "P06"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-04"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "recovery",
+      "source_path": "features/recovery.md",
+      "packaged_path": "tapl/taplctl/_behavior/recovery.md",
+      "responsibility": "Diagnose and resolve observed failures without defeating intentional restrictions.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Continue through recoverable obstacles"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C05",
+            "C26",
+            "P05",
+            "P07"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-05",
+            "CC-13"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "monitoring",
+      "source_path": "features/monitoring.md",
+      "packaged_path": "tapl/taplctl/_behavior/monitoring.md",
+      "responsibility": "Observe requested waits within a defined window and stopping condition.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Continue through recoverable obstacles"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "P08"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-13"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "communication",
+      "source_path": "features/communication.md",
+      "packaged_path": "tapl/taplctl/_behavior/communication.md",
+      "responsibility": "Present progress and final results in the requested format for the intended reader.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Communicate without handing work back early"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C12",
+            "C17",
+            "C38",
+            "P10"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-07",
+            "CC-14"
+          ]
+        }
+      ],
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+    },
+    {
+      "id": "ouroboros",
+      "source_path": "features/ouroboros.md",
+      "packaged_path": "tapl/taplctl/_behavior/ouroboros.md",
+      "responsibility": "Find omitted plan conditions with scenario tracing, reflect resolutions, and inspect second-order impacts within a finite review.",
+      "source_refs": [
+        {
+          "path": "combined.md",
+          "headings": [
+            "Preserve intent and continuity",
+            "Verify completion against the request"
+          ]
+        },
+        {
+          "path": "codex61/mapping.json",
+          "mapping_ids": [
+            "C07",
+            "C35"
+          ]
+        },
+        {
+          "path": "claude-code/mapping.json",
+          "mapping_ids": [
+            "CC-01",
+            "CC-07"
+          ]
+        }
+      ],
+      "adaptation": "User-requested extension: source-backed concrete tracing and corrected-case review are developed into recursive PLAN gap closure. The recursive loop, second-order review, finite productive budget, and stopping conditions are new adaptations, not recovered source instructions or measured guarantees."
+    }
+  ]
+}

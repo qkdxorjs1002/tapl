@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from taplctl import cli, config
+from taplctl import behavior, cli, config, config_editor
 
 
 class ConfigGetTests(unittest.TestCase):
@@ -40,13 +40,34 @@ class ConfigGetTests(unittest.TestCase):
             self.assertFalse(payload["exists"])
             self.assertIsNone(payload["key"])
             self.assertEqual(set(payload["value"]), {"search", "viewer", "recall", "subagents", "workflow", "behavior"})
-            self.assertEqual(payload["value"]["behavior"], {"profile": "combined"})
+            self.assertEqual(payload["value"]["behavior"], {"profiles": list(behavior.DEFAULT_PROFILES)})
             self.assertEqual(payload["value"]["search"]["mode"], config.DEFAULT_SEARCH_MODE)
             self.assertEqual(payload["value"]["search"]["model"], "koen-e5-tiny-int8")
             self.assertIsNone(payload["value"]["subagents"]["available_models"])
             self.assertEqual(list(root.iterdir()), [])
             install.assert_not_called()
             open_conn.assert_not_called()
+
+    def test_legacy_behavior_get_reads_only_stored_scalar_and_canonical_get_resolves_features(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            for legacy in ("combined", "off"):
+                original = f'[behavior]\nprofile = "{legacy}" # retained\n'
+                path.write_text(original)
+                code, output, error = self.get(path, "behavior.profile")
+                self.assertEqual((code, error), (0, ""))
+                self.assertEqual(json.loads(output)["value"], legacy)
+                code, output, error = self.get(path, "behavior.profiles")
+                self.assertEqual((code, error), (0, ""))
+                self.assertEqual(json.loads(output)["value"], list(behavior.legacy_profiles(legacy)))
+                self.assertEqual(path.read_text(), original)
+            config_editor.set_value(path, "behavior.profiles", '["completion", "ouroboros"]')
+            code, output, error = self.get(path, "behavior.profile")
+            self.assertEqual(code, 1)
+            self.assertIn("unknown config key", output)
+            code, output, error = self.get(path, "behavior.profiles")
+            self.assertEqual((code, error), (0, ""))
+            self.assertEqual(json.loads(output)["value"], ["completion", "ouroboros"])
 
     def test_get_uses_explicit_repo_user_precedence_without_merging_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

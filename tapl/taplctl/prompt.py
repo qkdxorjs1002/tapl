@@ -857,7 +857,7 @@ def context_workflow_guidance(
     state: dict[str, Any],
     subagents: tapl_config.SubagentsConfig | None = None,
     authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL,
-    behavior_profile: str = behavior.DEFAULT_PROFILE,
+    behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES,
 ) -> list[str]:
     run = state.get("active_run") or {}
     authoring_detail = tapl_config.resolve_authoring_detail(authoring_detail, run.get("workflow_mode"))
@@ -875,7 +875,7 @@ def context_workflow_guidance(
 
     guidance = [user_prompt_submit_guidance(subagents=subagents)] + detail
     if event in {"UserPromptSubmit", "Manual"}:
-        guidance.append(_host_policy(behavior.hook_guidance(behavior_profile)))
+        guidance.append(_host_policy(behavior.hook_guidance(behavior_profiles)))
     return guidance
 
 
@@ -1025,9 +1025,9 @@ def mcp_bootstrap_instructions() -> str:
     return _host_policy(_common_mcp_bootstrap_instructions())
 
 
-def workflow_policy(base: str, *, behavior_profile: str = behavior.DEFAULT_PROFILE) -> str:
+def workflow_policy(base: str, *, behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES) -> str:
     """Compose the selected addition at workflow entry, preserving custom bases."""
-    addition = behavior.instructions(behavior_profile)
+    addition = behavior.instructions(behavior_profiles)
     return base + "\n\n" + _host_policy(addition) if addition else base
 
 

@@ -168,7 +168,7 @@ def test_actual_mcp_reloads_policy_and_revision_after_detail_change(tmp_path):
                     prompt.mcp_server_instructions(
                         subagents=config.load(start=tmp_path).subagents, authoring_detail=detail,
                     ),
-                    behavior_profile=config.load(start=tmp_path).behavior.profile,
+                    behavior_profiles=config.load(start=tmp_path).behavior.profiles,
                 )
                 policies[detail] = selected["workflow_policy"]
                 cached = (await client.call_tool("tapl_get_next", {

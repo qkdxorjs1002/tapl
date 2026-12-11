@@ -61,40 +61,53 @@ The extension reads these bootstrap fields directly before starting MCP; setting
 
 ## Behavior instruction profiles
 
-`behavior.profile` selects additional behavior instructions for Codex and Claude
-Code, separately from SubAgent routing and model selection. The built-in default
-is `combined`, including when an existing configuration omits the key. Installation
-and updates preserve explicit selections.
+`behavior.profiles` selects independent additional behavior instructions for Codex and Claude Code, separately from SubAgent routing. **All ten profiles, including Ouroboros, are selected by default.** An omitted setting or reset restores all ten; an explicit `[]` disables additions. Installation and updates preserve explicit selections.
 
-| Value | Additional instructions |
+| ID | Responsibility |
 | --- | --- |
-| `combined` | Default profile combining the Codex catalog and Claude Code guidance. |
-| `codex61` | Codex catalog guidance, including GPT-6 Astra and GPT-6.1 Sol. |
-| `claude-code` | The source-mapped Claude Code behavior port. |
-| `off` | No additional behavior body; retain base host and TAPL policy. |
+| `intent-continuity` | Preserve goals, context, accepted corrections and existing content. |
+| `clarification` | Ask about ambiguity that materially changes the result. |
+| `completion` | Complete the requested, authorized stage. |
+| `verification` | Verify user behavior and match claims to evidence. |
+| `exploration` | Investigate relevant facts, sources and dependencies. |
+| `initiative` | Find directly related improvements within existing authorization. |
+| `recovery` | Diagnose observed failures and use supported remedies. |
+| `monitoring` | Manage requested observation, waits and stopping conditions. |
+| `communication` | Deliver progress and results in the requested format. |
+| `ouroboros` | Review plan gaps recursively and follow their downstream effects. |
 
 ```toml
 [behavior]
-profile = "combined"
+profiles = [
+  "intent-continuity", "clarification", "completion", "verification",
+  "exploration", "initiative", "recovery", "monitoring", "communication", "ouroboros",
+]
 ```
+
+Use an explicit subset, disable additions, or restore all defaults:
 
 ```sh
-taplctl config get behavior.profile
-taplctl config set behavior.profile codex61
-taplctl config set behavior.profile claude-code
-taplctl config set behavior.profile off
-taplctl config unset behavior.profile
+taplctl config get behavior.profiles
+taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
+taplctl config set behavior.profiles '[]'
+taplctl config unset behavior.profiles
 ```
 
-`unset` restores `combined`. In the Viewer, open **Administration → Settings →
-Behavior instructions** and save the profile. Invalid values are rejected.
-The selected port appears in `tapl_get_next.workflow_policy`; the prompt hook
-provides a short current-selection reminder. Selection or content changes
-invalidate the policy revision. The agent reloads it when the next hook or
-workflow entry observes the change; compaction also requires a full reload.
-`off` stops new additions and tells the agent to supersede earlier TAPL behavior
-additions. It cannot erase existing conversation messages; a new conversation
-provides fresh context. See [sources and limits](../development/behavior-instructions.md).
+The CLI value uses TOML array syntax. Unknown IDs, duplicate IDs and non-string values are rejected before saving. Input order does not set instruction priority: the runtime uses the fixed catalog order.
+
+In **Administration → Settings → Behavior instruction profiles**, toggle individual checkboxes or use **Select all** / **Clear all**, then save. **Use default** restores all ten in the draft; save to apply it. These checkboxes are distinct from the structured `subagents.profiles` routing editor.
+
+### Existing single-profile settings
+
+The old `behavior.profile` remains a compatibility input. `combined`, `codex61` and `claude-code` resolve to the first nine feature profiles without automatically enabling the new Ouroboros loop; `off` resolves to `[]`. Reading or saving unrelated fields leaves the legacy file unchanged. Explicitly saving `behavior.profiles`, or using the legacy `config set behavior.profile VALUE`, writes the canonical array and removes the old key atomically. `config unset` with either key removes both aliases and restores all ten defaults. A file containing both keys is rejected; setting the canonical array through the CLI also removes the conflicting old key.
+
+`config get behavior.profile` returns the raw scalar only while that key is actually stored. Once migrated, use `config get behavior.profiles`; arbitrary subsets are never assigned a fictitious legacy name.
+
+### Delivery and scope
+
+The complete selected body appears in `tapl_get_next.workflow_policy`; the prompt hook carries a short selection/revision reminder. Selection, selected-body, common-boundary or version changes invalidate the policy revision; editing only an unselected feature does not. Compaction also requires a full reload. Empty selection preserves the base policy and supersedes prior TAPL behavior additions, but cannot erase earlier conversation messages. A new conversation starts with fresh context.
+
+Ouroboros traces concrete planning scenarios, repairs material omissions, and checks the changed plan for further effects. It stops when no new material gap appears or a finite, productive review budget is reached, and records unresolved items. It does not change execution approval or host permissions. See [behavior sources and review limits](../development/behavior-instructions.md).
 
 ## Public configuration keys
 
@@ -103,7 +116,7 @@ These canonical keys are accepted by `config set` and `config unset`. Runtime de
 | Key | Type / allowed values | Built-in default |
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
-| `behavior.profile` | `combined`, `codex61`, `claude-code`, `off` | `combined` |
+| `behavior.profiles` | Unique TOML array of feature IDs; `[]` disables additions | All ten profiles |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |
 | `search.model` | `koen-e5-tiny-int8`, `multilingual-e5-small-int8` | `koen-e5-tiny-int8` |

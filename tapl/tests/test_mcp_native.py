@@ -95,7 +95,7 @@ def test_mcp_bootstrap_loads_full_policy_and_supports_explicit_retention() -> No
             async with Client(server) as client:
                 full = (await client.call_tool("tapl_get_next", {})).structured_content
                 expected = (prompt.mcp_server_instructions(subagents=config.load(start=root).subagents)
-                            + "\n\n" + behavior.instructions("combined"))
+                            + "\n\n" + behavior.instructions())
                 assert full["workflow_policy"] == expected
                 assert full["policy_unchanged"] is False
                 assert full["state_summary"]["active_run"] is None

@@ -77,7 +77,7 @@ def test_next_policy_revision_requires_explicit_retention_and_keeps_actions_fres
         full = app.get_next()
         assert full["workflow_policy"] == (
             prompt.mcp_server_instructions(subagents=app._settings().subagents)
-            + "\n\n" + behavior.instructions("combined")
+            + "\n\n" + behavior.instructions()
         )
         assert not full["policy_unchanged"]
         revision = full["policy_revision"]

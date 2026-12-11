@@ -56,6 +56,14 @@ def set_value(path: Path | str, key: str, raw_value: str) -> ConfigEditResult:
     config_path = Path(path).expanduser()
     value = config.parse_editable_value(key, raw_value)
     original = _read(config_path)
+    if key in {"behavior.profile", "behavior.profiles"}:
+        candidate = prepare_values(original, {"behavior.profiles": value})
+        candidate = _preserve_inferred_setup_completion(original, candidate, config_path)
+        _validate(candidate, config_path)
+        changed = candidate != original
+        if changed:
+            _atomic_write(config_path, candidate)
+        return ConfigEditResult(str(config_path), key, changed, value)
     rendered = _render_value(value)
     target = _key_path(config.effective_editable_key(key))
     prepared = _remove_array_tables(original, target)
@@ -74,6 +82,13 @@ def unset_value(path: Path | str, key: str) -> ConfigEditResult:
     config.editable_config_key(key)
     config_path = Path(path).expanduser()
     original = _read(config_path)
+    if key in {"behavior.profile", "behavior.profiles"}:
+        candidate = prepare_values(original, {}, remove=("behavior.profile", "behavior.profiles"))
+        candidate = _preserve_inferred_setup_completion(original, candidate, config_path)
+        _validate(candidate, config_path)
+        if candidate != original:
+            _atomic_write(config_path, candidate)
+        return ConfigEditResult(str(config_path), key, candidate != original)
     target = _key_path(config.effective_editable_key(key))
     assignments, _ = _scan(original)
     assignment = next((item for item in assignments if item.path == target), None)
@@ -128,7 +143,9 @@ def prepare_values(
         candidate = _remove_setting(candidate, _key_path(key))
     for key, value in values.items():
         target = _key_path(key)
-        if key.endswith((".models", ".profiles")):
+        if key == "behavior.profiles":
+            candidate = _remove_setting(candidate, ("behavior", "profile"))
+        elif key.endswith((".models", ".profiles")):
             candidate = _remove_setting(candidate, target)
         base = (tuple(config.CLAUDE_SUBAGENTS_PREFIX.split("."))
                 if key.startswith(config.CLAUDE_SUBAGENTS_PREFIX + ".") else target[:1])

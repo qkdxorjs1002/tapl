@@ -178,7 +178,15 @@ const setup = (browser: boolean): StepDefinition => ({
   }
 });
 
-const releaseCards: (StepDefinition & { version: string; requiresMemory?: boolean; nativeOnly?: boolean })[] = [
+const behaviorProfiles: StepDefinition = {
+  id: 'behavior-profiles', page: 'settings', target: 'behavior-profiles', copy: {
+    ko: { title: '행동 프로필을 개별 선택하기', description: '관리 → 설정에서 열 가지 행동 프로필을 각각 켜거나 끈 뒤 저장하세요. 기본값은 우로보로스를 포함한 전체 선택이며, 전체 해제도 가능합니다. taplctl 2.31.0 이상에서 지원하며 이전 서버에서는 기존 선택 메뉴가 표시됩니다.' },
+    en: { title: 'Choose behavior profiles individually', description: 'Under Management → Settings, toggle each of ten behavior profiles, then save. All are selected by default, including Ouroboros; clearing all is also valid. Requires taplctl 2.31.0 or later. Older servers keep their existing selection menu.' }
+  }
+};
+
+const releaseCards: (StepDefinition & { version: string; nativeVersion?: string; requiresMemory?: boolean; nativeOnly?: boolean })[] = [
+  { version: '2.31.0', nativeVersion: '2.27.0', ...behaviorProfiles },
   {
     version: '2.24.0',
     id: 'keep-archived-run', page: 'current', target: 'run-tabs', copy: {
@@ -233,7 +241,7 @@ export function guideSteps(guide: Guide, context: TourContext, locale: Supported
 }
 
 export function releaseSteps(installed: string, context: TourContext, locale: SupportedLocale, after?: string) {
-  const eligible = releaseCards.filter(card =>
+  const eligible = releaseCards.map(card => ({ ...card, version: !context.browser ? card.nativeVersion ?? card.version : card.version })).filter(card =>
     (compareTourVersions(card.version, installed) ?? 1) <= 0
     && (!after || compareTourVersions(card.version, after) === 1)
     && (!card.nativeOnly || !context.browser)
@@ -245,7 +253,7 @@ export function releaseSteps(installed: string, context: TourContext, locale: Su
   for (const card of eligible) {
     if ((!after && card.version !== version) || ids.has(card.id)) continue;
     ids.add(card.id);
-    const { version: _version, nativeOnly: _native, requiresMemory: _memory, ...step } = card;
+    const { version: _version, nativeVersion: _nativeVersion, nativeOnly: _native, requiresMemory: _memory, ...step } = card;
     chosen.push(step);
     if (chosen.length === 3) break;
   }

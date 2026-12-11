@@ -707,6 +707,11 @@ def merge_tapl_config(path: Path, template: str, *, dry_run: bool) -> dict[str, 
         return {"path": str(path), "action": "skipped", "reason": "invalid_toml"}
 
     missing = missing_toml_values(existing, managed)
+    behavior_values = existing.get("behavior", {})
+    if isinstance(behavior_values, dict) and "profile" in behavior_values:
+        # Keep legacy selections readable without adding the conflicting new
+        # spelling. Explicit settings saves perform the canonical migration.
+        missing = [item for item in missing if item[0] != ("behavior", "profiles")]
     if legacy_subagent_setup_is_complete(existing):
         # A pre-onboarding configuration with an explicit choice must remain
         # complete by inference. Adding false would re-prompt configured users.
@@ -778,8 +783,8 @@ def default_config_text() -> str:
 authoring_detail = "{config.DEFAULT_AUTHORING_DETAIL}"
 
 [behavior]
-# Additional behavior instructions: combined (default), codex61, claude-code, or off.
-profile = "{config.BehaviorConfig().profile}"
+# Additional behavior profiles; all are enabled by default. [] disables additions.
+profiles = {format_toml_value(list(config.BehaviorConfig().profiles))}
 
 [recall]
 # Automatic capture, recall, and reinforcement. Manual memory management stays available.

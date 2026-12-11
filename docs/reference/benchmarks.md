@@ -142,8 +142,10 @@ collection; VM setup, scripted-answer gaps and final external audits are exclude
 `combined` increased total-input and elapsed-time medians by 26.8% and 7.2%; its
 uncached-input median decreased by 33.2%. Server load and provider caching were
 not controlled, so these results do not establish a speed or cost advantage.
-The default remains the requested `combined`; [configuration](../guides/configuration.md#behavior-instruction-profiles)
-allows selecting another profile or `off`.
+These measurements describe the earlier single-profile implementation. The
+current default selects all ten feature profiles, including Ouroboros; see
+[configuration](../guides/configuration.md#behavior-instruction-profiles). The
+new combinations were not measured in this comparison.
 
 An additional `gpt-6.2-astra` pilot requested `off` and `combined`, once per task
 (six conversations); all six passed functional and normal-termination checks.

@@ -51,7 +51,7 @@ TAPL은 Codex와 Claude Code의 계획·승인·실행·검증과 작업 이력�
 | 페이지 | 내용 |
 | --- | --- |
 | [내부 구조](development/architecture.ko.md) | CLI·MCP·hook·DB·Viewer의 경계를 살펴봅니다. |
-| [행동 지시 프로필](development/behavior-instructions.ko.md) | Codex 6.1·Claude Code 지시 포팅본의 원문 대응과 정적 근거의 한계를 확인합니다. |
+| [행동 지시 프로필](development/behavior-instructions.ko.md) | 조합 가능한 행동 기능·우로보로스 계획 점검과 과거 원문 포팅본의 대응을 확인합니다. |
 | [Viewer UX 설계](development/viewer-ux-design.ko.md) | Workbench 구성·DaisyUI 5 전환·열 가지 대안과 [마인드맵 시안](development/viewer-ux-design.ko.md#run-mindmap-concept)을 확인합니다. |
 | [기여와 검증](development/contributing.ko.md) | 개발 환경을 준비하고 변경과 문서를 검증합니다. |
 | [릴리스](development/releases.ko.md) | 배포 채널·설치 스크립트·서명·확장 배포를 이해합니다. |

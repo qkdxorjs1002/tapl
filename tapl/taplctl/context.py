@@ -62,7 +62,7 @@ def build_context(
             state=state,
             subagents=settings.subagents,
             authoring_detail=settings.workflow.authoring_detail,
-            behavior_profile=settings.behavior.profile,
+            behavior_profiles=settings.behavior.profiles,
         ),
         "next_actions": [] if helper else (
             ["Call `tapl_get_next` and ask the first-use SubAgent preference question before delegating."]
@@ -183,14 +183,14 @@ def workflow_guidance(
     state: dict[str, Any],
     subagents: tapl_config.SubagentsConfig | None = None,
     authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL,
-    behavior_profile: str = behavior.DEFAULT_PROFILE,
+    behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES,
 ) -> list[str]:
     return tapl_prompt.context_workflow_guidance(
         event=event,
         state=state,
         subagents=subagents,
         authoring_detail=authoring_detail,
-        behavior_profile=behavior_profile,
+        behavior_profiles=behavior_profiles,
     )
 
 

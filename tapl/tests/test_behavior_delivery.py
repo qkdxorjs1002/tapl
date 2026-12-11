@@ -6,8 +6,12 @@ import asyncio
 from mcp import Client
 import pytest
 
-from taplctl import behavior, clients, config, context, db, hooks, mcp_server, prompt
+from taplctl import behavior, clients, config, config_editor, context, db, hooks, mcp_server, prompt
 from taplctl.application import WorkflowApplication
+
+
+SELECTIONS = ((), *(tuple([profile]) for profile in behavior.PROFILE_IDS),
+              ("completion", "verification"), behavior.DEFAULT_PROFILES)
 
 
 @pytest.fixture
@@ -17,29 +21,30 @@ def workspace(tmp_path):
     return tmp_path
 
 
-def select(root, profile):
-    (root / ".tapl/config.toml").write_text(f'[behavior]\nprofile="{profile}"\n')
+def select(root, profiles):
+    value = config_editor._render_value(list(profiles))
+    (root / ".tapl/config.toml").write_text(f'[behavior]\nprofiles = {value}\n')
 
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
-@pytest.mark.parametrize("profile", behavior.PROFILES)
-def test_native_mcp_delivers_selected_policy_and_retains_bundle(workspace, host, profile):
-    select(workspace, profile)
+@pytest.mark.parametrize("profiles", SELECTIONS)
+def test_native_mcp_delivers_selected_policy_and_retains_bundle(workspace, host, profiles):
+    select(workspace, profiles)
+    expected = behavior.normalize_profiles(profiles)
 
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=workspace, client=host)) as client:
             args = {"session_id": "claude-code:behavior-delivery" if host == "claude-code" else "behavior-delivery"}
             full = (await client.call_tool("tapl_get_next", args)).structured_content
-            assert full["config"]["behavior"] == {"profile": profile}
+            assert full["config"]["behavior"] == {"profiles": list(expected)}
             with clients.client_scope(host):
                 base = prompt.mcp_server_instructions()
-            if profile == "off":
-                assert full["workflow_policy"] == base
-            else:
-                assert full["workflow_policy"].startswith(base + "\n\n")
-                assert full["workflow_policy"].count(f"# TAPL behavior profile: {profile}") == 1
+                addition = prompt._host_policy(behavior.instructions(expected))
+            assert full["workflow_policy"] == (base + "\n\n" + addition if expected else base)
+            for profile in expected:
                 assert behavior.profile_text(profile).strip() in full["workflow_policy"]
-            assert "TAPL behavior profile:" not in full["subagent_guidance"]
+            assert "TAPL behavior profile" not in full["subagent_guidance"]
+            assert "catalog" not in full["config"]["behavior"]
             retained = (await client.call_tool("tapl_get_next", {
                 **args, "known_policy_revision": full["policy_revision"],
             })).structured_content
@@ -55,22 +60,30 @@ def test_default_and_live_selection_changes_reload_native_policy(workspace):
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=workspace)) as client:
             previous = (await client.call_tool("tapl_get_next", {})).structured_content
-            assert previous["config"]["behavior"] == {"profile": "combined"}
-            assert behavior.profile_text("combined").strip() in previous["workflow_policy"]
-            for profile in ("codex61", "claude-code", "off", "combined"):
-                select(workspace, profile)
+            assert previous["config"]["behavior"] == {"profiles": list(behavior.DEFAULT_PROFILES)}
+            assert behavior.profile_text("ouroboros").strip() in previous["workflow_policy"]
+            for profiles in (("completion",), ("clarification", "verification"), (), behavior.DEFAULT_PROFILES):
+                select(workspace, profiles)
                 current = (await client.call_tool("tapl_get_next", {
                     "known_policy_revision": previous["policy_revision"],
                 })).structured_content
                 assert not current["policy_unchanged"]
                 assert current["policy_revision"] != previous["policy_revision"]
-                assert current["config"]["behavior"] == {"profile": profile}
-                assert ("# TAPL behavior profile:" in current["workflow_policy"]) == (profile != "off")
+                assert current["config"]["behavior"] == {"profiles": list(behavior.normalize_profiles(profiles))}
                 previous = current
     asyncio.run(exercise())
 
 
-def test_profile_text_and_version_changes_invalidate_retained_policy(workspace, monkeypatch):
+def test_legacy_config_delivers_nine_profiles_without_ouroboros(workspace):
+    (workspace / ".tapl/config.toml").write_text('[behavior]\nprofile = "combined"\n')
+    result = WorkflowApplication(workspace).get_next()
+    assert result["config"]["behavior"] == {"profiles": list(behavior.legacy_profiles("combined"))}
+    assert behavior.profile_text("completion").strip() in result["workflow_policy"]
+    assert behavior.profile_text("ouroboros").strip() not in result["workflow_policy"]
+
+
+def test_selected_profile_text_and_version_changes_invalidate_retained_policy(workspace, monkeypatch):
+    select(workspace, ("verification",))
     app = WorkflowApplication(workspace)
     first = app.get_next()
     read_text = behavior.profile_text
@@ -86,23 +99,36 @@ def test_profile_text_and_version_changes_invalidate_retained_policy(workspace, 
     assert version["workflow_policy"] == changed["workflow_policy"]
 
 
-@pytest.mark.parametrize("profile", behavior.PROFILES)
-def test_custom_policy_is_preserved_as_base_in_native_mcp(workspace, profile):
-    select(workspace, profile)
+def test_unselected_text_and_input_order_do_not_invalidate_retained_policy(workspace, monkeypatch):
+    select(workspace, ("verification", "completion"))
+    app = WorkflowApplication(workspace)
+    first = app.get_next()
+    read_text = behavior.profile_text
+    monkeypatch.setattr(behavior, "profile_text", lambda profile: read_text(profile) + (
+        "\nUnselected instruction changed." if profile == "ouroboros" else ""))
+    select(workspace, ("completion", "verification"))
+    retained = app.get_next(known_policy_revision=first["policy_revision"])
+    assert retained["policy_unchanged"]
+    assert retained["policy_revision"] == first["policy_revision"]
+
+
+@pytest.mark.parametrize("profiles", ((), ("completion",), behavior.DEFAULT_PROFILES))
+def test_custom_policy_is_preserved_as_base_in_native_mcp(workspace, profiles):
+    select(workspace, profiles)
     custom = "  Custom host workflow.\nKeep this exact whitespace.\n"
 
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=workspace, instructions=custom)) as client:
             result = (await client.call_tool("tapl_get_next", {})).structured_content
-            expected = custom + "\n\n" + behavior.instructions(profile) if profile != "off" else custom
+            expected = custom + "\n\n" + behavior.instructions(profiles) if profiles else custom
             assert result["workflow_policy"] == expected
     asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
-@pytest.mark.parametrize("profile", behavior.PROFILES)
-def test_prompt_hook_delivers_short_current_selection_and_manual_context(workspace, host, profile):
-    select(workspace, profile)
+@pytest.mark.parametrize("profiles", ((), ("completion", "verification"), behavior.DEFAULT_PROFILES))
+def test_prompt_hook_delivers_short_current_selection_and_manual_context(workspace, host, profiles):
+    select(workspace, profiles)
     settings = config.load(start=workspace)
     owner = "claude-code:behavior-hook" if host == "claude-code" else "behavior-hook"
     app = WorkflowApplication(workspace, session_id=owner)
@@ -114,17 +140,17 @@ def test_prompt_hook_delivers_short_current_selection_and_manual_context(workspa
         )
         with clients.client_scope(host):
             manual = context.format_context(context.build_context(conn, event="Manual", settings=settings))
-    reminder = behavior.hook_guidance(profile)
-    assert len(reminder.split()) < 140
+    reminder = behavior.hook_guidance(profiles)
+    assert len(reminder.split()) < 180
     assert reminder in result["message"] and reminder in manual
-    assert behavior.profile_info(profile)["revision"] in result["message"]
+    assert behavior.profile_info(profiles)["revision"] in result["message"]
     assert "supersedes earlier TAPL behavior-profile additions only" in result["message"]
     assert "without `known_policy_revision`" in result["message"]
-    if profile == "off":
+    if not profiles:
         assert "Additional behavior instructions are disabled" in result["message"]
     else:
-        assert behavior.profile_text(profile).strip() not in result["message"]
-        assert "# TAPL behavior profile:" not in result["message"]
+        for profile in profiles:
+            assert behavior.profile_text(profile).strip() not in result["message"]
 
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
@@ -139,7 +165,7 @@ def test_helper_hook_preserves_parent_boundary_without_behavior_expansion(worksp
         )
         assert db.active_run(conn) is None
     assert "The parent owns run creation, workflow changes, approval, completion, and archival" in result["message"]
-    assert "TAPL behavior profile:" not in result["message"]
+    assert "TAPL behavior profile" not in result["message"]
     assert result["context"]["workflow_guidance"] == result["context"]["next_actions"] == []
 
 
@@ -161,8 +187,8 @@ def test_compaction_invalidates_full_policy_and_delivers_reload_only(workspace, 
             )
         after = app.get_next(known_policy_revision=before["policy_revision"])
     assert "without `known_policy_revision`" in result["message"]
-    assert behavior.profile_text("combined").strip() not in result["message"]
-    assert "TAPL behavior profile:" not in result["message"]
+    assert behavior.instructions().strip() not in result["message"]
+    assert "TAPL behavior profile" not in result["message"]
     assert not after["policy_unchanged"]
     assert after["policy_revision"] != before["policy_revision"]
     assert after["workflow_policy"] == before["workflow_policy"]

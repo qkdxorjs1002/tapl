@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import type { SettingsDocument, SettingsField, SettingsResult, WebviewCommand } from '../types';
 import { PageHeading } from './components';
 import { Icon } from './Icon';
+import { behaviorProfileText, selectionActionsText } from './behaviorProfiles';
 import { useDialogMotion } from './workbenchMotion';
 import './settings.css';
 
@@ -22,6 +23,7 @@ export function settingsValueError(field: SettingsField, value: unknown): Transl
       (field.min != null && value < field.min) || (field.max != null && value > field.max) ? 'settingsInvalidNumber' : undefined;
   }
   if (field.type === 'select') return typeof value === 'string' && field.allowed?.includes(value) ? undefined : 'settingsInvalidValue';
+  if (field.type === 'multi-select') return Array.isArray(value) && value.every((entry) => typeof entry === 'string' && field.allowed?.includes(entry)) && new Set(value).size === value.length ? undefined : 'settingsInvalidValue';
   if (field.type === 'string') return typeof value === 'string' ? undefined : 'settingsInvalidValue';
   if (field.type === 'string-list') return Array.isArray(value) && value.every((entry) => typeof entry === 'string' && entry.trim()) && new Set(value).size === value.length ? undefined : 'settingsInvalidList';
   const claude = field.key.startsWith('clients.claude-code.');
@@ -147,8 +149,8 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           {document.fields.filter((field) => field.section === section).map((field) => {
             const copy = settingsFieldText(locale, field.key, field.description), id = `setting-${field.key}`;
             const defaultValue = String(document.defaults[field.key] ?? '');
-            return <div className={`wb-settings-field ${['models', 'profiles', 'string-list'].includes(field.type) ? 'wb-settings-field-wide' : ''}`} key={field.key}>
-              <div className="wb-settings-field-copy"><label htmlFor={id} id={`${id}-label`}>{copy.label}</label><code>{field.key}</code><p id={`${id}-help`}>{copy.help}</p>
+            return <div className={`wb-settings-field ${['models', 'profiles', 'string-list', 'multi-select'].includes(field.type) ? 'wb-settings-field-wide' : ''}`} key={field.key}>
+              <div className="wb-settings-field-copy">{field.type === 'multi-select' ? <span className="wb-settings-field-label" id={`${id}-label`}>{copy.label}</span> : <label htmlFor={id} id={`${id}-label`}>{copy.label}</label>}<code>{field.key}</code><p id={`${id}-help`}>{copy.help}</p>
                 <div className="wb-settings-field-meta"><span className="wb-settings-badge">{t(document.overrides.includes(field.key) ? 'settingsOverride' : 'settingsDefault')}</span>
                   {!same(draft[field.key], document.defaults[field.key]) && <button type="button" className="wb-settings-default" onClick={() => { update(field.key, document.defaults[field.key]); setEditorErrors((current) => ({ ...current, [field.key]: false })); setFieldGenerations((current) => ({ ...current, [field.key]: (current[field.key] ?? 0) + 1 })); }}>{t('settingsUseDefault')}</button>}
                 </div>
@@ -156,7 +158,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
               <div className="wb-settings-control">
                 <SettingEditor key={`${field.key}:${generation}:${fieldGenerations[field.key] ?? 0}`} field={field} value={draft[field.key]} id={id} invalid={!!errors[field.key]} onChange={(value) => update(field.key, value)} onInvalid={(invalid) => setEditorErrors((current) => current[field.key] === invalid ? current : { ...current, [field.key]: invalid })} />
                 {errors[field.key] && <p id={`${id}-error`} className="wb-settings-input-error">{t(errors[field.key]!)}</p>}
-                {!['models', 'profiles', 'string-list'].includes(field.type) && <small className="wb-settings-default-hint">{t('settingsDefaultValue', { value: field.type === 'select' ? settingsOptionText(locale, defaultValue) : defaultValue })}</small>}
+                {!['models', 'profiles', 'string-list', 'multi-select'].includes(field.type) && <small className="wb-settings-default-hint">{t('settingsDefaultValue', { value: field.type === 'select' ? settingsOptionText(locale, defaultValue) : defaultValue })}</small>}
               </div>
             </div>;
           })}
@@ -191,11 +193,32 @@ function SettingEditor({ field, value, id, invalid, onChange, onInvalid }: { fie
   if (field.type === 'boolean') return <input {...common} type="checkbox" className="toggle toggle-sm" checked={value === true} onChange={(event) => onChange(event.currentTarget.checked)} />;
   if (field.type === 'integer' || field.type === 'number') return <input {...common} className="input input-bordered" type="number" min={field.min} max={field.max} step={field.type === 'integer' ? 1 : 'any'} value={typeof value === 'number' ? value : String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value === '' ? '' : Number(event.currentTarget.value))} />;
   if (field.type === 'select') return <select {...common} className="select select-bordered" value={String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value)}>{(field.allowed ?? []).map((option) => <option key={option} value={option}>{settingsOptionText(locale, option)}</option>)}</select>;
+  if (field.type === 'multi-select') return <MultiSelectEditor field={field} value={value} id={id} invalid={invalid} onChange={onChange} />;
   if (field.type === 'string-list') return <div {...common} role="group"><StringList value={Array.isArray(value) ? value : []} label={settingsFieldText(locale, field.key, field.description).label} onChange={onChange} /></div>;
   if (field.type === 'models') return <div {...common} role="group"><ModelsEditor value={value as Record<string, string[]>} onChange={onChange} onInvalid={onInvalid} /></div>;
   if (field.type === 'profiles') return <div {...common} role="group"><ProfilesEditor value={Array.isArray(value) ? value : []} onChange={onChange} /></div>;
   if (field.key === 'viewer.mcp_path') return <input {...common} className="input input-bordered" type="text" value={String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value)} />;
   return <textarea {...common} className="textarea textarea-bordered" rows={3} value={String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value)} />;
+}
+export function MultiSelectEditor({ field, value, id, invalid, onChange }: { field: SettingsField; value: unknown; id: string; invalid: boolean; onChange: (value: string[]) => void }): JSX.Element {
+  const { locale } = useI18n();
+  const options = field.allowed ?? [], selected = Array.isArray(value) ? value : [];
+  const actions = selectionActionsText(locale);
+  const toggle = (option: string, checked: boolean) => onChange(options.filter((entry) => entry === option ? checked : selected.includes(entry)));
+  return <fieldset id={id} className="wb-settings-multiselect" aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ''}`} aria-invalid={invalid}>
+    <legend className="wb-sr-only">{settingsFieldText(locale, field.key, field.description).label}</legend>
+    <div className="wb-settings-actions wb-settings-selection-actions">
+      <button type="button" className="btn btn-secondary btn-sm" disabled={options.every((option) => selected.includes(option)) && !invalid} onClick={() => onChange([...options])}>{actions.selectAll}</button>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={!selected.length && !invalid} onClick={() => onChange([])}>{actions.clearAll}</button>
+    </div>
+    <div className="wb-settings-choices">{options.map((option) => {
+      const optionId = `${id}-${encodeURIComponent(option)}`, copy = field.key === 'behavior.profiles' ? behaviorProfileText(locale, option) : undefined;
+      return <div className="wb-settings-choice" key={option}>
+        <input id={optionId} type="checkbox" className="checkbox checkbox-sm" name={field.key} value={option} checked={selected.includes(option)} aria-labelledby={`${optionId}-label`} aria-describedby={`${copy?.help ? `${optionId}-help` : `${id}-help`}${invalid ? ` ${id}-error` : ''}`} aria-invalid={invalid} data-wb-focus={optionId} onChange={(event) => toggle(option, event.currentTarget.checked)} />
+        <label htmlFor={optionId}><span id={`${optionId}-label`} className="wb-settings-choice-label">{copy?.label ?? settingsOptionText(locale, option)}</span><code>{option}</code>{copy?.help && <span id={`${optionId}-help`} className="wb-settings-choice-help">{copy.help}</span>}</label>
+      </div>;
+    })}</div>
+  </fieldset>;
 }
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }): JSX.Element {
   return <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={label} onClick={onClick}><Icon name="trash" /></button>;

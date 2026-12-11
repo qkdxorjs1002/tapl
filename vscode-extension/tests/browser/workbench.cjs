@@ -80,8 +80,8 @@ function readSettings() {
 }
 
 async function assertSettingsFields(page) {
-  const labels = await page.locator('.wb-settings-field-copy > label')
-    .evaluateAll(elements => elements.map(element => element.htmlFor));
+  const labels = await page.locator('.wb-settings-field-copy > label, .wb-settings-field-copy > .wb-settings-field-label')
+    .evaluateAll(elements => elements.map(element => element.htmlFor || element.id.replace(/-label$/, '')));
   assert.deepEqual(labels.sort(), readSettings().fields.map(field => `setting-${field.key}`).sort());
 }
 

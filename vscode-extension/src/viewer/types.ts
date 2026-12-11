@@ -276,7 +276,7 @@ export type WebviewView =
 export interface SettingsField {
   key: string;
   section: string;
-  type: 'boolean' | 'integer' | 'number' | 'string' | 'select' | 'string-list' | 'models' | 'profiles';
+  type: 'boolean' | 'integer' | 'number' | 'string' | 'select' | 'multi-select' | 'string-list' | 'models' | 'profiles';
   description: string;
   allowed?: string[];
   min?: number;

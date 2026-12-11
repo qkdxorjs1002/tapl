@@ -61,38 +61,53 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 
 ## 행동 지시 프로필
 
-`behavior.profile`은 Codex·Claude Code에 추가할 행동 지시를 선택합니다.
-SubAgent 라우팅·모델 선택과 별개입니다. 내장 기본값은 `combined`이며 기존
-설정에 키가 없어도 이 값을 사용합니다. 설치·업데이트는 명시적 선택을 보존합니다.
+`behavior.profiles`는 Codex·Claude Code에 추가할 행동 지시를 각각 선택합니다. SubAgent 모델 라우팅과 별개이며, **우로보로스를 포함한 10개 전체 선택이 기본값**입니다. 설정이 없거나 기본값으로 초기화하면 전체를 선택하고, 명시적 `[]`는 추가 지시를 해제합니다. 설치·업데이트는 명시적 선택을 보존합니다.
 
-| 값 | 추가 지시 |
+| ID | 담당 행동 |
 | --- | --- |
-| `combined` | Codex 카탈로그와 Claude Code 지시를 조합한 기본 프로필. |
-| `codex61` | GPT-6 Astra와 GPT-6.1 Sol을 포함한 Codex 카탈로그 행동 지시. |
-| `claude-code` | 원문과 대응되는 Claude Code 행동 포팅본. |
-| `off` | 추가 행동 본문을 해제하고 기본 호스트·TAPL 정책을 유지합니다. |
+| `intent-continuity` | 목표·맥락·수정 사항과 기존 내용을 유지합니다. |
+| `clarification` | 결과를 바꾸는 모호한 선택을 질문합니다. |
+| `completion` | 요청받고 승인된 단계를 끝까지 수행합니다. |
+| `verification` | 사용자 동작을 검증하고 근거에 맞게 결과를 설명합니다. |
+| `exploration` | 관련 사실·출처·의존성을 조사합니다. |
+| `initiative` | 기존 승인 범위에서 직접 관련된 개선을 찾습니다. |
+| `recovery` | 발생한 실패를 진단하고 지원되는 해결책을 적용합니다. |
+| `monitoring` | 요청된 관찰·대기와 종료 조건을 관리합니다. |
+| `communication` | 진행 상황과 결과를 요청한 형식으로 전달합니다. |
+| `ouroboros` | 계획의 누락과 후속 영향을 반복 점검합니다. |
 
 ```toml
 [behavior]
-profile = "combined"
+profiles = [
+  "intent-continuity", "clarification", "completion", "verification",
+  "exploration", "initiative", "recovery", "monitoring", "communication", "ouroboros",
+]
 ```
+
+부분 선택·전체 해제·기본값 복원은 다음과 같습니다.
 
 ```sh
-taplctl config get behavior.profile
-taplctl config set behavior.profile codex61
-taplctl config set behavior.profile claude-code
-taplctl config set behavior.profile off
-taplctl config unset behavior.profile
+taplctl config get behavior.profiles
+taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
+taplctl config set behavior.profiles '[]'
+taplctl config unset behavior.profiles
 ```
 
-`unset`은 `combined`를 복원합니다. Viewer의 **관리 → 설정 → 행동 지시**에서
-프로필을 선택해 저장할 수도 있습니다. 잘못된 값은 거부합니다. 선택한 포팅본은
-`tapl_get_next.workflow_policy`에 포함되고 프롬프트 hook은 짧은 현재 선택 안내를
-제공합니다. 선택이나 본문 변경은 정책 revision을 무효화합니다. 다음 hook 또는
-워크플로 진입에서 변경을 확인하면 정책을 다시 읽으며 문맥 압축 후에도 전체
-재로딩이 필요합니다. `off`는 새 추가 지시를 중지하고 이전 TAPL 행동 보완을
-대체하도록 안내하지만 기존 대화 메시지를 지우지는 못합니다. 새 대화는 새 문맥으로
-시작합니다. [출처와 한계](../development/behavior-instructions.ko.md)를 참고하세요.
+CLI 값은 TOML 배열 문법을 사용합니다. 알 수 없는 ID·중복 ID·문자열이 아닌 값은 저장 전에 거부합니다. 입력 순서는 지시의 우선순위가 아니며 런타임은 정해진 카탈로그 순서로 적용합니다.
+
+**관리 → 설정 → 행동 지시 프로필**에서 개별 체크박스나 **전체 선택** / **전체 해제**로 조정한 뒤 저장합니다. **기본값 사용**은 초안을 전체 10개로 바꾸므로 저장해야 적용됩니다. 이 체크박스는 `subagents.profiles`의 구조화된 모델 라우팅 편집기와 별개입니다.
+
+### 기존 단일 프로필 설정
+
+기존 `behavior.profile`은 호환 입력으로 유지합니다. `combined`·`codex61`·`claude-code`는 새 우로보로스 반복을 자동 추가하지 않고 앞의 9개 기능으로 해석하며, `off`는 `[]`로 해석합니다. 읽거나 다른 항목만 저장하면 기존 파일을 바꾸지 않습니다. `behavior.profiles`를 명시적으로 저장하거나 이전 `config set behavior.profile VALUE`를 사용하면 표준 배열을 쓰고 옛 키를 원자적으로 제거합니다. 어느 키로든 `config unset`하면 두 별칭을 제거하고 전체 10개 기본값을 복원합니다. 두 키가 함께 있는 파일은 거부하며, CLI로 표준 배열을 지정하면 충돌하는 옛 키도 제거합니다.
+
+`config get behavior.profile`은 옛 키가 실제로 저장된 경우에만 원래 단일 값을 반환합니다. 전환한 뒤에는 `config get behavior.profiles`를 사용합니다. 임의의 부분 조합에 가상의 옛 프로필 이름을 부여하지 않습니다.
+
+### 전달과 적용 범위
+
+선택한 전체 본문은 `tapl_get_next.workflow_policy`에, 짧은 선택·revision 안내는 프롬프트 hook에 전달합니다. 선택 집합·선택 본문·공통 경계·버전이 바뀌면 정책 revision을 갱신하고, 선택하지 않은 기능의 본문만 바뀌면 유지합니다. 문맥 압축 이후에도 전체 정책을 다시 읽어야 합니다. 빈 선택은 기본 정책을 유지하고 이전 TAPL 추가 지시를 대체하지만, 기존 대화 메시지를 지우지는 못합니다. 새 대화는 새 문맥으로 시작합니다.
+
+우로보로스는 구체적인 계획 시나리오에서 중요한 누락을 찾고 보완한 뒤, 변경한 계획의 후속 영향을 다시 확인합니다. 새 중요 누락이 없거나 유한하고 생산적인 검토 예산에 도달하면 종료하고 미해결 항목을 남깁니다. 실행 승인이나 호스트 권한은 바꾸지 않습니다. [원문과 검토 한계](../development/behavior-instructions.ko.md)를 참고하세요.
 
 ## 공개 설정 키
 
@@ -101,7 +116,7 @@ taplctl config unset behavior.profile
 | 키 | 형식 / 허용값 | 내장 기본값 |
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
-| `behavior.profile` | `combined`, `codex61`, `claude-code`, `off` | `combined` |
+| `behavior.profiles` | 중복 없는 기능 ID의 TOML 배열; `[]`는 추가 지시 해제 | 10개 전체 선택 |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |
 | `search.model` | `koen-e5-tiny-int8`, `multilingual-e5-small-int8` | `koen-e5-tiny-int8` |

@@ -19,6 +19,8 @@ function load(react = React) {
 const defaultSearchModel = 'koen-e5-tiny-int8';
 const multilingualSearchModel = 'multilingual-e5-small-int8';
 const behaviorProfileField = { key: 'behavior.profile', section: 'behavior', type: 'select', description: 'Additional behavior instructions.', allowed: ['combined', 'codex61', 'claude-code', 'off'] };
+const behaviorProfileIds = ['intent-continuity', 'clarification', 'completion', 'verification', 'exploration', 'initiative', 'recovery', 'monitoring', 'communication', 'ouroboros'];
+const behaviorProfilesField = { key: 'behavior.profiles', section: 'behavior', type: 'multi-select', description: 'Independent behavior instructions.', allowed: behaviorProfileIds };
 const searchModelField = { key: 'search.model', section: 'search', type: 'select', description: 'Search embedding model.', allowed: [defaultSearchModel, multilingualSearchModel] };
 const fields = [
   { key: 'recall.enabled', section: 'recall', type: 'boolean', description: 'Automatic memory.' },
@@ -29,12 +31,13 @@ const fields = [
   { key: 'viewer.language', section: 'viewer', type: 'select', description: 'Language.', allowed: ['auto', 'ko', 'en'] },
   { key: 'viewer.layout', section: 'viewer', type: 'select', description: 'Layout.', allowed: ['auto', 'small', 'medium', 'large'] },
   { key: 'viewer.mcp_path', section: 'viewer', type: 'string', description: 'Server path.' },
-  behaviorProfileField
+  behaviorProfilesField
 ];
 const settings = { path: '/workspace/.tapl/config.toml', exists: true, revision: 'one', fields,
   values: { 'recall.enabled': true, 'search.max_results': 12, 'viewer.allowed_origins': [], 'subagents.models': { 'model.with.dots': ['high'], second: ['low'] }, 'subagents.profiles': [], 'viewer.language': 'auto', 'viewer.layout': 'auto', 'viewer.mcp_path': '' },
   defaults: { 'recall.enabled': true, 'search.max_results': 12, 'viewer.allowed_origins': [], 'subagents.models': {}, 'subagents.profiles': [], 'viewer.language': 'auto', 'viewer.layout': 'auto', 'viewer.mcp_path': '' }, overrides: ['subagents.models'], restart_required: ['viewer.allowed_origins'] };
-settings.values['behavior.profile'] = settings.defaults['behavior.profile'] = 'combined';
+settings.values['behavior.profiles'] = [...behaviorProfileIds];
+settings.defaults['behavior.profiles'] = [...behaviorProfileIds];
 function nodes(node) {
   if (!node || typeof node !== 'object') return [];
   if (Array.isArray(node)) return node.flatMap(nodes);
@@ -188,11 +191,11 @@ test('search model labels remain identifiable in English and Korean', () => {
   }
 });
 
-test('behavior profile defaults to combined, localizes all choices and saves only the selected key', () => {
+test('legacy behavior profile select remains compatible with older servers', () => {
   const { SettingEditor, I18nProvider, settingsValueError } = load();
   for (const locale of ['en', 'ko']) {
     const markup = renderToStaticMarkup(React.createElement(I18nProvider, { locale }, React.createElement(SettingEditor,
-      { field: behaviorProfileField, id: behaviorProfileField.key, value: settings.defaults['behavior.profile'], onChange() {}, onInvalid() {} })));
+      { field: behaviorProfileField, id: behaviorProfileField.key, value: 'combined', onChange() {}, onInvalid() {} })));
     assert.match(markup, locale === 'ko' ? /<option value="combined" selected="">통합<\/option>/ : /<option value="combined" selected="">Combined<\/option>/);
     assert.match(markup, /Codex 6\.1/); assert.match(markup, /Claude Code/);
     assert.match(markup, locale === 'ko' ? /미적용/ : /Off/);
@@ -200,11 +203,112 @@ test('behavior profile defaults to combined, localizes all choices and saves onl
   for (const value of behaviorProfileField.allowed) assert.equal(settingsValueError(behaviorProfileField, value), undefined);
   assert.equal(settingsValueError(behaviorProfileField, 'unknown'), 'settingsInvalidValue');
   withHarness({}, h => {
-    h.respond();
+    h.respond({ settings: { ...settings, fields: [...fields.filter(field => field !== behaviorProfilesField), behaviorProfileField],
+      values: { ...settings.values, 'behavior.profile': 'combined' }, defaults: { ...settings.defaults, 'behavior.profile': 'combined' } } });
     assert.equal(h.field('behavior.profile').props.value, 'combined');
     h.field('behavior.profile').props.onChange('off'); h.render(); submit(h);
     assert.deepEqual(h.commands.at(-1).values, { 'behavior.profile': 'off' });
   });
+});
+
+test('behavior profiles render ten independent described native checkboxes in both languages', () => {
+  const { SettingEditor, I18nProvider } = load();
+  for (const locale of ['en', 'ko']) {
+    const markup = renderToStaticMarkup(React.createElement(I18nProvider, { locale }, React.createElement(SettingEditor,
+      { field: behaviorProfilesField, id: 'setting-behavior.profiles', value: behaviorProfileIds, invalid: false, onChange() {}, onInvalid() {} })));
+    assert.match(markup, /<fieldset[^>]+aria-describedby="setting-behavior.profiles-help"/);
+    assert.match(markup, /<legend class="wb-sr-only">/);
+    assert.equal((markup.match(/type="checkbox"/g) ?? []).length, 10);
+    assert.equal((markup.match(/checked=""/g) ?? []).length, 10);
+    assert.doesNotMatch(markup, /<select|<textarea|Add profile/);
+    for (const id of behaviorProfileIds) {
+      assert.ok(markup.includes(`id="setting-behavior.profiles-${id}"`));
+      assert.ok(markup.includes(`aria-labelledby="setting-behavior.profiles-${id}-label"`));
+      assert.ok(markup.includes(`aria-describedby="setting-behavior.profiles-${id}-help"`));
+      assert.ok(markup.includes(`id="setting-behavior.profiles-${id}-help"`));
+    }
+    assert.match(markup, locale === 'ko' ? /전체 선택/ : /Select all/);
+    assert.match(markup, locale === 'ko' ? /전체 해제/ : /Clear all/);
+    assert.match(markup, locale === 'ko' ? /계획의 빈틈과 후속 영향/ : /close plan gaps, and inspect second-order impacts/);
+  }
+});
+
+test('behavior multi-select accepts empty and canonical arrays and rejects invalid values', () => {
+  const validate = load().settingsValueError;
+  for (const value of [[], behaviorProfileIds, ['ouroboros'], ['clarification', 'verification']]) assert.equal(validate(behaviorProfilesField, value), undefined);
+  for (const value of ['combined', 'ouroboros', null, {}, ['unknown'], ['verification', 'verification'], [1], ['completion', null]]) {
+    assert.equal(validate(behaviorProfilesField, value), 'settingsInvalidValue');
+  }
+});
+
+test('behavior checkboxes toggle every profile independently and bulk controls preserve canonical order', () => {
+  let changed;
+  withHarness({ field: behaviorProfilesField, id: 'behavior-profiles', value: behaviorProfileIds, invalid: false, onChange: value => { changed = value; } }, h => {
+    const checkboxes = () => h.nodes().filter(node => node.type === 'input' && node.props.type === 'checkbox');
+    const button = label => h.find(node => node.type === 'button' && node.props.children === label);
+    assert.equal(checkboxes().length, 10);
+    assert.equal(button('Select all').props.disabled, true);
+    for (const id of behaviorProfileIds) {
+      checkboxes().find(node => node.props.value === id).props.onChange({ currentTarget: { checked: false } });
+      assert.deepEqual(changed, behaviorProfileIds.filter(option => option !== id));
+      h.render({ value: changed });
+      assert.equal(checkboxes().find(node => node.props.value === id).props.checked, false);
+      checkboxes().find(node => node.props.value === id).props.onChange({ currentTarget: { checked: true } });
+      assert.deepEqual(changed, behaviorProfileIds); h.render({ value: changed });
+    }
+    button('Clear all').props.onClick(); assert.deepEqual(changed, []); h.render({ value: changed });
+    assert.ok(checkboxes().every(node => node.props.checked === false)); assert.equal(button('Clear all').props.disabled, true);
+    button('Select all').props.onClick(); assert.deepEqual(changed, behaviorProfileIds); h.render({ value: changed });
+    assert.ok(checkboxes().every(node => node.props.checked === true));
+    for (const label of ['Select all', 'Clear all']) assert.equal(button(label).props.type, 'button');
+  }, api => api.MultiSelectEditor);
+});
+
+test('behavior selections use shared save flow, survive server errors, and restore all ten defaults', () => withHarness({}, h => {
+  const key = 'behavior.profiles';
+  h.respond(); assert.deepEqual(h.field(key).props.value, behaviorProfileIds);
+  h.field(key).props.onChange(['verification', 'ouroboros']); h.render();
+  assert.equal(h.commands.length, 1, 'checkbox changes wait for Save');
+  submit(h); h.render(); assert.deepEqual(h.commands.at(-1).values, { [key]: ['verification', 'ouroboros'] });
+  h.respond({ ok: false, settings: undefined, code: 'invalid_settings', message: 'Please retry' });
+  assert.deepEqual(h.field(key).props.value, ['verification', 'ouroboros']);
+  h.render({ active: false }); h.render({ active: true }); assert.deepEqual(h.field(key).props.value, ['verification', 'ouroboros']);
+  h.field(key).props.onChange([]); h.render(); submit(h); h.render(); assert.deepEqual(h.commands.at(-1).values, { [key]: [] });
+  h.respond({ settings: { ...settings, revision: 'two', values: { ...settings.values, [key]: [] }, overrides: [key] } });
+  const row = nodes(h.find(node => node.key === key));
+  row.find(node => node.props?.className === 'wb-settings-default').props.onClick(); h.render();
+  assert.deepEqual(h.field(key).props.value, behaviorProfileIds); submit(h); h.render();
+  assert.equal(h.commands.at(-1).revision, 'two'); assert.deepEqual(h.commands.at(-1).values, { [key]: behaviorProfileIds });
+}));
+
+test('invalid behavior profile drafts stay visible and cannot be saved', () => withHarness({}, h => {
+  h.respond(); const value = ['verification', 'verification', 'unknown'];
+  h.field('behavior.profiles').props.onChange(value); h.render();
+  assert.deepEqual(h.field('behavior.profiles').props.value, value);
+  assert.equal(h.field('behavior.profiles').props.invalid, true);
+  assert.equal(h.find(node => node.type === 'button' && node.props.type === 'submit').props.disabled, true);
+  submit(h); assert.equal(h.commands.length, 1);
+}));
+
+test('behavior profile tour follows independent release channels and explains older servers', () => {
+  const compiled = new Module(path.join(__dirname, 'settings-tour.cjs'), module);
+  compiled.filename = path.join(__dirname, 'settings-tour.cjs'); compiled.paths = module.paths;
+  compiled._compile(buildSync({ entryPoints: [path.resolve(__dirname, '../src/webview/tour/content.ts')],
+    bundle: true, write: false, platform: 'node', format: 'cjs' }).outputFiles[0].text, compiled.filename);
+  const { releaseSteps } = compiled.exports;
+  for (const locale of ['en', 'ko']) {
+    for (const [browser, version, before] of [[true, '2.31.0', '2.30.1'], [false, '2.27.0', '2.26.3']]) {
+      const context = { browser, connected: true, memorySupported: true };
+      const current = releaseSteps(version, context, locale, before);
+      assert.equal(current.version, version); assert.equal(current.steps.length, 1);
+      assert.equal(current.steps[0].id, 'behavior-profiles');
+      assert.equal(current.steps[0].page, 'settings'); assert.equal(current.steps[0].target, 'behavior-profiles');
+      assert.match(current.steps[0].description, /2\.31\.0/);
+      assert.match(current.steps[0].description, locale === 'ko' ? /이전 서버에서는 기존 선택 메뉴/ : /Older servers keep their existing selection menu/);
+      assert.match(current.steps[0].description, locale === 'ko' ? /전체 해제도 가능/ : /clearing all is also valid/);
+      assert.equal(releaseSteps(before, context, locale).steps.some(step => step.id === 'behavior-profiles'), false);
+    }
+  }
 });
 
 test('App applies saved/reset metadata immediately, ignores device overrides and preserves the settings route', () => {

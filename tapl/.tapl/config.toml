@@ -1,7 +1,7 @@
 [behavior]
-# Additional behavior instructions: "combined" (default), "codex61", "claude-code", or "off".
-# Combined applies both ports; off disables additions while retaining the TAPL workflow.
-profile = "combined"
+# Additional behavior profiles; all are enabled by default. [] disables additions.
+# The TAPL workflow and host permissions continue to apply to every selection.
+profiles = ["intent-continuity", "clarification", "completion", "verification", "exploration", "initiative", "recovery", "monitoring", "communication", "ouroboros"]
 
 [workflow]
 # PLAN/TASK authoring detail: "auto" (default), "precise", "normal", or "minimal".

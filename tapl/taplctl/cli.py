@@ -351,7 +351,8 @@ def config_key_help(*, include_examples: bool = False) -> str:
         (
             "",
             "TOML_ARRAY examples: [\"https://tapl.example.com\"] or [\"high\", \"xhigh\"].",
-            "Profile arrays use inline tables; each candidate must be allowlisted in subagents.models.",
+            "behavior.profiles uses feature-ID strings; [] disables additions.",
+            "SubAgent profile arrays use inline tables; each candidate must be allowlisted in subagents.models.",
         )
     )
     if include_examples:
@@ -629,6 +630,13 @@ def cmd_config_get(args: argparse.Namespace) -> int:
     values = settings.as_dict()
     path = values.pop("path")
     exists = values.pop("exists")
+    # Preserve reads of a genuinely stored legacy scalar without inventing an
+    # old identity for an independently selected feature set.
+    if args.key == "behavior.profile" and exists:
+        parsed = config_editor._parse(Path(path).read_text(encoding="utf-8"), Path(path))
+        legacy = parsed.get("behavior", {}).get("profile")
+        if legacy is not None:
+            values["behavior"]["profile"] = legacy
     # Shared runtime summaries omit these optional empty fields; a value lookup
     # must distinguish an empty setting from an unknown key.
     values["subagents"].setdefault("profiles", [])

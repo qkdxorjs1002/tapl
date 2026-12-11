@@ -6,7 +6,7 @@
 .wb-settings-section-title h2, .wb-settings-runtime-title h2 { font-size: 14px; font-weight: 650; margin: 0; letter-spacing: .015em; }
 .wb-settings-field { display: grid; grid-template-columns: minmax(200px, 1.15fr) minmax(200px, 1fr); align-items: start; gap: 28px; padding: 24px; }
 .wb-settings-field + .wb-settings-field { border-top: 1px solid var(--wb-border); }
-.wb-settings-field-copy > label, .wb-settings-language label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+.wb-settings-field-copy > label, .wb-settings-field-label, .wb-settings-language label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
 .wb-settings-field-copy > code { display: block; color: var(--wb-muted); font-size: 10px; overflow-wrap: anywhere; margin-bottom: 10px; }
 .wb-settings-field p, .wb-settings-language p { color: var(--wb-muted); font-size: 12px; line-height: 1.7; margin: 0; }
 .wb-settings-control { min-width: 0; }
@@ -29,6 +29,19 @@
 .wb-settings-fields:disabled { opacity: .7; }
 .wb-settings-field-wide { display: block; }
 .wb-settings-field-wide > .wb-settings-control { margin-top: 20px; }
+.wb-settings-multiselect { border: 0; padding: 0; margin: 0; min-width: 0; }
+.wb-settings-selection-actions { margin-bottom: 14px; }
+.wb-settings-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wb-settings-choice { position: relative; display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--wb-border); border-radius: 9px; background: var(--wb-bg); }
+.wb-settings-choice:has(input:checked) { border-color: var(--wb-primary); background: color-mix(in srgb, var(--wb-primary) 5%, var(--wb-bg)); }
+.wb-settings-choice > input { flex: 0 0 auto; margin: 17px 0 0 16px; color: var(--wb-primary); }
+.wb-settings-choice > label { flex: 1; min-width: 0; min-height: 44px; padding: 14px 16px 14px 0; cursor: pointer; }
+.wb-settings-choice > label::before { content: ''; position: absolute; inset: 0; }
+.wb-settings-choice > input { position: relative; z-index: 1; }
+.wb-settings-choice-label { display: block; color: var(--wb-fg); font-size: 12px; font-weight: 650; line-height: 1.5; }
+.wb-settings-choice code { display: block; margin-top: 3px; color: var(--wb-muted); font-size: 10px; overflow-wrap: anywhere; }
+.wb-settings-choice-help { display: block; margin-top: 7px; color: var(--wb-muted); font-size: 11px; line-height: 1.65; }
+.wb-settings-fields:disabled .wb-settings-choice > label { cursor: default; }
 .wb-settings-repeaters { display: grid; gap: 14px; }
 .wb-settings-repeaters > button { justify-self: start; }
 .wb-settings-repeater { border: 1px solid var(--wb-border); border-radius: 9px; padding: 18px; background: var(--wb-bg); display: grid; gap: 14px; }
@@ -63,6 +76,7 @@
 .wb-settings-dialog .wb-settings-actions { justify-content: flex-end; }
 .wb-settings-dialog::backdrop { background: rgb(8 16 28 / .48); }
 @media (max-width: 700px) {
+  .wb-settings-choices { grid-template-columns: minmax(0, 1fr); }
   .wb-settings-field { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px; }
   .wb-settings-section-title { padding: 16px 18px; }
   .wb-settings-repeater { padding: 12px; }

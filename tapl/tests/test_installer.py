@@ -23,13 +23,14 @@ PACKAGE_ROOT = REPOSITORY_ROOT / "tapl"
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 
+from taplctl import behavior
 from taplctl import install as tapl_install
 
 
 class TaplConfigMergeTests(unittest.TestCase):
     def test_behavior_template_merge_defaults_and_preserves_explicit_choices(self) -> None:
         template = tapl_install.default_config_text()
-        self.assertEqual(tomllib.loads(template)["behavior"], {"profile": "combined"})
+        self.assertEqual(tomllib.loads(template)["behavior"], {"profiles": list(behavior.DEFAULT_PROFILES)})
         for profile in (None, "combined", "codex61", "claude-code", "off"):
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "config.toml"
@@ -41,7 +42,7 @@ class TaplConfigMergeTests(unittest.TestCase):
                 self.assertEqual(result["action"], "merged")
                 rendered = path.read_text(encoding="utf-8")
                 parsed = tomllib.loads(rendered)
-                self.assertEqual(parsed["behavior"]["profile"], profile or "combined")
+                self.assertEqual(parsed["behavior"], {"profile": profile} if profile is not None else {"profiles": list(behavior.DEFAULT_PROFILES)})
                 self.assertEqual(parsed["user"], {"keep": True})
                 self.assertIn("# user settings", rendered)
                 if profile is not None:

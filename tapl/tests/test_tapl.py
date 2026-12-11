@@ -1424,7 +1424,7 @@ class TaplRuntimeTests(unittest.TestCase):
         self.assertEqual(
             [spec.key for spec in tapl_config.EDITABLE_CONFIG_KEYS],
             [
-                "behavior.profile",
+                "behavior.profiles",
                 "workflow.authoring_detail",
                 "recall.enabled",
                 "search.mode",
@@ -1446,7 +1446,8 @@ class TaplRuntimeTests(unittest.TestCase):
             ],
         )
         cases = (
-            ("behavior.profile", "codex61", "codex61"),
+            ("behavior.profiles", '["ouroboros", "completion"]', ["completion", "ouroboros"]),
+            ("behavior.profile", "off", []),
             ("search.mode", "bm25", "bm25"),
             ("search.model", "multilingual-e5-small-int8", "multilingual-e5-small-int8"),
             ("search.mode", '"word"', "word"),

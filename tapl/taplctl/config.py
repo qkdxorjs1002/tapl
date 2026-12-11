@@ -151,10 +151,10 @@ class EditableConfigKey:
 
 EDITABLE_CONFIG_KEYS = (
     EditableConfigKey(
-        "behavior.profile",
-        "PROFILE",
-        "Additional agent behavior instructions; combined is the default, off disables additions.",
-        allowed=behavior.PROFILES,
+        "behavior.profiles",
+        "TOML_ARRAY",
+        "Additional agent behavior profiles; all profiles are enabled by default, [] disables additions.",
+        allowed=behavior.PROFILE_IDS,
     ),
     EditableConfigKey(
         "workflow.authoring_detail",
@@ -249,6 +249,13 @@ EDITABLE_CONFIG_KEYS = (
         "TOML_ARRAY",
         "Ordered advisory task profiles as TOML inline tables.",
     ),
+)
+
+# Compatibility input stays outside the canonical registry so forms only expose
+# the independently selectable behavior profiles.
+_LEGACY_BEHAVIOR_KEY = EditableConfigKey(
+    "behavior.profile", "PROFILE", "Legacy behavior selection.",
+    allowed=behavior.LEGACY_PROFILES,
 )
 
 
@@ -442,13 +449,23 @@ class WorkflowConfig:
 
 @dataclass(frozen=True)
 class BehaviorConfig:
-    profile: str = behavior.DEFAULT_PROFILE
+    profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES
 
     def __post_init__(self) -> None:
-        behavior.validate_profile(self.profile)
+        object.__setattr__(self, "profiles", behavior.normalize_profiles(self.profiles))
 
     def as_dict(self) -> dict[str, Any]:
-        return {"profile": self.profile}
+        return {"profiles": list(self.profiles)}
+
+
+def _parse_behavior(data: dict[str, Any]) -> BehaviorConfig:
+    if "profile" in data and "profiles" in data:
+        raise ValueError("behavior.profile and behavior.profiles cannot both be configured")
+    if "profiles" in data:
+        return BehaviorConfig(profiles=data["profiles"])
+    if "profile" in data:
+        return BehaviorConfig(profiles=behavior.legacy_profiles(data["profile"]))
+    return BehaviorConfig()
 
 
 @dataclass(frozen=True)
@@ -636,9 +653,7 @@ def from_mapping(
             AUTHORING_DETAILS,
             "workflow.authoring_detail",
         )),
-        behavior=BehaviorConfig(profile=setting(
-            table(data, "behavior"), "profile", default=behavior.DEFAULT_PROFILE,
-        )),
+        behavior=_parse_behavior(table(data, "behavior")),
         subagents=subagents,
         client=client,
     )
@@ -720,6 +735,8 @@ def editable_config_key(key: str) -> EditableConfigKey:
     if candidate != key or not candidate:
         raise ValueError("config key must be a non-empty dot-separated key")
     candidate = _logical_editable_key(candidate)
+    if _LEGACY_BEHAVIOR_KEY.matches(candidate):
+        return _LEGACY_BEHAVIOR_KEY
     for spec in EDITABLE_CONFIG_KEYS:
         if spec.matches(candidate):
             return spec
@@ -749,7 +766,9 @@ def parse_editable_value(key: str, raw_value: str) -> Any:
         value = parsed_value["value"]
 
     if key == "behavior.profile":
-        return behavior.validate_profile(value)
+        return list(behavior.legacy_profiles(value))
+    if key == "behavior.profiles":
+        return list(behavior.normalize_profiles(value))
     if key == "workflow.authoring_detail":
         return choice(value, AUTHORING_DETAILS, key)
     if key == "search.mode":

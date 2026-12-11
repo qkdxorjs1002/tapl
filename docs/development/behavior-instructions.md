@@ -4,17 +4,13 @@
 
 [Documentation](../README.md) · [한국어](behavior-instructions.ko.md)
 
-TAPL packages rewritten, source-mapped behavior instructions from
-[`prompts/behavior/`](../../prompts/behavior/README.md). They cover sustained
-completion, intent and context, material clarification, relevant initiative,
-recovery, and verification. `behavior.profile` selects `combined` (the default),
-`codex61`, `claude-code`, or `off`. See [configuration](../guides/configuration.md#behavior-instruction-profiles)
-for CLI and Viewer selection. Source provenance describes the acquisition scope;
-activation is controlled by the current runtime setting. A [small CLI conversation comparison](../reference/benchmarks.md#behavior-profile-comparison)
-verified the selected-profile path and requested behaviors, without establishing
-a general quality or performance improvement.
+TAPL composes [feature instruction sources](../../prompts/behavior/README.md) for the agent. `behavior.profiles` selects ten features independently, with all ten including Ouroboros enabled by default. [Configuration](../guides/configuration.md#behavior-instruction-profiles) is the reference for CLI/Viewer selection and legacy migration.
+
+The features rewrite the historical Codex and Claude Code ports by responsibility. The [feature mapping](../../prompts/behavior/feature-mapping.json) connects each source, packaged copy and responsibility to retained evidence. The [earlier CLI conversation comparison](../reference/benchmarks.md#behavior-profile-comparison) concerns the previous single-profile implementation; it does not establish a general quality improvement for the new combinations or Ouroboros.
 
 ## Drafts and traceability
+
+The three ports below are retained historical evidence; runtime selection uses the feature catalog.
 
 - [Codex catalog port](../../prompts/behavior/codex61/prompt.md): behavior rewritten
   from identified catalog instruction fields.
@@ -36,7 +32,7 @@ describe the same behavior and boundaries.
 | Source | Identified version | What is established | Boundary |
 | --- | --- | --- | --- |
 | Codex catalog | Client `0.171.0`, cache fetched `2026-11-30T11:44:29.128073Z` | `gpt-6.1-sol` and `gpt-6.1-terra` instruction templates; identical conditional persistent-mode field | Cached fields do not establish the instructions activated in a session. |
-| Codex catalog | Client `0.173.0`, 2026-12-04 snapshot | Exact `gpt-6-astra` and `gpt-6.1-sol` templates and shared conditional persistence field | `codex61` remains the setting for the Codex port. |
+| Codex catalog | Client `0.173.0`, 2026-12-04 snapshot | Exact `gpt-6-astra` and `gpt-6.1-sol` templates and shared conditional persistence field | `codex61` is retained as a legacy configuration input. |
 | Official Claude Code distribution | `2.1.332`, `@anthropic-ai/claude-code-linux-arm64` | Selected behavior definitions and conditional composition recovered from stored JavaScript in the native package | Targeted static recovery, not the complete prompt delivered at runtime. |
 
 The Codex template differences concern writing guidance and trailing whitespace.
@@ -58,38 +54,13 @@ source discovery but is not the basis of the Claude draft.
 
 ## Behavior and adaptation
 
-The combined draft asks for clarification when ambiguity changes the intended
-result, while allowing routine choices and independent work to proceed. It
-preserves prior decisions through follow-ups and context summaries, continues
-through recoverable failures, and compares the final result with the full
-request and verification evidence.
+The [configuration table](../guides/configuration.md#behavior-instruction-profiles) owns the feature responsibility list. Intent continuity and clarification, completion and recovery/monitoring, and factual exploration and initiative are separate. Each selected profile contributes only its own additional responsibility. Historical model names are not execution modes for the new feature catalog.
 
-When revising an artifact, the agent compares the requested change with the
-original and checks its effect in the user’s workflow and each requested
-environment. An answer to a design question authorizes that decision. The agent
-preserves the requested output format and compares like workloads using a stated
-baseline, units and scope. These checks apply to all three active profiles.
+Ouroboros follows planning scenarios from trigger to result, checking targets, state changes, dependencies, failure boundaries and ownership after waits. It reflects material omissions in the plan, then reviews the change for impacts on earlier assumptions and downstream steps. Review ends when no new material gap appears or a finite, productive review budget is reached; unresolved gaps and required decisions remain explicit. This is a separately requested planning adaptation, not an extracted historical source feature.
 
-For a design, the agent follows one example from trigger to result, identifies
-who acts and which targets are covered, and traces how ongoing work resumes.
-If the user corrects a delivered result, the agent locates the mistaken decision
-in the artifact and repairs the affected work within the requested stage. It
-checks a case that distinguishes the two readings. For example, if opening a
-panel belongs to a worker, the design should show the worker calling that
-operation after the coordinator delegates the job.
+A common boundary applies once to the selected set. Feature selection does not change user scope, host hierarchy, approvals or preservation of user work. Clearing all removes the additional body while retaining the [TAPL workflow](../concepts/workflow.md). A plan request ends at the planning stage; implementation and external publication remain within their own authority.
 
-Small, directly related, reversible improvements are allowed only within
-existing authorization. This is an explicit adaptation of the source behavior;
-it does not grant new permissions. A request for assessment, a plan, or limited
-stages keeps that completion boundary. Required answers, explicit checkpoints,
-intentional restrictions, and cancellation remain controlling.
-
-The ports do not import provider identity, proprietary tool names, hook
-authority, permission exemptions, delegation settings, or background Git rules.
-The actual host and [TAPL workflow](../concepts/workflow.md) supply those
-contracts. Raw catalogs, downloaded packages, recovered strings, and analysis
-outputs are excluded from the repository. Committed assets contain rewritten
-instructions, source identities, mappings, and documentation.
+The ports do not import provider identity, proprietary tool names, hook authority, permission exemptions, delegation settings or background Git rules. Raw catalogs, downloaded packages, recovered strings and analysis outputs are excluded from the repository. Committed assets contain rewritten instructions, source identities, mappings and documentation.
 
 ## Review boundary
 
@@ -99,10 +70,6 @@ profile configuration, MCP policy selection and revisions, hook reminders,
 compaction, and package loading. These checks do not establish improved model
 performance or identical behavior across host/model versions.
 
-The runtime loads packaged copies under `taplctl/_behavior`; a parity check keeps
-them identical to the reviewed source ports. The complete selected body is in
-`tapl_get_next.workflow_policy`; prompt hooks carry a short current-selection and
-refresh reminder. `off` adds no behavior body. Existing approval, Stop, session
-ownership, and Viewer read-only contracts remain in force. See
-[Contributing and verification](contributing.md) for checks and the requirement
-to use morae-mcp for isolated real Codex conversations.
+The runtime loads feature copies under `taplctl/_behavior`; parity checks compare them with canonical sources under `prompts/behavior/features`. The common boundary also has source/package parity. Checks cover composition of all 1,024 selections, empty arrays, canonical order, selected-content revisions, legacy migration and MCP/hook delivery. Correct delivery and actual model planning effects require distinct evidence.
+
+The complete selected body is in `tapl_get_next.workflow_policy`; prompt hooks carry a short selection/refresh reminder. `[]` adds no behavior body. Existing approval, Stop, session ownership and Viewer read-only contracts remain in force. See [Contributing and verification](contributing.md) for the requirement to use morae-mcp for isolated real Codex conversations.

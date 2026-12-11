@@ -28,6 +28,7 @@ and recoverable when the conversation ends.
 - **Search previous work.** Full-text search is included; semantic search is optional.
 - **Recall relevant experience.** Short memory cues point back to earlier work when it becomes useful.
 - **Coordinate parallel tasks.** Track dependencies and exclusive file ownership while the host manages the agents.
+- **Choose agent behavior.** Combine ten [behavior profiles](docs/guides/configuration.md#behavior-instruction-profiles), including Ouroboros planning review; all are selected by default.
 
 <a id="associative-memory"></a>
 

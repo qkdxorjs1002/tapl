@@ -22,6 +22,7 @@ _WRITE_LOCK = RLock()
 # Runtime-compatible spelling aliases also count as overrides. Resetting them
 # avoids a hidden legacy alias taking effect after the canonical key is removed.
 _ALIASES = {
+    "behavior.profiles": ("behavior.profile",),
     "search.max_results": ("search.max-results", "search.limit"),
     "search.hybrid_semantic_ratio": ("search.hybrid-semantic-ratio", "search.semantic_ratio", "search.semantic-ratio"),
     "search.semantic_provider": ("search.semantic-provider",),
@@ -40,6 +41,8 @@ def settings_fields() -> list[dict[str, Any]]:
         key = spec.dynamic_prefix.rstrip(".") if spec.dynamic_prefix else spec.key
         if spec.dynamic_prefix:
             kind = "models"
+        elif key == "behavior.profiles":
+            kind = "multi-select"
         elif key.endswith(".profiles"):
             kind = "profiles"
         elif spec.value_name == "BOOLEAN":
@@ -59,7 +62,7 @@ def settings_fields() -> list[dict[str, Any]]:
             "description": ("Model IDs mapped to non-empty, unique reasoning effort arrays."
                             if kind == "models" else spec.description),
         }
-        if kind == "select":
+        if kind in {"select", "multi-select"}:
             field["allowed"] = list(spec.allowed)
         if kind == "integer":
             field["min"] = 1 if spec.value_name == "INTEGER" else 0
@@ -156,6 +159,12 @@ class SettingsService:
             # new overrides just because the complete form was submitted.
             changes = {key: value for key, value in normalized.items()
                        if value != original_document["values"][key]}
+            if "behavior.profiles" in normalized and _lookup(
+                config_editor._parse(original, path), "behavior.profile", None,
+            ) is not None:
+                # An explicit canonical save migrates even an unchanged legacy
+                # selection; merely reading or saving another field does not.
+                changes["behavior.profiles"] = normalized["behavior.profiles"]
             remove = tuple(key for field in fields for key in (field, *_ALIASES.get(field, ()))) if reset_all else ()
             candidate = config_editor.prepare_values(original, changes, remove=remove)
             if not reset_all:
@@ -185,6 +194,7 @@ def _normalize(*, field: dict[str, Any], value: Any) -> Any:
         "string": lambda: isinstance(value, str),
         "select": lambda: isinstance(value, str),
         "string-list": lambda: isinstance(value, list) and all(isinstance(item, str) for item in value),
+        "multi-select": lambda: isinstance(value, list) and all(isinstance(item, str) for item in value),
         "models": lambda: isinstance(value, dict),
         "profiles": lambda: isinstance(value, list),
     }[kind]()

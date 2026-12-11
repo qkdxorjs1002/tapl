@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { settingsFieldText, settingsOptionText } from '../../i18n';
 import { useI18n } from '../i18n';
 import { MemoryView } from '../MemoryView';
@@ -8,10 +9,28 @@ import { RecordDetail } from '../workbench/RecordDetail';
 import { RecordsView } from '../workbench/RecordsView';
 import { RunMindmap } from '../workbench/RunMindmap';
 import { TaskStatus } from '../workbench/RunViews';
+import { MultiSelectEditor } from '../workbench/SettingsView';
 import type { TourStep } from './driver';
 import type { TourExample } from './example';
 
 const ignore = () => {};
+
+function BehaviorProfilesExample(): JSX.Element {
+  const { locale } = useI18n();
+  const allowed = ['intent-continuity', 'clarification', 'completion', 'verification', 'exploration', 'initiative', 'recovery', 'monitoring', 'communication', 'ouroboros'];
+  const [value, setValue] = useState(allowed);
+  const copy = settingsFieldText(locale, 'behavior.profiles', '');
+  const id = 'tour-behavior-profiles';
+  return <section className="wb-settings">
+    <section className="wb-settings-card">
+      <div className="wb-settings-section-title" data-tapl-tour="behavior-profiles"><Icon name="settings" /><h2>{copy.label}</h2></div>
+      <div className="wb-settings-field wb-settings-field-wide">
+        <p id={`${id}-help`}>{copy.help}</p>
+        <div className="wb-settings-control"><MultiSelectEditor field={{ key: 'behavior.profiles', section: 'behavior', type: 'multi-select', description: '', allowed }} value={value} id={id} invalid={false} onChange={setValue} /></div>
+      </div>
+    </section>
+  </section>;
+}
 
 function DisplayExample(): JSX.Element {
   const { t, locale } = useI18n();
@@ -61,7 +80,7 @@ export function TourPreview({ step, example }: { step: TourStep; example: TourEx
       {step.page === 'memories' && <div className="wb-route-view">
         <MemoryView view={memories} supported preview send={ignore} workspaceKey="tour-example" />
       </div>}
-      {step.page === 'settings' && <DisplayExample />}
+      {step.page === 'settings' && (step.id === 'behavior-profiles' ? <BehaviorProfilesExample /> : <DisplayExample />)}
     </div>
   </main>;
 }

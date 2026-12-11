@@ -59,7 +59,8 @@ def test_mcp_main_refreshes_and_startup_error_stays_on_stderr(capsys: pytest.Cap
     server = mock.Mock()
     with mock.patch.object(mcp_server, "create_server", return_value=server) as create:
         mcp_server.main()
-    create.assert_called_once_with(refresh_install=True)
+    create.assert_called_once_with(refresh_install=True, viewer_mode=False, agent_viewer=mock.ANY)
+    assert isinstance(create.call_args.kwargs["agent_viewer"], mcp_server.viewer_runtime.AgentViewer)
     server.run.assert_called_once_with()
     assert capsys.readouterr().out == ""
 

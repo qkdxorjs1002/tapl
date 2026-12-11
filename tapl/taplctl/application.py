@@ -287,7 +287,7 @@ class WorkflowApplication:
                     subagents=settings.subagents, authoring_detail=authoring_policy["effective"],
                 )
                 if workflow_policy is None else workflow_policy,
-                behavior_profile=settings.behavior.profile,
+                behavior_profiles=settings.behavior.profiles,
             ),
             "config": self._execution_config(settings),
             "subagent_guidance": prompt.subagent_current_guidance(
@@ -295,7 +295,7 @@ class WorkflowApplication:
             ),
         }
         revision = hashlib.sha256(
-            json.dumps([policy, behavior.profile_info(settings.behavior.profile),
+            json.dumps([policy, behavior.profile_info(settings.behavior.profiles),
                         state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()

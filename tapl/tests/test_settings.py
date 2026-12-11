@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 from mcp import Client
 
-from taplctl import cli, clients, config, db, mcp_server, settings, viewer
+from taplctl import behavior, cli, clients, config, db, mcp_server, settings, viewer
 
 
 @pytest.fixture
@@ -54,6 +54,11 @@ def test_registry_defaults_and_read_never_create_files(workspace: Path) -> None:
     assert model["type"] == "select"
     assert model["allowed"] == ["koen-e5-tiny-int8", "multilingual-e5-small-int8"]
     assert document["defaults"]["search.model"] == "koen-e5-tiny-int8"
+    selection = next(field for field in document["fields"] if field["key"] == "behavior.profiles")
+    assert selection["type"] == "multi-select"
+    assert selection["allowed"] == list(behavior.PROFILE_IDS)
+    assert document["defaults"]["behavior.profiles"] == list(behavior.DEFAULT_PROFILES)
+    assert next(field for field in document["fields"] if field["key"] == "subagents.profiles")["type"] == "profiles"
     assert {key: document["values"]["viewer." + key] for key in ("language", "layout", "mcp_path")} == {
         "language": "auto", "layout": "auto", "mcp_path": "",
     }
@@ -117,6 +122,9 @@ def test_atomic_model_profile_change_and_independent_client_scopes(workspace: Pa
     {"viewer.mcp_path": ["tapl-mcp"]}, {"viewer.mcp_path": "tapl-mcp\n--flag"},
     {"subagents.models": {"codex.model": []}}, {"subagents.models": {" padded ": ["high"]}},
     {"clients.claude-code.subagents.models": {"inherit": ["high"]}},
+    {"behavior.profiles": "completion"}, {"behavior.profiles": ["unknown"]},
+    {"behavior.profiles": ["completion", "completion"]}, {"behavior.profiles": [1]},
+    {"behavior.profile": "combined"},
 ])
 def test_rejects_invalid_values_without_writing(workspace: Path, values: dict) -> None:
     path = write_config(workspace, "# retain\n[search]\nmax_results = 22\n")
