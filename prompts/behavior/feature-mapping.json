@@ -124,7 +124,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/intent-continuity.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/intent-continuity.short.md"
     },
     {
       "id": "clarification",
@@ -153,7 +155,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/clarification.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/clarification.short.md"
     },
     {
       "id": "completion",
@@ -184,7 +188,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/completion.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/completion.short.md"
     },
     {
       "id": "verification",
@@ -214,7 +220,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/verification.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/verification.short.md"
     },
     {
       "id": "exploration",
@@ -245,7 +253,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/exploration.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/exploration.short.md"
     },
     {
       "id": "initiative",
@@ -275,7 +285,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/initiative.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/initiative.short.md"
     },
     {
       "id": "recovery",
@@ -306,7 +318,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/recovery.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/recovery.short.md"
     },
     {
       "id": "monitoring",
@@ -333,7 +347,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/monitoring.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/monitoring.short.md"
     },
     {
       "id": "communication",
@@ -364,7 +380,9 @@
           ]
         }
       ],
-      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities."
+      "adaptation": "Rewritten by feature responsibility; historical ports are evidence, not selectable runtime identities.",
+      "short_source_path": "features/communication.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/communication.short.md"
     },
     {
       "id": "ouroboros",
@@ -394,7 +412,9 @@
           ]
         }
       ],
-      "adaptation": "User-requested extension: source-backed concrete tracing and corrected-case review are developed into recursive PLAN gap closure. The recursive loop, second-order review, finite productive budget, and stopping conditions are new adaptations, not recovered source instructions or measured guarantees."
+      "adaptation": "User-requested extension: source-backed concrete tracing and corrected-case review are developed into recursive PLAN gap closure. The recursive loop, second-order review, finite productive budget, and stopping conditions are new adaptations, not recovered source instructions or measured guarantees. A brief review summary and optional aggregate counts describe the observed plan review without recording private reasoning.",
+      "short_source_path": "features/ouroboros.short.md",
+      "short_packaged_path": "tapl/taplctl/_behavior/ouroboros.short.md"
     }
   ]
 }

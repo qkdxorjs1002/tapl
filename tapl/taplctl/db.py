@@ -8,42 +8,51 @@ import os
 import re
 import sqlite3
 import uuid
-from contextlib import closing
-from datetime import datetime, timezone
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import execution_evidence
-from . import embedding_model, identity, memory_cues, memory_search, sessions
+from . import execution_evidence, observations, workflow_rules
+from .batch_selection import _dispatch_custom_fields_patch, clear_selection, validate_selection
+from .workflow_rules import normalize_owned_path as _normalize_owned_path, owned_paths_overlap as _owned_paths_overlap
+from . import embedding_model, identity, sessions
+from .record_fields import markdown_body_fields
+from .schema import (
+    READONLY_SCHEMA_VERSIONS, SCHEMA_VERSION, backfill_plan_rows, backfill_task_timing_from_executions,
+    backup_before_memory_migration, dedupe_active_runs, drop_column, ensure_column, migrate,
+    migrate_legacy_workflow_mode, schema_current, set_schema_version,
+)
+from .storage_core import (
+    ACTIVE_EXECUTION_STATES, DEFAULT_APPROVAL_KIND, DEFAULT_REQUEST_SUMMARY, LIGHTWEIGHT_WORK_TYPES,
+    RECORD_MODES, _elapsed_seconds, active_run, connection_session_id, latest_approval, utc_now,
+)
 
 
-SCHEMA_VERSION = 15
-READONLY_SCHEMA_VERSIONS = (14, 15)
 DEFAULT_DB_RELATIVE = Path(".tapl") / "tapl.db"  # Legacy filename only.
 DEFAULT_EMBEDDING_MODEL = embedding_model.DEFAULT_MODEL
 DEFAULT_EMBEDDING_DIMENSION = embedding_model.DIMENSION
 TASK_STATUSES = ("Pending", "In Progress", "Completed", "Blocked", "Skipped")
 EXECUTION_MODES = ("sequential", "parallel")
 EXECUTOR_KINDS = ("main", "subagent")
-ACTIVE_EXECUTION_STATES = ("dispatched", "running")
+
 TERMINAL_TASK_STATUSES = ("Completed", "Blocked", "Skipped")
 DEFAULT_FAILURE_POLICY = "continue"
 DEFAULT_CANCELLED_NEXT_ACTION = (
     "Review the cancelled batch, then replan or dispatch the task again."
 )
 SQLITE_BUSY_TIMEOUT_MS = 5_000
-DEFAULT_APPROVAL_KIND = "execution"
+
 APPROVAL_DECISIONS = ("approved", "rejected")
 APPROVAL_SOURCES = ("explicit_user", "request_user_input", "unspecified")
 DEFAULT_APPROVAL_SOURCE = "explicit_user"
-DEFAULT_REQUEST_SUMMARY = "New request"
+
 WORK_TYPES = ("answer", "investigation", "analysis", "planning", "implementation", "mixed")
 DEFAULT_WORK_TYPE = "mixed"
 WORKFLOW_MODES = ("fast", "standard", "strict")
 DEFAULT_WORKFLOW_MODE = "standard"
-RECORD_MODES = ("lightweight", "planned")
+
 DEFAULT_RECORD_MODE = "planned"
-LIGHTWEIGHT_WORK_TYPES = ("answer", "investigation", "analysis", "planning")
+
 WORKFLOW_RUN_OUTPUT_FIELDS = (
     "id",
     "session_id",
@@ -71,10 +80,6 @@ def derive_record_mode(work_type: str, workflow_mode: str) -> str:
     if workflow_mode == "fast" and work_type in LIGHTWEIGHT_WORK_TYPES:
         return "lightweight"
     return "planned"
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def find_workspace_root(start: Path | None = None) -> Path | None:
@@ -212,10 +217,6 @@ class WorkflowConnection(sqlite3.Connection):
     tapl_session_id: str = ""
 
 
-def connection_session_id(conn: sqlite3.Connection) -> str:
-    return getattr(conn, "tapl_session_id", "")
-
-
 def bind_session(conn: sqlite3.Connection, session_id: str | None) -> None:
     owner = sessions.normalize_session_id(session_id)
     existing = connection_session_id(conn)
@@ -256,8 +257,10 @@ def connect(path: Path | str | None = None, *, session_id: str | None = None,
             # handle must not migrate history before the transaction checks ownership.
             _check_viewer_schema(conn)
         else:
-            conn.execute("PRAGMA journal_mode = WAL")
-            migrate(conn)
+            if conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+                conn.execute("PRAGMA journal_mode = WAL")
+            if not schema_current(conn):
+                migrate(conn)
     except BaseException:
         conn.close()
         raise
@@ -320,425 +323,6 @@ def _check_viewer_schema(conn: sqlite3.Connection) -> None:
         )
 
 
-def migrate(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS meta (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL
-        )
-        """
-    )
-    schema_version_row = conn.execute(
-        "SELECT value FROM meta WHERE key = 'schema_version'"
-    ).fetchone()
-    if schema_version_row is not None:
-        try:
-            stored_schema_version = int(schema_version_row["value"])
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError("database schema_version is not a valid integer") from exc
-        if stored_schema_version > SCHEMA_VERSION:
-            raise RuntimeError(
-                "database schema version "
-                f"{stored_schema_version} is newer than supported version {SCHEMA_VERSION}"
-            )
-        if stored_schema_version < 11:
-            backup_before_memory_migration(conn)
-        elif stored_schema_version < 12:
-            backup_before_memory_migration(conn, target_version=12)
-        if stored_schema_version < 14:
-            backup_before_memory_migration(conn, target_version=14)
-        if stored_schema_version < 15:
-            backup_before_memory_migration(conn, target_version=15)
-
-    migrated_legacy_record_mode = migrate_legacy_workflow_mode(conn)
-
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS workflow_runs (
-          id TEXT PRIMARY KEY,
-          session_id TEXT NOT NULL DEFAULT '',
-          slug TEXT NOT NULL,
-          status TEXT NOT NULL,
-          request_summary TEXT NOT NULL DEFAULT '',
-          result_summary TEXT NOT NULL DEFAULT '',
-          work_type TEXT NOT NULL DEFAULT 'mixed'
-            CHECK (work_type IN ('answer', 'investigation', 'analysis', 'planning', 'implementation', 'mixed')),
-          workflow_mode TEXT NOT NULL DEFAULT 'standard'
-            CHECK (workflow_mode IN ('fast', 'standard', 'strict')),
-          record_mode TEXT NOT NULL DEFAULT 'planned'
-            CHECK (record_mode IN ('lightweight', 'planned')),
-          split_group_id TEXT NOT NULL DEFAULT '',
-          split_key TEXT NOT NULL DEFAULT '',
-          split_position INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          archived_at TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS items (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          stable_id TEXT NOT NULL,
-          kind TEXT NOT NULL,
-          title TEXT NOT NULL,
-          body TEXT NOT NULL DEFAULT '',
-          raw_text TEXT NOT NULL DEFAULT '',
-          custom_fields_json TEXT NOT NULL DEFAULT '{}',
-          status TEXT,
-          source TEXT,
-          archived INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          UNIQUE(run_id, kind, stable_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS tasks (
-          item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-          task_id TEXT NOT NULL,
-          spec_id TEXT,
-          goal TEXT NOT NULL DEFAULT '',
-          action TEXT NOT NULL DEFAULT '',
-          verification TEXT NOT NULL DEFAULT '',
-          result TEXT NOT NULL DEFAULT '',
-          blocker TEXT NOT NULL DEFAULT '',
-          next_action TEXT NOT NULL DEFAULT '',
-          execution_mode TEXT NOT NULL DEFAULT 'sequential'
-            CHECK (execution_mode IN ('sequential', 'parallel')),
-          executor_kind TEXT NOT NULL DEFAULT 'main'
-            CHECK (executor_kind IN ('main', 'subagent')),
-          parallel_group TEXT NOT NULL DEFAULT '',
-          owned_paths_json TEXT NOT NULL DEFAULT '[]'
-        );
-
-        CREATE TABLE IF NOT EXISTS task_timing (
-          task_item_id INTEGER PRIMARY KEY REFERENCES tasks(item_id) ON DELETE CASCADE,
-          started_at TEXT NOT NULL,
-          finished_at TEXT,
-          elapsed_seconds REAL NOT NULL DEFAULT 0,
-          running_since TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS plans (
-          item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-          plan_id TEXT NOT NULL,
-          summary TEXT NOT NULL DEFAULT '',
-          objective TEXT NOT NULL DEFAULT '',
-          requirements_trace TEXT NOT NULL DEFAULT '',
-          selected_approach TEXT NOT NULL DEFAULT '',
-          affected_files TEXT NOT NULL DEFAULT '',
-          execution_order TEXT NOT NULL DEFAULT '',
-          risks TEXT NOT NULL DEFAULT '',
-          validation TEXT NOT NULL DEFAULT '',
-          approval_needs TEXT NOT NULL DEFAULT '',
-          notes TEXT NOT NULL DEFAULT ''
-        );
-
-        CREATE TABLE IF NOT EXISTS findings (
-          item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-          related_ids TEXT NOT NULL DEFAULT '',
-          impact TEXT NOT NULL DEFAULT ''
-        );
-
-        CREATE TABLE IF NOT EXISTS approvals (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          run_id TEXT REFERENCES workflow_runs(id) ON DELETE SET NULL,
-          kind TEXT NOT NULL,
-          prompt TEXT NOT NULL DEFAULT '',
-          decision TEXT NOT NULL DEFAULT '',
-          source TEXT NOT NULL DEFAULT 'unspecified',
-          decided_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS archives (
-          id TEXT PRIMARY KEY,
-          run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          slug TEXT NOT NULL,
-          summary TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS events (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          run_id TEXT REFERENCES workflow_runs(id) ON DELETE SET NULL,
-          event_type TEXT NOT NULL,
-          tool_name TEXT,
-          mode TEXT NOT NULL DEFAULT 'observe',
-          payload_json TEXT NOT NULL DEFAULT '{}',
-          message TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS embedding_jobs (
-          item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-          content_hash TEXT NOT NULL,
-          state TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS task_dependencies (
-          task_item_id INTEGER NOT NULL REFERENCES tasks(item_id) ON DELETE CASCADE,
-          dependency_item_id INTEGER NOT NULL REFERENCES tasks(item_id) ON DELETE CASCADE,
-          PRIMARY KEY(task_item_id, dependency_item_id),
-          CHECK(task_item_id <> dependency_item_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS workflow_run_dependencies (
-          run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          dependency_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          PRIMARY KEY(run_id, dependency_run_id),
-          CHECK(run_id <> dependency_run_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS execution_batches (
-          id TEXT PRIMARY KEY,
-          run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          parallel_group TEXT NOT NULL,
-          state TEXT NOT NULL,
-          failure_policy TEXT NOT NULL DEFAULT 'continue',
-          approval_id INTEGER REFERENCES approvals(id) ON DELETE SET NULL,
-          created_at TEXT NOT NULL,
-          finished_at TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS task_executions (
-          id TEXT PRIMARY KEY,
-          batch_id TEXT NOT NULL REFERENCES execution_batches(id) ON DELETE CASCADE,
-          task_item_id INTEGER NOT NULL REFERENCES tasks(item_id) ON DELETE CASCADE,
-          state TEXT NOT NULL,
-          executor_ref TEXT NOT NULL DEFAULT '',
-          model TEXT NOT NULL DEFAULT '',
-          reasoning_effort TEXT NOT NULL DEFAULT '',
-          result TEXT NOT NULL DEFAULT '',
-          error TEXT NOT NULL DEFAULT '',
-          started_at TEXT NOT NULL,
-          finished_at TEXT,
-          UNIQUE(batch_id, task_item_id)
-        );
-
-        CREATE VIRTUAL TABLE IF NOT EXISTS items_fts
-          USING fts5(stable_id, kind, title, body);
-
-        CREATE TABLE IF NOT EXISTS memories (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          memory_id TEXT NOT NULL UNIQUE,
-          created_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          slot INTEGER NOT NULL CHECK (slot IN (1, 2)),
-          source_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-          source_item_id INTEGER REFERENCES items(id) ON DELETE CASCADE,
-          cues_json TEXT NOT NULL DEFAULT '[]',
-          note TEXT NOT NULL,
-          fingerprint TEXT NOT NULL,
-          state TEXT NOT NULL DEFAULT 'active'
-            CHECK (state IN ('active', 'superseded', 'deleted')),
-          revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
-          replaces_memory_id TEXT,
-          created_at TEXT NOT NULL,
-          content_updated_at TEXT NOT NULL,
-          last_reinforced_at TEXT,
-          half_life_days REAL NOT NULL DEFAULT 7
-            CHECK (half_life_days >= 7 AND half_life_days <= 90),
-          last_reinforced_run_id TEXT,
-          UNIQUE(created_run_id, slot)
-        );
-
-        CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(cue, note);
-        CREATE TRIGGER IF NOT EXISTS memories_delete_fts
-          AFTER DELETE ON memories BEGIN
-            DELETE FROM memory_fts WHERE rowid = old.id;
-          END;
-        CREATE INDEX IF NOT EXISTS idx_memories_state ON memories(state, id);
-        CREATE INDEX IF NOT EXISTS idx_memories_fingerprint ON memories(fingerprint);
-        CREATE INDEX IF NOT EXISTS idx_memories_source ON memories(source_run_id, source_item_id);
-        CREATE INDEX IF NOT EXISTS idx_events_run_type ON events(run_id, event_type);
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_capture_slot
-          ON events(run_id, json_extract(payload_json, '$.slot'))
-          WHERE event_type = 'memory_capture';
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_recall_attempt
-          ON events(run_id) WHERE event_type = 'memory_recall_attempted';
-        CREATE INDEX IF NOT EXISTS idx_memory_event_fingerprint
-          ON events(json_extract(payload_json, '$.fingerprint'))
-          WHERE event_type IN ('memory_capture', 'memory_deleted', 'memory_updated');
-
-        CREATE INDEX IF NOT EXISTS idx_items_kind_status ON items(kind, status);
-        CREATE INDEX IF NOT EXISTS idx_items_run_kind ON items(run_id, kind);
-        CREATE INDEX IF NOT EXISTS idx_runs_status ON workflow_runs(status);
-        CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(created_at);
-        CREATE INDEX IF NOT EXISTS idx_task_dependencies_dependency
-          ON task_dependencies(dependency_item_id);
-        CREATE INDEX IF NOT EXISTS idx_run_dependencies_dependency
-          ON workflow_run_dependencies(dependency_run_id);
-        CREATE INDEX IF NOT EXISTS idx_execution_batches_run_state
-          ON execution_batches(run_id, state);
-        CREATE INDEX IF NOT EXISTS idx_task_executions_batch_state
-          ON task_executions(batch_id, state);
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_task_executions_active_task
-          ON task_executions(task_item_id)
-          WHERE state IN ('dispatched', 'running');
-        """
-    )
-
-    ensure_column(conn, "workflow_runs", "result_summary", "TEXT NOT NULL DEFAULT ''")
-    ensure_column(
-        conn,
-        "workflow_runs",
-        "work_type",
-        "TEXT NOT NULL DEFAULT 'mixed' CHECK (work_type IN ('answer', 'investigation', 'analysis', 'planning', 'implementation', 'mixed'))",
-    )
-    ensure_column(
-        conn,
-        "workflow_runs",
-        "workflow_mode",
-        "TEXT NOT NULL DEFAULT 'standard' CHECK (workflow_mode IN ('fast', 'standard', 'strict'))",
-    )
-    ensure_column(
-        conn,
-        "workflow_runs",
-        "record_mode",
-        "TEXT NOT NULL DEFAULT 'planned' CHECK (record_mode IN ('lightweight', 'planned'))",
-    )
-    ensure_column(conn, "workflow_runs", "split_group_id", "TEXT NOT NULL DEFAULT ''")
-    ensure_column(conn, "workflow_runs", "split_key", "TEXT NOT NULL DEFAULT ''")
-    ensure_column(conn, "workflow_runs", "split_position", "INTEGER NOT NULL DEFAULT 0")
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_runs_split_queue "
-        "ON workflow_runs(status, split_group_id, split_position)"
-    )
-    if migrated_legacy_record_mode:
-        conn.execute(
-            """
-            UPDATE workflow_runs
-            SET work_type = CASE record_mode WHEN 'lightweight' THEN 'answer' ELSE 'mixed' END,
-                workflow_mode = CASE record_mode WHEN 'lightweight' THEN 'fast' ELSE 'standard' END
-            """
-        )
-    ensure_column(conn, "approvals", "source", "TEXT NOT NULL DEFAULT 'unspecified'")
-    ensure_column(conn, "items", "custom_fields_json", "TEXT NOT NULL DEFAULT '{}'")
-    ensure_column(
-        conn,
-        "tasks",
-        "execution_mode",
-        "TEXT NOT NULL DEFAULT 'sequential' CHECK (execution_mode IN ('sequential', 'parallel'))",
-    )
-    ensure_column(
-        conn,
-        "tasks",
-        "executor_kind",
-        "TEXT NOT NULL DEFAULT 'main' CHECK (executor_kind IN ('main', 'subagent'))",
-    )
-    ensure_column(conn, "tasks", "parallel_group", "TEXT NOT NULL DEFAULT ''")
-    ensure_column(conn, "tasks", "owned_paths_json", "TEXT NOT NULL DEFAULT '[]'")
-    backfill_task_timing_from_executions(conn)
-    drop_column(conn, "tasks", "required_subagent")
-    backfill_plan_rows(conn)
-    ensure_column(conn, "workflow_runs", "session_id", "TEXT NOT NULL DEFAULT ''")
-    ensure_column(conn, "events", "session_id", "TEXT NOT NULL DEFAULT ''")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_type_id ON events(session_id, event_type, id)")
-    dedupe_active_runs(conn)
-    conn.execute("DROP INDEX IF EXISTS idx_single_active_run")
-    conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_session_active_run ON workflow_runs(session_id) WHERE status = 'active'"
-    )
-    try:
-        # Acquire a writer lock before rechecking: another connection may have
-        # migrated while this connection was executing the idempotent DDL.
-        conn.execute("UPDATE meta SET value=value WHERE key='schema_version'")
-        current = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-        if current is not None and int(current["value"]) > SCHEMA_VERSION:
-            raise RuntimeError("database schema version is newer than supported")
-        if current is None or int(current["value"]) < 12:
-            conn.execute("DELETE FROM memory_fts")
-            for row in conn.execute("SELECT id,cues_json,note FROM memories WHERE state!='deleted'"):
-                conn.execute("INSERT INTO memory_fts(rowid,cue,note) VALUES(?,?,?)",
-                             (row["id"], memory_search.indexed_cues(json.loads(row["cues_json"])), row["note"]))
-        memory_cues.ensure_catalog(conn, backfill=current is None or int(current["value"]) < 15)
-        set_schema_version(conn, SCHEMA_VERSION)
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
-
-
-def backup_before_memory_migration(conn: sqlite3.Connection, *, target_version: int = 11) -> Path | None:
-    """Keep one consistent pre-migration backup, including committed WAL contents.
-
-    Use an independent read snapshot: migrate() may also be called by a client
-    with uncommitted changes, which must not be committed just for a backup.
-    Publish only a complete backup, without replacing another migrator's copy.
-    """
-    main = next((row for row in conn.execute("PRAGMA database_list") if row["name"] == "main"), None)
-    if main is None or not main["file"]:
-        return None
-    path = Path(main["file"])
-    backup_path = path.with_name(f"{path.name}.pre-v{target_version}.bak")
-    if backup_path.exists():
-        return backup_path
-    temporary = backup_path.with_name(f"{backup_path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as source:
-            source.execute("BEGIN")
-            version = source.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-            if version is None or int(version[0]) >= target_version:
-                return None
-            with closing(sqlite3.connect(temporary)) as target:
-                source.backup(target)
-        try:
-            os.link(temporary, backup_path)
-        except FileExistsError:
-            pass
-        return backup_path
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
-    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-    if column not in existing:
-        try:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-        except sqlite3.OperationalError as exc:
-            if "duplicate column name" not in str(exc).lower():
-                raise
-
-
-def migrate_legacy_workflow_mode(conn: sqlite3.Connection) -> bool:
-    table = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_runs'"
-    ).fetchone()
-    if table is None:
-        return False
-    columns = {row["name"] for row in conn.execute("PRAGMA table_info(workflow_runs)")}
-    if "record_mode" in columns or "workflow_mode" not in columns:
-        return False
-    values = {
-        str(row["workflow_mode"])
-        for row in conn.execute("SELECT DISTINCT workflow_mode FROM workflow_runs")
-    }
-    if not values.issubset(set(RECORD_MODES)):
-        return False
-    conn.execute("ALTER TABLE workflow_runs RENAME COLUMN workflow_mode TO record_mode")
-    return True
-
-
-def drop_column(conn: sqlite3.Connection, table: str, column: str) -> None:
-    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-    if column in existing:
-        conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
-
-
-def backfill_plan_rows(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        """
-        INSERT INTO plans(item_id, plan_id, notes)
-        SELECT i.id, i.stable_id, i.body
-        FROM items i
-        LEFT JOIN plans p ON p.item_id = i.id
-        WHERE i.kind = 'plan'
-          AND p.item_id IS NULL
-        """
-    )
-
-
 def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.execute(
         """
@@ -749,37 +333,19 @@ def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
     )
 
 
-def set_schema_version(conn: sqlite3.Connection, version: int) -> None:
-    conn.execute(
-        """
-        INSERT INTO meta(key, value) VALUES('schema_version', ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value
-        WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)
-        """,
-        (str(version),),
-    )
-
-
 def get_meta(conn: sqlite3.Connection) -> dict[str, str]:
     return {row["key"]: row["value"] for row in conn.execute("SELECT key, value FROM meta")}
 
 
-def active_run(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    return conn.execute(
-        """
-        SELECT * FROM workflow_runs
-        WHERE status = 'active' AND session_id = ?
-        ORDER BY updated_at DESC, created_at DESC
-        LIMIT 1
-        """,
-        (connection_session_id(conn),),
-    ).fetchone()
+# Library rows need a label, never the full request and result text of every RUN.
+_RECORD_RUN_COLUMNS = """id, session_id, slug, status, substr(request_summary, 1, 160) AS request_summary,
+                         created_at, updated_at, archived_at"""
 
 
-def active_runs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+def active_runs(conn: sqlite3.Connection, *, brief: bool = False) -> list[dict[str, Any]]:
     """Read-only workspace inventory; mutations still require owner scope."""
     return [workflow_run_to_dict(row) for row in conn.execute(
-        "SELECT * FROM workflow_runs WHERE status = 'active' ORDER BY created_at, id"
+        f"SELECT {_RECORD_RUN_COLUMNS if brief else '*'} FROM workflow_runs WHERE status = 'active' ORDER BY created_at, id"
     )]
 
 
@@ -796,18 +362,23 @@ def queued_runs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         """,
         (connection_session_id(conn),),
     ).fetchall()
+    if not rows:
+        return queued
+    dependencies_by_run: dict[str, list[sqlite3.Row]] = {}
+    for dependency in conn.execute(
+        """
+        SELECT rd.run_id, dependency.id, dependency.split_key, dependency.status, dependency.result_summary
+        FROM workflow_runs queued
+        JOIN workflow_run_dependencies rd ON rd.run_id = queued.id
+        JOIN workflow_runs dependency ON dependency.id = rd.dependency_run_id
+        WHERE queued.status = 'queued' AND queued.session_id = ?
+        ORDER BY rd.run_id, dependency.split_position, dependency.created_at, dependency.id
+        """,
+        (connection_session_id(conn),),
+    ):
+        dependencies_by_run.setdefault(dependency["run_id"], []).append(dependency)
     for row in rows:
-        dependencies = conn.execute(
-            """
-            SELECT dependency.id, dependency.split_key, dependency.request_summary,
-                   dependency.status, dependency.result_summary
-            FROM workflow_run_dependencies rd
-            JOIN workflow_runs dependency ON dependency.id = rd.dependency_run_id
-            WHERE rd.run_id = ?
-            ORDER BY dependency.split_position, dependency.created_at, dependency.id
-            """,
-            (row["id"],),
-        ).fetchall()
+        dependencies = dependencies_by_run.get(row["id"], [])
         data = workflow_run_to_dict(row) or {}
         data["depends_on"] = [
             dependency["split_key"] or dependency["id"] for dependency in dependencies
@@ -1031,29 +602,6 @@ def split_active_run(
         if conn.in_transaction:
             conn.rollback()
         raise
-
-
-def dedupe_active_runs(conn: sqlite3.Connection) -> None:
-    rows = conn.execute(
-        """
-        SELECT r.*,
-          (SELECT COUNT(*) FROM items i WHERE i.run_id = r.id) AS item_count
-        FROM workflow_runs r
-        WHERE r.status = 'active'
-        ORDER BY item_count DESC, r.updated_at DESC, r.created_at DESC
-        """
-    ).fetchall()
-    seen: set[str] = set()
-    now = utc_now()
-    for row in rows:
-        owner = str(row["session_id"])
-        if owner not in seen:
-            seen.add(owner)
-            continue
-        conn.execute(
-            "UPDATE workflow_runs SET status = 'archived', archived_at = ?, updated_at = ? WHERE id = ?",
-            (now, now, row["id"]),
-        )
 
 
 def ensure_active_run(
@@ -1394,12 +942,6 @@ def serialize_owned_paths(value: Any) -> str:
     )
 
 
-def markdown_body_fields(record: str) -> tuple[tuple[str, str], ...]:
-    from . import prompt as tapl_prompt
-
-    return tapl_prompt.markdown_body_fields(record)
-
-
 def render_plan_body(
     *,
     summary: str = "",
@@ -1549,6 +1091,25 @@ def upsert_plan(
     return item
 
 
+@contextmanager
+def write_transaction(conn: sqlite3.Connection):
+    """Own the writer lock or isolate a nested workflow change from its caller."""
+    if not conn.in_transaction:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            yield
+        return
+
+    conn.execute("SAVEPOINT workflow_change")
+    try:
+        yield
+    except BaseException:
+        conn.execute("ROLLBACK TO workflow_change")
+        raise
+    finally:
+        conn.execute("RELEASE workflow_change")
+
+
 def upsert_task(
     conn: sqlite3.Connection,
     *,
@@ -1569,133 +1130,106 @@ def upsert_task(
     owned_paths: Iterable[str] | None = None,
     depends_on: Iterable[str] | None = None,
 ) -> sqlite3.Row:
-    if status not in TASK_STATUSES:
-        raise ValueError(f"invalid task status: {status}")
+    with write_transaction(conn):
+        if status not in TASK_STATUSES:
+            raise ValueError(f"invalid task status: {status}")
 
-    existing_task = get_active_task(conn, task_id)
-    resolved_execution_mode = (
-        execution_mode
-        if execution_mode is not None
-        else (existing_task["execution_mode"] if existing_task is not None else "sequential")
-    )
-    resolved_executor_kind = (
-        executor_kind
-        if executor_kind is not None
-        else (existing_task["executor_kind"] if existing_task is not None else "main")
-    )
-    resolved_parallel_group = (
-        parallel_group
-        if parallel_group is not None
-        else (existing_task["parallel_group"] if existing_task is not None else "")
-    )
-    resolved_owned_paths = (
-        parse_owned_paths(list(owned_paths))
-        if owned_paths is not None
-        else parse_owned_paths(
-            existing_task["owned_paths_json"] if existing_task is not None else []
+        existing_task = get_active_task(conn, task_id)
+        resolved_execution_mode = (
+            execution_mode
+            if execution_mode is not None
+            else (existing_task["execution_mode"] if existing_task is not None else "sequential")
         )
-    )
-    if resolved_execution_mode not in EXECUTION_MODES:
-        raise ValueError(f"invalid execution_mode: {resolved_execution_mode}")
-    if resolved_executor_kind not in EXECUTOR_KINDS:
-        raise ValueError(f"invalid executor_kind: {resolved_executor_kind}")
-    if resolved_execution_mode == "parallel" and not str(resolved_parallel_group).strip():
-        raise ValueError("parallel tasks require a non-empty parallel_group")
-
-    body = render_task_body(
-        goal=goal,
-        action=action,
-        verification=verification,
-        result=result,
-        blocker=blocker,
-        next_action=next_action,
-    )
-    item = upsert_item(
-        conn,
-        kind="task",
-        stable_id=task_id,
-        title=title,
-        body=body,
-        custom_fields=custom_fields,
-        status=status,
-        commit=False,
-    )
-    conn.execute(
-        """
-        INSERT INTO tasks(
-          item_id, task_id, spec_id, goal, action, verification, result, blocker, next_action,
-          execution_mode, executor_kind, parallel_group, owned_paths_json
+        resolved_executor_kind = (
+            executor_kind
+            if executor_kind is not None
+            else (existing_task["executor_kind"] if existing_task is not None else "main")
         )
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(item_id) DO UPDATE SET
-          spec_id = excluded.spec_id,
-          goal = excluded.goal,
-          action = excluded.action,
-          verification = excluded.verification,
-          result = excluded.result,
-          blocker = excluded.blocker,
-          next_action = excluded.next_action,
-          execution_mode = excluded.execution_mode,
-          executor_kind = excluded.executor_kind,
-          parallel_group = excluded.parallel_group,
-          owned_paths_json = excluded.owned_paths_json
-        """,
-        (
-            item["id"],
-            task_id,
-            spec_id,
-            goal,
-            action,
-            verification,
-            result,
-            blocker,
-            next_action,
-            resolved_execution_mode,
-            resolved_executor_kind,
-            str(resolved_parallel_group),
-            serialize_owned_paths(resolved_owned_paths),
-        ),
-    )
-    update_task_timing(conn, int(item["id"]), existing_task["status"] if existing_task else None, status)
-    conn.commit()
-    if depends_on is not None:
-        replace_task_dependencies(conn, task_id, depends_on)
-    return item
+        resolved_parallel_group = (
+            parallel_group
+            if parallel_group is not None
+            else (existing_task["parallel_group"] if existing_task is not None else "")
+        )
+        resolved_owned_paths = (
+            parse_owned_paths(list(owned_paths))
+            if owned_paths is not None
+            else parse_owned_paths(
+                existing_task["owned_paths_json"] if existing_task is not None else []
+            )
+        )
+        if resolved_execution_mode not in EXECUTION_MODES:
+            raise ValueError(f"invalid execution_mode: {resolved_execution_mode}")
+        if resolved_executor_kind not in EXECUTOR_KINDS:
+            raise ValueError(f"invalid executor_kind: {resolved_executor_kind}")
+        if resolved_execution_mode == "parallel" and not str(resolved_parallel_group).strip():
+            raise ValueError("parallel tasks require a non-empty parallel_group")
 
-
-def _elapsed_seconds(started_at: str, finished_at: str) -> float:
-    return max(0.0, (datetime.fromisoformat(finished_at) - datetime.fromisoformat(started_at)).total_seconds())
-
-
-def backfill_task_timing_from_executions(conn: sqlite3.Connection) -> None:
-    """Recover only intervals documented by existing parallel executions."""
-    for item in conn.execute(
-        "SELECT DISTINCT task_item_id FROM task_executions WHERE task_item_id NOT IN "
-        "(SELECT task_item_id FROM task_timing)"
-    ):
-        executions = conn.execute(
-            "SELECT state, started_at, finished_at FROM task_executions WHERE task_item_id = ? ORDER BY started_at, id",
-            (item["task_item_id"],),
-        ).fetchall()
-        task = conn.execute("SELECT status FROM items WHERE id = ?", (item["task_item_id"],)).fetchone()
-        if not task or not executions:
-            continue
-        closed = [row for row in executions if row["finished_at"]]
-        active = [row for row in executions if not row["finished_at"] and row["state"] in ACTIVE_EXECUTION_STATES]
-        if not closed and not (task["status"] == "In Progress" and active):
-            continue
-        elapsed = sum(_elapsed_seconds(row["started_at"], row["finished_at"]) for row in closed)
-        running_since = active[-1]["started_at"] if task["status"] == "In Progress" and active else None
-        finished_at = closed[-1]["finished_at"] if not running_since and closed else None
+        body = render_task_body(
+            goal=goal,
+            action=action,
+            verification=verification,
+            result=result,
+            blocker=blocker,
+            next_action=next_action,
+        )
+        item = upsert_item(
+            conn,
+            kind="task",
+            stable_id=task_id,
+            title=title,
+            body=body,
+            custom_fields=custom_fields,
+            status=status,
+            commit=False,
+        )
         conn.execute(
-            "INSERT INTO task_timing(task_item_id, started_at, finished_at, elapsed_seconds, running_since) "
-            "VALUES(?, ?, ?, ?, ?)",
-            (item["task_item_id"], executions[0]["started_at"], finished_at, elapsed, running_since),
+            """
+            INSERT INTO tasks(
+              item_id, task_id, spec_id, goal, action, verification, result, blocker, next_action,
+              execution_mode, executor_kind, parallel_group, owned_paths_json
+            )
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_id) DO UPDATE SET
+              spec_id = excluded.spec_id,
+              goal = excluded.goal,
+              action = excluded.action,
+              verification = excluded.verification,
+              result = excluded.result,
+              blocker = excluded.blocker,
+              next_action = excluded.next_action,
+              execution_mode = excluded.execution_mode,
+              executor_kind = excluded.executor_kind,
+              parallel_group = excluded.parallel_group,
+              owned_paths_json = excluded.owned_paths_json
+            """,
+            (
+                item["id"],
+                task_id,
+                spec_id,
+                goal,
+                action,
+                verification,
+                result,
+                blocker,
+                next_action,
+                resolved_execution_mode,
+                resolved_executor_kind,
+                str(resolved_parallel_group),
+                serialize_owned_paths(resolved_owned_paths),
+            ),
         )
+        update_task_timing(conn, int(item["id"]), existing_task["status"] if existing_task else None, status)
+        if depends_on is not None:
+            _replace_task_dependencies(conn, task_id, depends_on)
+        return item
 
 
 def task_execution_timing(conn: sqlite3.Connection, item_id: int, *, as_of: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM task_timing WHERE task_item_id = ?", (item_id,)).fetchone()
+    return _execution_timing(row, as_of=as_of)
+
+
+def _execution_timing(row: sqlite3.Row | None, *, as_of: str) -> dict[str, Any] | None:
     if row is None:
         return None
     running_since = row["running_since"]
@@ -1789,103 +1323,79 @@ def replace_task_dependencies(
     task_id: str,
     dependency_task_ids: Iterable[str],
 ) -> list[str]:
+    with write_transaction(conn):
+        _replace_task_dependencies(conn, task_id, dependency_task_ids)
+        return get_task_dependencies(conn, task_id)
+
+
+def _replace_task_dependencies(
+    conn: sqlite3.Connection, task_id: str, dependency_task_ids: Iterable[str],
+) -> None:
     dependencies = list(dict.fromkeys(str(value).strip() for value in dependency_task_ids))
     if any(not dependency for dependency in dependencies):
         raise ValueError("dependency task ids must be non-empty")
     if task_id in dependencies:
         raise ValueError(f"task cannot depend on itself: {task_id}")
 
-    _begin_immediate(conn)
-    try:
-        run = active_run(conn)
-        if not run:
-            raise ValueError("no active workflow run")
-        task = conn.execute(
-            """
-            SELECT i.id
+    run = active_run(conn)
+    if not run:
+        raise ValueError("no active workflow run")
+    task = conn.execute(
+        """
+        SELECT i.id
+        FROM items i
+        JOIN tasks t ON t.item_id = i.id
+        WHERE i.run_id = ? AND i.kind = 'task' AND i.stable_id = ?
+        """,
+        (run["id"], task_id),
+    ).fetchone()
+    if task is None:
+        raise ValueError(f"unknown task in active run: {task_id}")
+
+    dependency_rows: dict[str, sqlite3.Row] = {}
+    if dependencies:
+        placeholders = ", ".join("?" for _ in dependencies)
+        rows = conn.execute(
+            f"""
+            SELECT i.id, i.stable_id
             FROM items i
             JOIN tasks t ON t.item_id = i.id
-            WHERE i.run_id = ? AND i.kind = 'task' AND i.stable_id = ?
+            WHERE i.run_id = ?
+              AND i.kind = 'task'
+              AND i.stable_id IN ({placeholders})
             """,
-            (run["id"], task_id),
-        ).fetchone()
-        if task is None:
-            raise ValueError(f"unknown task in active run: {task_id}")
+            (run["id"], *dependencies),
+        ).fetchall()
+        dependency_rows = {row["stable_id"]: row for row in rows}
+        unknown = [dependency for dependency in dependencies if dependency not in dependency_rows]
+        if unknown:
+            raise ValueError(f"unknown dependency task(s) in active run: {', '.join(unknown)}")
 
-        dependency_rows: dict[str, sqlite3.Row] = {}
-        if dependencies:
-            placeholders = ", ".join("?" for _ in dependencies)
-            rows = conn.execute(
-                f"""
-                SELECT i.id, i.stable_id
-                FROM items i
-                JOIN tasks t ON t.item_id = i.id
-                WHERE i.run_id = ?
-                  AND i.kind = 'task'
-                  AND i.stable_id IN ({placeholders})
-                """,
-                (run["id"], *dependencies),
-            ).fetchall()
-            dependency_rows = {row["stable_id"]: row for row in rows}
-            unknown = [dependency for dependency in dependencies if dependency not in dependency_rows]
-            if unknown:
-                raise ValueError(f"unknown dependency task(s) in active run: {', '.join(unknown)}")
-
-        conn.execute("DELETE FROM task_dependencies WHERE task_item_id = ?", (task["id"],))
-        conn.executemany(
-            """
-            INSERT INTO task_dependencies(task_item_id, dependency_item_id)
-            VALUES(?, ?)
-            """,
-            [(task["id"], dependency_rows[dependency]["id"]) for dependency in dependencies],
-        )
-        cycle = conn.execute(
-            """
-            WITH RECURSIVE reachable(item_id) AS (
-              SELECT dependency_item_id
-              FROM task_dependencies
-              WHERE task_item_id = ?
-              UNION
-              SELECT td.dependency_item_id
-              FROM task_dependencies td
-              JOIN reachable r ON td.task_item_id = r.item_id
-            )
-            SELECT 1 FROM reachable WHERE item_id = ? LIMIT 1
-            """,
-            (task["id"], task["id"]),
-        ).fetchone()
-        if cycle is not None:
-            raise ValueError(f"dependency cycle detected for task: {task_id}")
-        conn.commit()
-    except Exception:
-        if conn.in_transaction:
-            conn.rollback()
-        raise
-    return get_task_dependencies(conn, task_id)
-
-
-def _normalize_owned_path(path: str) -> str:
-    normalized_parts: list[str] = []
-    for part in path.strip().replace("\\", "/").split("/"):
-        if not part or part == ".":
-            continue
-        if part == ".." and normalized_parts and normalized_parts[-1] != "..":
-            normalized_parts.pop()
-        else:
-            normalized_parts.append(part)
-    return "/".join(normalized_parts)
-
-
-def _owned_paths_overlap(left: str, right: str) -> bool:
-    left_path = _normalize_owned_path(left)
-    right_path = _normalize_owned_path(right)
-    if not left_path or not right_path:
-        return False
-    return (
-        left_path == right_path
-        or left_path.startswith(f"{right_path}/")
-        or right_path.startswith(f"{left_path}/")
+    conn.execute("DELETE FROM task_dependencies WHERE task_item_id = ?", (task["id"],))
+    conn.executemany(
+        """
+        INSERT INTO task_dependencies(task_item_id, dependency_item_id)
+        VALUES(?, ?)
+        """,
+        [(task["id"], dependency_rows[dependency]["id"]) for dependency in dependencies],
     )
+    cycle = conn.execute(
+        """
+        WITH RECURSIVE reachable(item_id) AS (
+          SELECT dependency_item_id
+          FROM task_dependencies
+          WHERE task_item_id = ?
+          UNION
+          SELECT td.dependency_item_id
+          FROM task_dependencies td
+          JOIN reachable r ON td.task_item_id = r.item_id
+        )
+        SELECT 1 FROM reachable WHERE item_id = ? LIMIT 1
+        """,
+        (task["id"], task["id"]),
+    ).fetchone()
+    if cycle is not None:
+        raise ValueError(f"dependency cycle detected for task: {task_id}")
 
 
 def execution_batch_payload(conn: sqlite3.Connection, batch_id: str) -> dict[str, Any] | None:
@@ -1936,133 +1446,6 @@ def execution_batch_payload(conn: sqlite3.Connection, batch_id: str) -> dict[str
     return {"batch": batch_data, "executions": executions}
 
 
-def _merge_nested_custom_field(
-    custom_fields: dict[str, Any],
-    key: str,
-    patch: dict[str, Any],
-) -> None:
-    """Merge one canonical advisory object without discarding design-time values."""
-
-    if not patch:
-        return
-    current = custom_fields.get(key)
-    merged = dict(current) if isinstance(current, dict) else {}
-    merged.update(patch)
-    custom_fields[key] = merged
-
-
-def _dispatch_custom_fields_patch(
-    existing: Any,
-    task_metadata: dict[str, Any],
-) -> tuple[dict[str, Any], bool]:
-    """Return custom fields enriched with compatible runtime selection context."""
-
-    custom_fields = parse_custom_fields(existing)
-    changed = False
-    model = str(task_metadata.get("model") or "").strip()
-    reasoning_effort = str(task_metadata.get("reasoning_effort") or "").strip()
-    from .clients import current_client
-    claude_selection = current_client() == "claude-code"
-    if model and (reasoning_effort or claude_selection):
-        selection = reasoning_effort or (
-            "model/effort inherited" if model == "inherit" else "effort unspecified"
-        )
-        custom_fields["SubAgent Model"] = f"{model} ({selection})"
-        changed = True
-
-    task_profile = task_metadata.get("task_profile")
-    profile_patch = dict(task_profile) if isinstance(task_profile, dict) else {}
-    supplied_decision = task_metadata.get("execution_decision")
-    decision_patch = dict(supplied_decision) if isinstance(supplied_decision, dict) else {}
-    profile = str(
-        task_metadata.get("profile")
-        or profile_patch.get("name")
-        or decision_patch.get("profile")
-        or ""
-    ).strip()
-    if profile:
-        profile_patch["name"] = profile
-    profile_match_reason = str(
-        task_metadata.get("profile_match_reason")
-        or task_metadata.get("match_reason")
-        or ""
-    ).strip()
-    if profile_match_reason:
-        profile_patch["match_reason"] = profile_match_reason
-
-    characteristics = task_metadata.get("task_characteristics")
-    if not isinstance(characteristics, dict):
-        characteristics = task_metadata.get("characteristics")
-    characteristics_patch = dict(characteristics) if isinstance(characteristics, dict) else {}
-
-    delegation_reason = str(
-        task_metadata.get("delegation_reason")
-        or task_metadata.get("execution_reason")
-        or task_metadata.get("delegation_rationale")
-        or ""
-    ).strip()
-    model_reason = str(
-        task_metadata.get("model_reason")
-        or task_metadata.get("model_rationale")
-        or ""
-    ).strip()
-    if delegation_reason:
-        decision_patch["delegation_reason"] = delegation_reason
-    if model_reason:
-        decision_patch["model_reason"] = model_reason
-    if profile:
-        decision_patch["profile"] = profile
-
-    advisory_keys = {
-        "task_profile",
-        "profile",
-        "profile_match_reason",
-        "match_reason",
-        "task_characteristics",
-        "characteristics",
-        "execution_decision",
-        "delegation_reason",
-        "execution_reason",
-        "delegation_rationale",
-        "model_reason",
-        "model_rationale",
-        "profile_overridden",
-        "profile_override",
-        "profile_override_reason",
-        "override_reason",
-    }
-    has_advisory_context = any(key in task_metadata for key in advisory_keys)
-    if has_advisory_context:
-        decision_patch.setdefault("executor", "subagent")
-        if model:
-            decision_patch["model"] = model
-        if reasoning_effort or (model and claude_selection):
-            # A Claude model-only selection clears stale effort from an earlier
-            # attempt without changing legacy incomplete Codex metadata.
-            decision_patch["reasoning_effort"] = reasoning_effort
-    if "profile_overridden" in task_metadata or "profile_override" in task_metadata:
-        decision_patch["profile_overridden"] = task_metadata.get(
-            "profile_overridden", task_metadata.get("profile_override")
-        )
-    override_reason = str(
-        task_metadata.get("profile_override_reason")
-        or task_metadata.get("override_reason")
-        or ""
-    ).strip()
-    if override_reason:
-        decision_patch["profile_override_reason"] = override_reason
-
-    for key, patch in (
-        ("Task Profile", profile_patch),
-        ("Task Characteristics", characteristics_patch),
-        ("Execution Decision", decision_patch),
-    ):
-        if patch:
-            _merge_nested_custom_field(custom_fields, key, patch)
-            changed = True
-    return custom_fields, changed
-
-
 def dispatch_tasks(
     conn: sqlite3.Connection,
     task_ids: Iterable[str],
@@ -2070,6 +1453,7 @@ def dispatch_tasks(
     batch_id: str | None = None,
     failure_policy: str = DEFAULT_FAILURE_POLICY,
     execution_metadata: dict[str, dict[str, Any]] | None = None,
+    allowed_models: dict[str, list[str]],
 ) -> dict[str, Any]:
     requested_task_ids = [str(task_id).strip() for task_id in task_ids]
     if len(requested_task_ids) < 2:
@@ -2109,151 +1493,30 @@ def dispatch_tasks(
                 raise ValueError(
                     f"batch_id was already used for a different task set: {resolved_batch_id}"
                 )
+            if existing_batch["batch"]["state"] != "active":
+                raise ValueError("This batch is no longer active. Use a new batch_id after recovery.")
+            saved = {row["task_id"]: row for row in existing_batch["executions"]}
+            validate_selection(requested_task_ids, saved, allowed_models)
+            if metadata:
+                validate_selection(requested_task_ids, metadata, allowed_models)
+                if any(metadata[key].get(field, "") != saved[key][field]
+                       for key in requested_task_ids for field in ("model", "reasoning_effort")):
+                    raise ValueError("batch_id was already used with a different model selection")
             conn.commit()
             return existing_batch
 
-        placeholders = ", ".join("?" for _ in requested_task_ids)
-        rows = conn.execute(
-            f"""
-            SELECT
-              i.id AS item_id,
-              i.stable_id AS task_id,
-              i.title,
-              i.status,
-              t.spec_id,
-              t.goal,
-              t.action,
-              t.verification,
-              t.execution_mode,
-              t.executor_kind,
-              t.parallel_group,
-              t.owned_paths_json,
-              i.custom_fields_json
-            FROM items i
-            JOIN tasks t ON t.item_id = i.id
-            WHERE i.run_id = ?
-              AND i.kind = 'task' AND i.archived = 0
-              AND i.stable_id IN ({placeholders})
-            """,
-            (run["id"], *requested_task_ids),
-        ).fetchall()
-        rows_by_task_id = {row["task_id"]: row for row in rows}
-        unknown = [task_id for task_id in requested_task_ids if task_id not in rows_by_task_id]
+        approval = execution_evidence.require_approval(conn, run)
+        validate_selection(requested_task_ids, metadata, allowed_models)
+        state = status_payload(conn, decision_only=True)
+        by_id = {task["stable_id"]: task for task in state["tasks"]}
+        unknown = [key for key in requested_task_ids if key not in by_id]
         if unknown:
             raise ValueError(f"unknown task(s) in active run: {', '.join(unknown)}")
-        ordered_rows = [rows_by_task_id[task_id] for task_id in requested_task_ids]
-
-        spec_ids = {str(row["spec_id"] or "").strip() for row in ordered_rows}
-        if len(spec_ids) != 1 or not next(iter(spec_ids)):
-            raise ValueError("parallel dispatch tasks must belong to the same plan")
-        spec_id = next(iter(spec_ids))
-        plan = conn.execute(
-            """
-            SELECT i.id
-            FROM items i
-            JOIN plans p ON p.item_id = i.id
-            WHERE i.run_id = ? AND i.kind = 'plan' AND i.archived = 0 AND i.stable_id = ?
-            """,
-            (run["id"], spec_id),
-        ).fetchone()
-        if plan is None:
-            raise ValueError(f"parallel dispatch plan is not in the active run: {spec_id}")
-
-        groups = {str(row["parallel_group"] or "").strip() for row in ordered_rows}
-        if len(groups) != 1 or not next(iter(groups)):
-            raise ValueError("parallel dispatch tasks must have the same non-empty parallel_group")
-        parallel_group = next(iter(groups))
-        invalid_statuses = [
-            f"{row['task_id']}={row['status']}" for row in ordered_rows if row["status"] != "Pending"
-        ]
-        if invalid_statuses:
-            raise ValueError(
-                "parallel dispatch requires Pending tasks: " + ", ".join(invalid_statuses)
-            )
-        invalid_contracts = [
-            row["task_id"]
-            for row in ordered_rows
-            if row["execution_mode"] != "parallel" or row["executor_kind"] != "subagent"
-        ]
-        if invalid_contracts:
-            raise ValueError(
-                "parallel dispatch requires execution_mode=parallel and executor_kind=subagent: "
-                + ", ".join(invalid_contracts)
-            )
-
-        approval = execution_evidence.require_approval(conn, run)
-        task_item_ids = [row["item_id"] for row in ordered_rows]
-        item_placeholders = ", ".join("?" for _ in task_item_ids)
-        unmet_dependencies = conn.execute(
-            f"""
-            SELECT target.stable_id AS task_id,
-                   dependency.stable_id AS dependency_id,
-                   dependency.status AS dependency_status,
-                   dependency.run_id AS dependency_run_id
-            FROM task_dependencies td
-            JOIN items target ON target.id = td.task_item_id
-            JOIN items dependency ON dependency.id = td.dependency_item_id
-            WHERE td.task_item_id IN ({item_placeholders})
-              AND (dependency.run_id <> ? OR dependency.archived <> 0 OR dependency.status <> 'Completed')
-            ORDER BY target.stable_id, dependency.stable_id
-            """,
-            (*task_item_ids, run["id"]),
-        ).fetchall()
-        if unmet_dependencies:
-            details = ", ".join(
-                f"{row['task_id']}->{row['dependency_id']}({row['dependency_status']})"
-                for row in unmet_dependencies
-            )
-            raise ValueError(f"parallel dispatch has unmet dependencies: {details}")
-
-        active_executions = conn.execute(
-            f"""
-            SELECT i.stable_id AS task_id
-            FROM task_executions te
-            JOIN items i ON i.id = te.task_item_id
-            WHERE te.task_item_id IN ({item_placeholders})
-              AND te.state IN ('dispatched', 'running')
-            """,
-            tuple(task_item_ids),
-        ).fetchall()
-        if active_executions:
-            raise ValueError(
-                "task already has an active execution: "
-                + ", ".join(row["task_id"] for row in active_executions)
-            )
-
-        declared_scopes = [
-            (row["task_id"], owned_path)
-            for row in ordered_rows
-            for owned_path in parse_owned_paths(row["owned_paths_json"])
-        ]
-        active_scope_rows = conn.execute(
-            f"""
-            SELECT i.stable_id AS task_id, t.owned_paths_json
-            FROM task_executions te
-            JOIN execution_batches b ON b.id = te.batch_id
-            JOIN tasks t ON t.item_id = te.task_item_id
-            JOIN items i ON i.id = t.item_id
-            WHERE b.run_id = ?
-              AND te.state IN ('dispatched', 'running')
-              AND te.task_item_id NOT IN ({item_placeholders})
-            """,
-            (run["id"], *task_item_ids),
-        ).fetchall()
-        active_scopes = [
-            (row["task_id"], owned_path)
-            for row in active_scope_rows
-            for owned_path in parse_owned_paths(row["owned_paths_json"])
-        ]
-        scope_conflicts: list[str] = []
-        for index, (left_task, left_path) in enumerate(declared_scopes):
-            for right_task, right_path in declared_scopes[index + 1 :] + active_scopes:
-                if left_task != right_task and _owned_paths_overlap(left_path, right_path):
-                    scope_conflicts.append(
-                        f"{left_task}:{left_path} overlaps {right_task}:{right_path}"
-                    )
-        if scope_conflicts:
-            raise ValueError("owned path conflict: " + "; ".join(scope_conflicts))
+        ordered_rows = [by_id[key] for key in requested_task_ids]
+        issue = workflow_rules.batch_issue(state, ordered_rows)
+        if issue:
+            raise ValueError(issue)
+        parallel_group = ordered_rows[0]["parallel_group"].strip()
 
         now = utc_now()
         conn.execute(
@@ -2273,9 +1536,9 @@ def dispatch_tasks(
             ),
         )
         for row in ordered_rows:
-            task_metadata = metadata.get(row["task_id"], {})
+            task_metadata = metadata.get(row["stable_id"], {})
             custom_fields, custom_fields_changed = _dispatch_custom_fields_patch(
-                row["custom_fields_json"], task_metadata
+                row["custom_fields"], task_metadata
             )
             if custom_fields_changed:
                 updated = conn.execute(
@@ -2284,7 +1547,7 @@ def dispatch_tasks(
                     SET status = 'In Progress', custom_fields_json = ?, updated_at = ?
                     WHERE id = ? AND status = 'Pending'
                     """,
-                    (serialize_custom_fields(custom_fields), now, row["item_id"]),
+                    (serialize_custom_fields(custom_fields), now, row["id"]),
                 )
             else:
                 updated = conn.execute(
@@ -2293,15 +1556,15 @@ def dispatch_tasks(
                     SET status = 'In Progress', updated_at = ?
                     WHERE id = ? AND status = 'Pending'
                     """,
-                    (now, row["item_id"]),
+                    (now, row["id"]),
                 )
             if updated.rowcount != 1:
-                raise RuntimeError(f"task status changed during dispatch: {row['task_id']}")
-            update_task_timing(conn, int(row["item_id"]), "Pending", "In Progress", now=now)
+                raise RuntimeError(f"task status changed during dispatch: {row['stable_id']}")
+            update_task_timing(conn, int(row["id"]), "Pending", "In Progress", now=now)
             if custom_fields_changed:
                 refreshed_item = conn.execute(
                     "SELECT * FROM items WHERE id = ?",
-                    (row["item_id"],),
+                    (row["id"],),
                 ).fetchone()
                 refresh_item_fts(conn, refreshed_item)
             conn.execute(
@@ -2315,7 +1578,7 @@ def dispatch_tasks(
                 (
                     str(uuid.uuid4()),
                     resolved_batch_id,
-                    row["item_id"],
+                    row["id"],
                     str(task_metadata.get("executor_ref") or ""),
                     str(task_metadata.get("model") or ""),
                     str(task_metadata.get("reasoning_effort") or ""),
@@ -2430,6 +1693,10 @@ def settle_task_execution(
                 f"execution task is not In Progress: {row['task_id']}={row['task_status']}"
             )
 
+        workflow_rules.require_settlement(task_status, verification=verification, result=result,
+                                          blocker=blocker, next_action=next_action)
+        if task_status == "Completed":
+            execution_evidence.require_active_execution(conn, task_id=row["task_id"])
         resolved_verification = row["verification"] if verification is None else verification
         resolved_result = row["result"] if result is None else result
         resolved_blocker = row["blocker"] if blocker is None else blocker
@@ -2438,6 +1705,10 @@ def settle_task_execution(
             row["custom_fields_json"],
             custom_fields,
         )
+        if custom_fields and "SubAgent Model" in custom_fields:
+            current = parse_custom_fields(row["custom_fields_json"]).get("SubAgent Model")
+            if custom_fields["SubAgent Model"] != current:
+                raise ValueError("SubAgent Model is bound to the dispatched execution.")
         if task_status in ("Completed", "Skipped") and blocker is None:
             resolved_blocker = ""
         if task_status == "Completed" and next_action is None:
@@ -2536,6 +1807,7 @@ def cancel_execution_batch(
               te.task_item_id,
               i.stable_id AS task_id,
               i.status AS task_status,
+              i.custom_fields_json,
               t.goal,
               t.action,
               t.verification,
@@ -2611,13 +1883,15 @@ def cancel_execution_batch(
                 blocker=task_blocker,
                 next_action=task_next_action,
             )
+            fields = parse_custom_fields(row["custom_fields_json"])
+            clear_selection(fields)
             task_update = conn.execute(
                 """
                 UPDATE items
-                SET status = ?, body = ?, updated_at = ?
+                SET status = ?, body = ?, updated_at = ?, custom_fields_json = ?
                 WHERE id = ? AND status = 'In Progress'
                 """,
-                (task_status, body, now, row["task_item_id"]),
+                (task_status, body, now, serialize_custom_fields(fields), row["task_item_id"]),
             )
             if task_update.rowcount != 1:
                 raise RuntimeError(f"task changed during batch cancellation: {row['task_id']}")
@@ -2734,27 +2008,6 @@ def record_approval(
 
 
 
-def latest_approval(
-    conn: sqlite3.Connection,
-    *,
-    kind: str = DEFAULT_APPROVAL_KIND,
-    run_id: str | None = None,
-) -> sqlite3.Row | None:
-    run = conn.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone() if run_id else active_run(conn)
-    if not run:
-        return None
-    return conn.execute(
-        """
-        SELECT *
-        FROM approvals
-        WHERE run_id = ? AND kind = ?
-        ORDER BY decided_at DESC, id DESC
-        LIMIT 1
-        """,
-        (run["id"], kind),
-    ).fetchone()
-
-
 def approval_status(
     conn: sqlite3.Connection,
     *,
@@ -2841,6 +2094,9 @@ def next_stable_id(conn: sqlite3.Connection, kind: str, prefix: str) -> str:
 
 
 def refresh_item_fts(conn: sqlite3.Connection, item: sqlite3.Row) -> None:
+    # Invalidate just the generation stamp in the same transaction as the
+    # searchable text. Per-item hashes remain available for incremental reuse.
+    conn.execute("DELETE FROM meta WHERE key='onnx_embedding_source_hash'")
     conn.execute("DELETE FROM items_fts WHERE rowid = ?", (item["id"],))
     conn.execute(
         "INSERT INTO items_fts(rowid, stable_id, kind, title, body) VALUES(?, ?, ?, ?, ?)",
@@ -2867,6 +2123,7 @@ def record_event(
     payload: dict[str, Any] | None = None,
     message: str = "",
     run_id: str | None = None,
+    commit: bool = True,
 ) -> None:
     run = require_run_owner(conn, run_id) if run_id else active_run(conn)
     conn.execute(
@@ -2885,7 +2142,8 @@ def record_event(
             utc_now(),
         ),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def validate_discard_confirmation(*, run_id: str, confirmed: bool, confirmation_run_id: str) -> None:
@@ -3051,23 +2309,31 @@ def discard_run(
         raise
 
 
-def archive_active_run(conn: sqlite3.Connection, *, slug: str, summary: str = "", memory_review_enabled: bool = True) -> sqlite3.Row:
-    # Hold the writer lock across eligibility and mutation, including queued activation.
-    owns_transaction = not conn.in_transaction
-    if owns_transaction:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        return _archive_active_run(conn, slug=slug, summary=summary, memory_review_enabled=memory_review_enabled)
-    except BaseException:
-        if owns_transaction:
-            conn.rollback()
-        raise
+class StaleRunError(ValueError):
+    """The requested RUN is no longer active for this connection's owner."""
 
 
-def _archive_active_run(conn: sqlite3.Connection, *, slug: str, summary: str, memory_review_enabled: bool) -> sqlite3.Row:
+def require_expected_run(conn: sqlite3.Connection, expected_run_id: str) -> sqlite3.Row:
+    """Check identity under the same lock as the transition, including retries."""
+    if not conn.in_transaction:
+        raise RuntimeError("RUN transitions require a transaction")
     run = active_run(conn)
-    if not run:
-        raise ValueError("no active workflow run to archive")
+    if not isinstance(expected_run_id, str) or not expected_run_id.strip() or not run or run["id"] != expected_run_id:
+        raise StaleRunError("stale_run: expected_run_id must match the active run")
+    return run
+
+
+def archive_active_run(
+    conn: sqlite3.Connection, *, expected_run_id: str, slug: str, summary: str = "",
+    memory_review_enabled: bool = True,
+) -> sqlite3.Row:
+    with write_transaction(conn):
+        run = require_expected_run(conn, expected_run_id)
+        return _archive_run(conn, run, slug=slug, summary=summary, memory_review_enabled=memory_review_enabled)
+
+
+def _archive_run(conn: sqlite3.Connection, run: sqlite3.Row, *, slug: str, summary: str,
+                 memory_review_enabled: bool) -> sqlite3.Row:
     execution_state = active_execution_state(conn, run_id=str(run["id"]))
     if execution_state["active_batches"]:
         raise ValueError(
@@ -3078,7 +2344,7 @@ def _archive_active_run(conn: sqlite3.Connection, *, slug: str, summary: str, me
     if memory_review_enabled:
         from . import recall
         review = recall.review_state(conn, str(run["id"]))
-        if review["status"] in ("review_required", "failed", "partial"):
+        if review["status"] in workflow_rules.REVIEW_PENDING:
             raise ValueError("memory review pending: call tapl_finish_run with expected_run_id and corrected memory_candidates for the same slot (one retry), or memory_review={decision:'skip',reason:'concise reason'}; inspect memory before archiving")
 
     archive_id = utc_now().replace(":", "").replace("+0000", "Z") + "-" + slug + "-" + str(run["id"])
@@ -3102,7 +2368,6 @@ def _archive_active_run(conn: sqlite3.Connection, *, slug: str, summary: str, me
         conn,
         preferred_group_id=str(run["split_group_id"] or ""),
     )
-    conn.commit()
     return conn.execute("SELECT * FROM archives WHERE id = ?", (archive_id,)).fetchone()
 
 
@@ -3155,14 +2420,18 @@ def active_execution_state(
 
 
 def status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
-                   events_limit: int = 12) -> dict[str, Any]:
-    """Read one consistent snapshot without committing a caller's transaction."""
+                   events_limit: int = 12, decision_only: bool = False) -> dict[str, Any]:
+    """Read one consistent snapshot without committing a caller's transaction.
+
+    Decision snapshots retain validation and routing inputs, with ID-only
+    findings and no timing, history, references or workspace inventory.
+    """
 
     if conn.in_transaction:
-        return _status_payload(conn, run_id=run_id, events_limit=events_limit)
+        return _status_payload(conn, run_id=run_id, events_limit=events_limit, decision_only=decision_only)
     conn.execute("BEGIN")
     try:
-        state = _status_payload(conn, run_id=run_id, events_limit=events_limit)
+        state = _status_payload(conn, run_id=run_id, events_limit=events_limit, decision_only=decision_only)
         conn.commit()
         return state
     except BaseException:
@@ -3171,7 +2440,7 @@ def status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
 
 
 def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
-                    events_limit: int = 12) -> dict[str, Any]:
+                    events_limit: int = 12, decision_only: bool = False) -> dict[str, Any]:
     exact_run = run_id is not None
     run = (conn.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
            if run_id is not None else active_run(conn))
@@ -3198,10 +2467,19 @@ def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
             dependency_ids.setdefault(int(row["task_item_id"]), []).append(
                 str(row["dependency_id"])
             )
+        timings = {} if decision_only else {
+            row["task_item_id"]: row for row in conn.execute(
+                "SELECT tt.* FROM task_timing tt JOIN items i ON i.id = tt.task_item_id "
+                "WHERE i.run_id = ? AND i.kind = 'task'", (run_id,),
+            )
+        }
+        # Plan validation also checks the rendered body. Task validation uses
+        # the structured fields and custom selection metadata.
+        item_fields = "i.id, i.stable_id, i.title, i.status, i.archived, i.custom_fields_json"
         for row in conn.execute(
-            """
+            f"""
             SELECT
-              i.*,
+              {item_fields if decision_only else 'i.*'},
               t.spec_id,
               t.goal,
               t.action,
@@ -3223,15 +2501,16 @@ def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
             task_counts[row["status"]] = task_counts.get(row["status"], 0) + 1
             task = row_to_dict(row)
             task["depends_on"] = dependency_ids.get(int(row["id"]), [])
-            task["execution_timing"] = task_execution_timing(conn, int(row["id"]), as_of=as_of)
+            if not decision_only:
+                task["execution_timing"] = _execution_timing(timings.get(row["id"]), as_of=as_of)
             tasks.append(task)
 
         plans = [
             row_to_dict(row)
             for row in conn.execute(
-                """
+                f"""
                 SELECT
-                  i.*,
+                  {item_fields + ', i.body' if decision_only else 'i.*'},
                   p.plan_id,
                   p.summary,
                   p.objective,
@@ -3254,26 +2533,16 @@ def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
         findings = [
             row_to_dict(row)
             for row in conn.execute(
-                "SELECT * FROM items WHERE run_id = ? AND kind = 'finding' ORDER BY stable_id",
+                f"SELECT {'id' if decision_only else '*'} FROM items "
+                "WHERE run_id = ? AND kind = 'finding' ORDER BY stable_id",
                 (run_id,),
             )
         ]
 
-    archives = list_archives(conn, limit=8)
     queued = queued_runs(conn)
     if exact_run:
         queued = [other for other in queued if run and run["split_group_id"]
                   and other["split_group_id"] == run["split_group_id"]]
-    archive_count = int(conn.execute("SELECT COUNT(*) FROM archives").fetchone()[0])
-    recent_events = [
-        row_to_dict(row)
-        for row in conn.execute(
-            "SELECT * FROM events WHERE session_id = ?" + (" AND run_id = ?" if exact_run else "")
-            + " ORDER BY id DESC LIMIT ?",
-            (connection_session_id(conn), run_id, events_limit) if exact_run
-            else (connection_session_id(conn), events_limit),
-        )
-    ]
     incomplete = sum(task_counts[status] for status in ("Pending", "In Progress", "Blocked"))
     execution_state = active_execution_state(conn, run_id=run_id)
     executions_by_task = {
@@ -3284,14 +2553,10 @@ def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
         task["active_execution"] = executions_by_task.get(str(task.get("stable_id") or ""))
 
     from . import recall, run_references
-    return {
+    state = {
         "session_id": connection_session_id(conn),
         "memory_review": recall.review_state(conn, run_id),
-        "schema": get_meta(conn),
         "active_run": workflow_run_to_dict(run),
-        "references": run_references.read(conn, run_id),
-        "reference_limits": run_references.limits(),
-        "active_runs": active_runs(conn),
         "queued_runs": queued,
         "approvals": {
             DEFAULT_APPROVAL_KIND: approval_status(conn, kind=DEFAULT_APPROVAL_KIND, run_id=run_id),
@@ -3302,10 +2567,31 @@ def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
         "tasks": tasks,
         **execution_state,
         "findings": findings,
-        "archives": archives,
-        "archive_count": archive_count,
-        "recent_events": recent_events,
     }
+    if decision_only:
+        return state
+    return {
+        **state,
+        "schema": get_meta(conn),
+        "references": run_references.read(conn, run_id),
+        "reference_limits": run_references.limits(),
+        "active_runs": active_runs(conn),
+        "archives": list_archives(conn, limit=8),
+        "archive_count": int(conn.execute("SELECT COUNT(*) FROM archives").fetchone()[0]),
+        "recent_events": recent_events(conn, run_id=run_id if exact_run else None, limit=events_limit),
+    }
+
+
+def recent_events(conn: sqlite3.Connection, *, run_id: str | None = None, limit: int = 12) -> list[dict[str, Any]]:
+    if limit <= 0:
+        return []
+    owner = connection_session_id(conn)
+    rows = conn.execute(
+        "SELECT * FROM events WHERE session_id = ?" + (" AND run_id = ?" if run_id else "")
+        + " ORDER BY id DESC LIMIT ?",
+        (owner, run_id, limit) if run_id else (owner, limit),
+    )
+    return observations.recent(conn, [dict(row) for row in rows], run_id=run_id, limit=limit)
 
 
 def run_snapshot(conn: sqlite3.Connection, run_id: str) -> dict[str, Any] | None:
@@ -3326,9 +2612,8 @@ def run_snapshot(conn: sqlite3.Connection, run_id: str) -> dict[str, Any] | None
             conn.rollback()
 
 
-def record_library(conn: sqlite3.Connection, *, query: str, run_id: str | None,
-                   limit: int) -> dict[str, Any]:
-    """Filter before counting/paging; LIKE metacharacters are literal text."""
+def _record_filter(query: str, run_id: str | None) -> tuple[str, list[str]]:
+    """LIKE metacharacters in record searches are literal text."""
     clauses, params = [], []
     if run_id is not None:
         clauses.append("i.run_id = ?")
@@ -3338,24 +2623,59 @@ def record_library(conn: sqlite3.Connection, *, query: str, run_id: str | None,
         clauses.append("(i.title LIKE ? ESCAPE '\\' OR i.body LIKE ? ESCAPE '\\' OR i.stable_id LIKE ? ESCAPE '\\')")
         params.extend([f"%{literal}%"] * 3)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return where, params
+
+
+def record_keys(conn: sqlite3.Connection, query: str, limit: int) -> sqlite3.Cursor:
+    """Stream only sort keys and IDs for a federated page in this read snapshot."""
+    where, params = _record_filter(query, None)
+    return conn.execute("SELECT i.updated_at, i.id FROM items i" + where
+                        + " ORDER BY i.updated_at DESC, i.run_id, i.id LIMIT ?", [*params, limit])
+
+
+def record_library(conn: sqlite3.Connection, *, query: str, run_id: str | None,
+                   limit: int, offset: int = 0, compact: bool = False, viewer_groups: bool = False,
+                   page_ids: list[int] | None = None) -> dict[str, Any]:
+    """Hydrate only the requested records, but count matches before pagination."""
+    where, params = _record_filter(query, run_id)
     owns_transaction = not conn.in_transaction
     if owns_transaction:
         conn.execute("BEGIN")
     try:
+        # Keep large bodies and custom fields out of the sort. Federated callers
+        # have already merged keys across sources in the same read transactions.
+        if page_ids is None:
+            page_ids = [row["id"] for row in conn.execute(
+                "SELECT i.id FROM items i" + where
+                + " ORDER BY i.updated_at DESC, i.run_id, i.id LIMIT ? OFFSET ?", [*params, limit, offset])]
+        records = []
+        if page_ids:
+            rows = conn.execute("SELECT i.*, 0.0 AS score FROM items i WHERE i.id IN ("
+                                + ",".join("?" for _ in page_ids) + ") ORDER BY i.updated_at DESC, i.run_id, i.id", page_ids)
+            records = [{**search_row(row, "text"), "updated_at": row["updated_at"]} for row in rows]
+
+        # A compact client only needs counts for groups on its page. The Viewer
+        # also needs off-page and empty groups so users can open their source RUNs.
+        group_ids = {run_id} if run_id is not None else {record["run_id"] for record in records}
+        if compact:
+            total = conn.execute("SELECT COUNT(*) FROM items i" + where, params).fetchone()[0]
+            if not group_ids:
+                return {"records": records, "runs": [], "total": total}
+            where += (" AND " if where else " WHERE ") + "i.run_id IN (" + ",".join("?" for _ in group_ids) + ")"
+            params.extend(group_ids)
         counts = {row["run_id"]: int(row["count"]) for row in conn.execute(
             "SELECT i.run_id, COUNT(*) AS count FROM items i" + where + " GROUP BY i.run_id", params)}
-        rows = conn.execute("SELECT i.*, 0.0 AS score FROM items i" + where
-                            + " ORDER BY i.updated_at DESC, i.run_id, i.id LIMIT ?", [*params, limit])
-        records = [{**search_row(row, "text"), "updated_at": row["updated_at"]} for row in rows]
-        # Keep empty RUNs discoverable when the library is unfiltered.
-        runs = []
-        for row in conn.execute("SELECT * FROM workflow_runs ORDER BY created_at DESC, id"):
-            if run_id is not None and row["id"] != run_id:
-                continue
-            if query and row["id"] not in counts:
-                continue
-            runs.append({**workflow_run_to_dict(row), "record_count": counts.get(row["id"], 0)})
-        return {"records": records, "runs": runs, "total": sum(counts.values())}
+        if not compact:
+            total = sum(counts.values())
+        columns = _RECORD_RUN_COLUMNS if compact or viewer_groups else "*"
+        sql = f"SELECT {columns} FROM workflow_runs"
+        selectors = list(group_ids) if compact or run_id is not None else []
+        if selectors:
+            sql += " WHERE id IN (" + ",".join("?" for _ in selectors) + ")"
+        runs = [{**workflow_run_to_dict(row), "record_count": counts.get(row["id"], 0)}
+                for row in conn.execute(sql + " ORDER BY created_at DESC, id", selectors)
+                if compact or not query or row["id"] in counts]
+        return {"records": records, "runs": runs, "total": total}
     finally:
         if owns_transaction:
             conn.rollback()
@@ -3550,6 +2870,18 @@ def active_task_count(conn: sqlite3.Connection) -> int:
     return int(row["count"])
 
 
+def _identifier_pattern(query: str) -> re.Pattern[str] | None:
+    if not re.fullmatch(r"(?:--[A-Za-z0-9]+|[A-Za-z0-9]+[._-][A-Za-z0-9]+)(?:[._-][A-Za-z0-9]+)*", query):
+        return None
+    return re.compile(r"(?<![\w-])" + re.escape(query) + r"(?![\w-])", re.ASCII | re.IGNORECASE)
+
+
+def _matches_identifier(row: sqlite3.Row, pattern: re.Pattern[str]) -> bool:
+    return any(pattern.search(row[field] or "") for field in ("stable_id", "title", "body", "raw_text")) or bool(
+        pattern.search(custom_fields_search_text(row["custom_fields_json"]))
+    )
+
+
 def search_bm25(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[dict[str, Any]]:
     fts_queries = build_fts_queries(query)
     if not fts_queries:
@@ -3557,8 +2889,15 @@ def search_bm25(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[d
 
     results: list[dict[str, Any]] = []
     seen_ids: set[int] = set()
-    # Tiers are ordered from strictest to broadest; BM25 ranks within each tier.
-    for fts_query in fts_queries:
+    # FTS tokenization loses punctuation. Check the literal phrase before
+    # truncating so a higher-scoring "export archive" cannot hide "export-archive".
+    literal = query.strip()
+    identifier = _identifier_pattern(literal)
+    tiers: list[tuple[str, re.Pattern[str] | None]] = [(fts_query, None) for fts_query in fts_queries]
+    if identifier:
+        # Keep a final Korean particle (e.g. expected_run_id를) in the candidate set.
+        tiers.insert(0, (f'"{literal}"*', identifier))
+    for fts_query, pattern in tiers:
         rows = conn.execute(
             """
             -- items_fts columns: stable_id, kind, title, body
@@ -3566,34 +2905,46 @@ def search_bm25(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[d
             FROM items_fts
             JOIN items i ON i.id = items_fts.rowid
             WHERE items_fts MATCH ?
-            ORDER BY score
+            ORDER BY score, i.id
             LIMIT ?
             """,
-            (fts_query, limit),
-        ).fetchall()
+            (fts_query, -1 if pattern and limit > 0 else limit),
+        )
         for row in rows:
-            if row["id"] in seen_ids:
+            if row["id"] in seen_ids or (pattern and not _matches_identifier(row, pattern)):
                 continue
             seen_ids.add(row["id"])
             results.append(search_row(row, "bm25"))
+            if pattern:
+                results[-1]["exact_identifier"] = True
             if len(results) == limit:
                 return results
     return results
 
 
 def search_word(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[dict[str, Any]]:
-    like = f"%{query}%"
+    identifier = _identifier_pattern(query.strip())
+    like = "%" + (query.strip().replace("_", "!_") if identifier else query.replace("!", "!!")) + "%"
     rows = conn.execute(
         """
         SELECT *, 0.0 AS score
         FROM items
-        WHERE title LIKE ? OR body LIKE ? OR raw_text LIKE ? OR custom_fields_json LIKE ? OR stable_id LIKE ?
+        WHERE title LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!' OR raw_text LIKE ? ESCAPE '!'
+           OR custom_fields_json LIKE ? ESCAPE '!' OR stable_id LIKE ? ESCAPE '!'
         ORDER BY updated_at DESC
         LIMIT ?
         """,
-        (like, like, like, like, like, limit),
-    ).fetchall()
-    return [search_row(row, "word") for row in rows]
+        (like, like, like, like, like, -1 if identifier and limit > 0 else limit),
+    )
+    exact, partial = [], []
+    for row in rows:
+        if identifier and _matches_identifier(row, identifier):
+            exact.append({**search_row(row, "word"), "exact_identifier": True})
+            if len(exact) == limit:
+                break
+        elif len(partial) < limit:
+            partial.append(search_row(row, "word"))
+    return (exact + partial)[:limit]
 
 
 def build_fts_query(query: str) -> str:

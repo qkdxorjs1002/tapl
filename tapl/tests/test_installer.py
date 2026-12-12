@@ -160,7 +160,7 @@ class CurlShInstallerTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
-        self.base = Path(self.temporary_directory.name)
+        self.base = Path(self.temporary_directory.name).resolve()
         self.install_root = self.base / "data" / "tapl"
         self.bin_dir = self.base / "bin"
         self.home = self.base / "home"
@@ -169,6 +169,18 @@ class CurlShInstallerTests(unittest.TestCase):
         self.manifest_path = self.fixture_dir / "taplctl-install-manifest.json"
         self.fixture_dir.mkdir()
         self.stub_dir.mkdir()
+        self.setup_log = self.base / "semantic.log"
+        self.semantic_wheel = self.fixture_dir / "fixture_semantic-1.0-py3-none-any.whl"
+        self._write_wheel(
+            self.semantic_wheel,
+            "fixture_semantic-1.0.dist-info",
+            {
+                "fixture_semantic.py": "ready = True\n",
+                "fixture_semantic-1.0.dist-info/METADATA": (
+                    "Metadata-Version: 2.1\nName: fixture-semantic\nVersion: 1.0\n"
+                ),
+            },
+        )
         self._write_command_stubs()
 
     def tearDown(self) -> None:
@@ -275,7 +287,19 @@ exec "$TAPL_TEST_REAL_PYTHON" "$@"
         path.chmod(0o755)
         return path
 
-    def build_wheel(self, version: str) -> tuple[Path, str]:
+    def _write_wheel(self, path: Path, dist_info: str, files: dict[str, str]) -> None:
+        files[f"{dist_info}/WHEEL"] = (
+            "Wheel-Version: 1.0\n"
+            "Generator: installer-test\n"
+            "Root-Is-Purelib: true\n"
+            "Tag: py3-none-any\n"
+        )
+        files[f"{dist_info}/RECORD"] = "".join(f"{name},,\n" for name in files)
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as wheel:
+            for name, contents in files.items():
+                wheel.writestr(name, contents)
+
+    def build_wheel(self, version: str, *, legacy: bool = False) -> tuple[Path, str]:
         """Build a deliberately tiny valid pure-Python wheel without tooling."""
 
         filename = f"taplctl-{version}-py3-none-any.whl"
@@ -295,20 +319,30 @@ exec "$TAPL_TEST_REAL_PYTHON" "$@"
                 "Metadata-Version: 2.1\n"
                 "Name: taplctl\n"
                 f"Version: {version}\n"
-            ),
-            f"{dist_info}/WHEEL": (
-                "Wheel-Version: 1.0\n"
-                "Generator: installer-test\n"
-                "Root-Is-Purelib: true\n"
-                "Tag: py3-none-any\n"
+                "Provides-Extra: semantic\n"
+                'Requires-Dist: fixture-semantic==1.0; extra == "semantic"\n'
             ),
             f"{dist_info}/entry_points.txt": "[console_scripts]\ntaplctl = taplctl.cli:main\n",
         }
-        files[f"{dist_info}/RECORD"] = "".join(f"{name},,\n" for name in files)
-        with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as wheel:
-            for name, contents in files.items():
-                wheel.writestr(name, contents)
+        if not legacy:
+            files["taplctl/semantic_setup.py"] = """\
+import os
+import sys
+from pathlib import Path
 
+assert sys.flags.isolated and sys.flags.dont_write_bytecode
+with Path(os.environ["TAPL_TEST_SETUP_LOG"]).open("a") as log:
+    print(sys.prefix, file=log)
+try:
+    import fixture_semantic
+except ImportError:
+    raise SystemExit(2)
+if os.environ.get("TAPL_TEST_NATIVE_FAILURE"):
+    raise SystemExit(2)
+if os.environ.get("TAPL_TEST_MODEL_FAILURE") and "--check-deps" not in sys.argv:
+    raise SystemExit(3)
+"""
+        self._write_wheel(wheel_path, dist_info, files)
         return wheel_path, hashlib.sha256(wheel_path.read_bytes()).hexdigest()
 
     def write_manifest(self, version: str, wheel: Path, sha256: str) -> None:
@@ -324,10 +358,15 @@ exec "$TAPL_TEST_REAL_PYTHON" "$@"
 
     def installer_environment(self, **overrides: str) -> dict[str, str]:
         environment = os.environ.copy()
+        environment.pop("TAPL_INSTALL_SEMANTIC", None)
         environment.update(
             {
                 "PATH": str(self.stub_dir) + os.pathsep + environment.get("PATH", ""),
                 "HOME": str(self.home),
+                "PIP_CONFIG_FILE": os.devnull,
+                "PIP_NO_INDEX": "1",
+                "PIP_FIND_LINKS": str(self.fixture_dir),
+                "TAPL_TEST_SETUP_LOG": str(self.setup_log),
                 "TAPL_INSTALL_ROOT": str(self.install_root),
                 "TAPL_BIN_DIR": str(self.bin_dir),
                 "TAPL_INSTALL_MANIFEST_URL": MANIFEST_URL,
@@ -406,6 +445,8 @@ exec "$TAPL_TEST_REAL_PYTHON" "$@"
 
     def test_first_install_and_repeated_manifest_install_are_safe(self) -> None:
         metadata = self.install_initial_release()
+        self.assertIs(metadata["semantic"], True)
+        self.assertNotIn("semantic_opt_out", metadata)
         link_path = self.bin_dir / "taplctl"
         original_venv = metadata["venv"]
         original_link = os.readlink(link_path)
@@ -419,11 +460,100 @@ exec "$TAPL_TEST_REAL_PYTHON" "$@"
         self.assertIn("Workflow hooks were not installed automatically", repeated.stdout)
         self.assertFalse((self.home / ".codex").exists())
         repeated_metadata = self.assert_active_release("1.0.0")
+        self.assertIs(repeated_metadata["semantic"], True)
+        self.assertEqual(self.setup_log.read_text().splitlines(), [original_venv, original_venv])
+        self.assertEqual(
+            (self.base / "curl.log").read_text().splitlines(),
+            [MANIFEST_URL, metadata["wheel_url"], MANIFEST_URL],
+        )
         self.assertEqual(repeated_metadata["venv"], original_venv)
         self.assertEqual(os.readlink(link_path), original_link)
         self.assertEqual(
             sorted(path.name for path in (self.install_root / "versions").iterdir()), original_versions
         )
+
+    def test_missing_extras_fall_back_to_base_and_retry_on_rerun(self) -> None:
+        self.semantic_wheel.unlink()
+        result = self.install_release("1.0.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("warning: could not install semantic dependencies", result.stderr)
+        self.assertIn("text search", result.stderr)
+        base = self.assert_active_release("1.0.0")
+        self.assertIs(base["semantic"], False)
+        self.assertNotIn("semantic_opt_out", base)
+
+        repeated = self.run_installer()
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(self.assert_active_release("1.0.0")["venv"], base["venv"])
+        self.assertEqual(list((self.install_root / "versions").iterdir()), [Path(str(base["venv"]))])
+
+    def test_missing_packages_are_repaired_without_mutating_the_active_env(self) -> None:
+        initial = self.install_initial_release()
+        old_env = Path(str(initial["venv"]))
+        dependency = next(old_env.glob("lib/python*/site-packages/fixture_semantic.py"))
+        dependency.unlink()
+
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        repaired = self.assert_active_release("1.0.0")
+        self.assertIs(repaired["semantic"], True)
+        self.assertNotEqual(repaired["venv"], initial["venv"])
+        self.assertFalse(dependency.exists())
+        self.assertEqual(self.setup_log.read_text().splitlines(), [str(old_env), str(old_env), repaired["venv"]])
+
+    def test_native_import_failure_leaves_a_clean_base_install(self) -> None:
+        failed = self.install_release("1.0.0", TAPL_TEST_NATIVE_FAILURE="1")
+        self.assertEqual(failed.returncode, 0, failed.stderr)
+        self.assertIn("warning: could not install semantic dependencies", failed.stderr)
+        base = self.assert_active_release("1.0.0")
+        self.assertIs(base["semantic"], False)
+        self.assertFalse(list(Path(str(base["venv"])).rglob("fixture_semantic.py")))
+
+    def test_model_failure_keeps_packages_and_retries_in_the_same_env(self) -> None:
+        failed = self.install_release("1.0.0", TAPL_TEST_MODEL_FAILURE="1")
+        self.assertEqual(failed.returncode, 0, failed.stderr)
+        self.assertIn("warning: semantic model setup failed", failed.stderr)
+        metadata = self.assert_active_release("1.0.0")
+        self.assertIs(metadata["semantic"], True)
+        repeated = self.run_installer(TAPL_TEST_FAIL_VENV="1")
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertNotIn("semantic model setup failed", repeated.stderr)
+        self.assertEqual(self.setup_log.read_text().splitlines(), [metadata["venv"]] * 2)
+
+    def test_explicit_opt_out_persists_until_overridden(self) -> None:
+        result = self.install_release("1.0.0", TAPL_INSTALL_SEMANTIC="0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        upgraded = self.install_release("1.1.0")
+        self.assertEqual(upgraded.returncode, 0, upgraded.stderr)
+        metadata = self.assert_active_release("1.1.0")
+        self.assertIs(metadata["semantic"], False)
+        self.assertIs(metadata["semantic_opt_out"], True)
+        self.assertFalse(self.setup_log.exists())
+        self.assertFalse(list(Path(str(metadata["venv"])).rglob("fixture_semantic.py")))
+
+        enabled = self.run_installer(TAPL_INSTALL_SEMANTIC="1")
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        metadata = self.assert_active_release("1.1.0")
+        self.assertIs(metadata["semantic"], True)
+        self.assertNotIn("semantic_opt_out", metadata)
+
+    def test_legacy_base_metadata_does_not_disable_auto_install(self) -> None:
+        result = self.install_release("1.0.0", TAPL_INSTALL_SEMANTIC="0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        old = self.installed_metadata()
+        del old["semantic_opt_out"]
+        (self.install_root / "install.json").write_text(json.dumps(old), encoding="utf-8")
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIs(self.assert_active_release("1.0.0")["semantic"], True)
+
+    def test_legacy_wheel_without_setup_helper_still_installs(self) -> None:
+        wheel, sha256 = self.build_wheel("1.0.0", legacy=True)
+        self.write_manifest("1.0.0", wheel, sha256)
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("warning: could not verify semantic search", result.stderr)
+        self.assert_active_release("1.0.0")
 
     def test_new_manifest_version_updates_the_active_release(self) -> None:
         old_metadata = self.install_initial_release("1.0.0")
@@ -507,6 +637,7 @@ exec "$TAPL_TEST_REAL_PYTHON" "$@"
             downgrade.stdout,
         )
         self.assertEqual(curl_log.read_text(encoding="utf-8").splitlines(), [MANIFEST_URL])
+        self.assertEqual(len(self.setup_log.read_text().splitlines()), 1)
         self.assert_existing_installation_is_preserved(preserved_metadata, preserved_link)
         self.assertEqual(
             sorted(path.name for path in (self.install_root / "versions").iterdir()),

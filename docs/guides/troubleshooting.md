@@ -44,12 +44,13 @@ taplctl config get
 
 | Symptom | Check and remedy |
 | --- | --- |
-| Semantic search falls back to BM25 | Inspect effective search settings and optional semantic dependencies. Use [Search](search.md) for indexing and provider checks. Full-text search does not require the semantic extra. |
+| Semantic search falls back to BM25 | Run `taplctl doctor` and `taplctl reindex --dry-run --json`. If dependencies are missing, rerun the [installer](../getting-started/installation.md). Check the model download connection and cache permissions, then run `taplctl reindex` to process pending records. See [Search](search.md). |
 | `searchd` is unavailable on Windows | Use the local semantic provider with optional dependencies, or BM25. The daemon requires Unix sockets. |
 | Current work seems missing through MCP | Pass the same hook `session_id` on every call. Codex omission selects the isolated legacy namespace; Claude Code requires the exact `claude-code:` hook owner and rejects omission even for reads. An MCP transport connection is not the conversation identity. |
 | A task cannot start or dispatch | Inspect `tapl_get_next` recommendations and `tapl_validate_state` errors. Confirm the plan, execution approval, completed dependencies, and non-overlapping ownership for parallel tasks. |
 | Parallel completion rejects an execution | Use the exact `execution_id` returned by the active dispatch manifest. After interruption, recover or cancel the original batch before retrying. |
-| Finishing returns `review_required` | Complete memory review for the active RUN, then archive separately. Use `expected_run_id` with memory arguments; see [Associative memory](memory.md). |
+| Finishing returns `review_required` | Complete memory review for the active RUN, then archive separately. Use the same `expected_run_id` for both calls. See [Associative memory](memory.md). |
+| Finish or archive returns `stale_run` | Look up the original RUN with `tapl_get_run`. Keep its ID when retrying. Reconnect older MCP clients after adding the required `expected_run_id` to both calls. See the [MCP reference](../reference/mcp.md). |
 | A memory edit reports a revision conflict | Read the current memory, review the changed content, then use its current `expected_revision` only under the explicit user request. |
 
 Do not fix lifecycle errors by deleting the database or changing another session's identity. Preserve the concrete blocker and next action in the task. [Workflow](../concepts/workflow.md) and the [MCP reference](../reference/mcp.md) explain valid transitions.

@@ -1,0 +1,88 @@
+name: Pull request checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests and distributions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tapl
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --extra test --extra semantic --python 3.13
+      - run: uv run --no-sync python -m pytest -q tests
+      - name: Build wheel and source distribution
+        run: uv build --out-dir "$RUNNER_TEMP/dist"
+      - name: Exercise both installs outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+          tests="$RUNNER_TEMP/installed-tests"
+          mkdir -p "$tests"
+          tar -xzf "$dist"/taplctl-*.tar.gz -C "$tests" --strip-components=1
+          cd "$tests"
+          for archive in "$dist"/taplctl-*.whl "$dist"/taplctl-*.tar.gz; do
+            venv="$RUNNER_TEMP/venv-$(basename "$archive")"
+            uv venv --python 3.13 "$venv"
+            uv pip install --python "$venv/bin/python" "${archive}[test]"
+            "$venv/bin/taplctl" --version
+            "$venv/bin/python" -I -m pytest --import-mode=importlib -q tests
+          done
+
+  viewer:
+    name: Viewer host, VSIX and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+      - run: uv --directory ../tapl sync --frozen --python 3.13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:host
+      - run: pnpm exec tsc -p tsconfig.webview.json
+      - run: pnpm run compile
+      - name: Package and verify Viewer runtime files
+        run: |
+          pnpm exec vsce package --no-dependencies --out "$RUNNER_TEMP/viewer.vsix"
+          python ../.github/scripts/verify_viewer_package.py "$RUNNER_TEMP/viewer.vsix"
+      - name: Run isolated headless Chrome suites serially
+        env:
+          TAPL_PYTHON: ${{ github.workspace }}/tapl/.venv/bin/python
+          HOME: ${{ runner.temp }}/viewer-home
+          USERPROFILE: ${{ runner.temp }}/viewer-home
+          CODEX_HOME: ${{ runner.temp }}/viewer-home/.codex
+          TMPDIR: ${{ runner.temp }}/viewer-tmp
+        run: |
+          mkdir -p "$CODEX_HOME" "$TMPDIR"
+          CHROME_PATH="$(command -v google-chrome)"
+          export CHROME_PATH
+          node --test --test-concurrency=1 tests/browser/*.cjs

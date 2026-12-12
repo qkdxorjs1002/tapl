@@ -65,8 +65,8 @@ def test_worker_rechecks_a_model_selected_just_after_publication(tmp_path, legac
     path, config_path = legacy_index
     real_reindex = embeddings.reindex
 
-    def reindex(conn, *, model, should_publish):
-        result = real_reindex(conn, model=model, should_publish=should_publish)
+    def reindex(conn, *, model, should_publish, cached_only):
+        result = real_reindex(conn, model=model, should_publish=should_publish, cached_only=cached_only)
         assert result["ok"]
         if model == KOEN:
             write_config(config_path, model=MULTILINGUAL)
@@ -135,3 +135,71 @@ def test_worker_failure_leaves_previous_index_and_can_retry(tmp_path, legacy_ind
         assert db.get_meta(conn)["embedding_model"] == "legacy-model"
     monkeypatch.setattr(embeddings, "_local_model", lambda *_: SimpleNamespace(encode=lambda texts, query: [VECTOR] * len(texts)))
     assert auto_reindex._rebuild(path, tmp_path, None)
+
+
+def test_cached_first_index_and_changed_records_do_not_download(tmp_path, monkeypatch):
+    pytest.importorskip("sqlite_vec")
+    path = db.default_db_path(tmp_path)
+    with closing(db.connect(path)) as conn:
+        db.upsert_item(conn, kind="finding", stable_id="FINDING-001", title="Old")
+    monkeypatch.setattr(embeddings, "dependency_status", lambda: {"sqlite_vec": True})
+    monkeypatch.setattr(embedding_model, "_download_file", lambda *a: pytest.fail("download"))
+    monkeypatch.setenv("TAPL_MODEL_CACHE", str(tmp_path / "cache"))
+    assert not auto_reindex._needs_update(path, KOEN)
+    for file in embedding_model.model_paths(KOEN, embedding_model.cache_root()):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"corrupt")
+    assert not auto_reindex._rebuild(path, tmp_path, None)
+    encoded = []
+
+    def local(model, root, *, allow_download):
+        assert not allow_download
+        return SimpleNamespace(encode=lambda texts, query: encoded.extend(texts) or [VECTOR] * len(texts))
+
+    monkeypatch.setattr(embedding_model, "Encoder", local)
+    assert auto_reindex._rebuild(path, tmp_path, None)
+    assert not auto_reindex._needs_update(path, KOEN)
+    with closing(db.connect(path)) as conn:
+        db.upsert_item(conn, kind="finding", stable_id="FINDING-001", title="Changed")
+    assert auto_reindex._needs_update(path, KOEN)
+    assert auto_reindex._rebuild(path, tmp_path, None, cached_only=True)
+    assert auto_reindex._rebuild(path, tmp_path, None, cached_only=True)
+    assert len(encoded) == 2 and "Changed" in encoded[-1]
+    assert not auto_reindex._needs_update(path, KOEN)
+    with closing(db.connect(path)) as conn:
+        db.upsert_item(conn, kind="finding", stable_id="FINDING-002", title="Added")
+    monkeypatch.setattr(embeddings, "dependency_status", lambda: {"sqlite_vec": False})
+    assert auto_reindex.schedule(tmp_path, cached_only=True) is None
+
+
+@pytest.mark.parametrize("use_stop", [True, False])
+def test_after_archive_runs_only_after_commit_and_cannot_fail_archive(tmp_path, monkeypatch, use_stop):
+    from taplctl import hook_cli
+    from taplctl.application import WorkflowApplication, WorkflowApplicationError
+
+    db.initialize_workspace(tmp_path)
+    config_path = tmp_path / ".tapl/config.toml"
+    config_path.write_text("[recall]\nenabled=false\n")
+    owner = WorkflowApplication(tmp_path, "owner")
+    run_id = owner.summarize_run("Done", work_type="answer", workflow_mode="fast")["active_run"]["id"]
+    owner.finish_run("Finished", expected_run_id=run_id)
+    scheduled = []
+
+    def schedule(workspace, *, database, cached_only, **kwargs):
+        with closing(db.connect_readonly(database)) as conn:
+            status = conn.execute("SELECT status FROM workflow_runs WHERE id=?", (run_id,)).fetchone()[0]
+            scheduled.append((workspace, status, cached_only))
+        raise RuntimeError("worker unavailable")
+
+    monkeypatch.setattr(auto_reindex, "schedule", schedule)
+    if use_stop:
+        monkeypatch.setattr(hook_cli, "_read_stdin_payload", lambda: {"session_id": "owner", "cwd": str(tmp_path),
+                                                                     "last_assistant_message": "Finished"})
+        args = hook_cli.build_parser().parse_args(["--event", "Stop", "--config", str(config_path), "--json"])
+        assert hook_cli._handle_hook(args) == 0
+    else:
+        with pytest.raises(WorkflowApplicationError, match="stale_run"):
+            owner.finish_archive("wrong", expected_run_id="wrong")
+        assert not scheduled
+        assert owner.finish_archive("done", expected_run_id=run_id)["ok"]
+    assert scheduled == [(tmp_path.resolve(), "archived", True)]

@@ -6,7 +6,7 @@ Claude Code uses TAPL's shared workflow MCP tools, lifecycle checks, history and
 
 ## Connect and remove
 
-Choose the Claude Code channel in [installation](installation.md), then select one connection scope:
+After installation, choose one connection scope.
 
 ```sh
 taplctl install user --client claude-code

@@ -157,6 +157,13 @@ EDITABLE_CONFIG_KEYS = (
         allowed=behavior.PROFILE_IDS,
     ),
     EditableConfigKey(
+        "behavior.delivery",
+        "DELIVERY",
+        "Adaptive chooses condensed or full instructions for each selected profile by work type and mode. "
+        "Full always uses the complete instructions.",
+        allowed=behavior.DELIVERIES,
+    ),
+    EditableConfigKey(
         "workflow.authoring_detail",
         "DETAIL",
         "Plan and task writing detail and task decomposition granularity.",
@@ -450,22 +457,24 @@ class WorkflowConfig:
 @dataclass(frozen=True)
 class BehaviorConfig:
     profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES
+    delivery: str = behavior.DEFAULT_DELIVERY
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "profiles", behavior.normalize_profiles(self.profiles))
+        object.__setattr__(self, "delivery", behavior.validate_delivery(self.delivery))
 
     def as_dict(self) -> dict[str, Any]:
-        return {"profiles": list(self.profiles)}
+        return {"profiles": list(self.profiles), "delivery": self.delivery}
 
 
 def _parse_behavior(data: dict[str, Any]) -> BehaviorConfig:
     if "profile" in data and "profiles" in data:
         raise ValueError("behavior.profile and behavior.profiles cannot both be configured")
-    if "profiles" in data:
-        return BehaviorConfig(profiles=data["profiles"])
-    if "profile" in data:
-        return BehaviorConfig(profiles=behavior.legacy_profiles(data["profile"]))
-    return BehaviorConfig()
+    profiles = (
+        behavior.legacy_profiles(data["profile"]) if "profile" in data
+        else data.get("profiles", behavior.DEFAULT_PROFILES)
+    )
+    return BehaviorConfig(profiles=profiles, delivery=data.get("delivery", behavior.DEFAULT_DELIVERY))
 
 
 @dataclass(frozen=True)
@@ -479,6 +488,8 @@ class TaplConfig:
     workflow: WorkflowConfig = field(default_factory=WorkflowConfig)
     client: str = "codex"
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
+    # A shared or explicitly selected config can serve multiple workspaces.
+    workspace_root: Path | None = field(default=None, compare=False, repr=False)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -542,7 +553,10 @@ def load(
             raise ValueError(f"tapl config must be a TOML table: {config_path}")
         data = parsed
 
-    return from_mapping(data, path=config_path, exists=exists)
+    return from_mapping(
+        data, path=config_path, exists=exists,
+        workspace_root=(start or Path.cwd()).expanduser().resolve(),
+    )
 
 
 def from_mapping(
@@ -550,6 +564,7 @@ def from_mapping(
     *,
     path: Path | str,
     exists: bool = True,
+    workspace_root: Path | None = None,
 ) -> TaplConfig:
     """Validate already parsed TOML data using the runtime config rules."""
 
@@ -638,6 +653,7 @@ def from_mapping(
     return TaplConfig(
         path=str(config_path),
         exists=exists,
+        workspace_root=workspace_root,
         search=search,
         viewer=viewer,
         recall=RecallConfig(enabled=boolean(
@@ -769,6 +785,8 @@ def parse_editable_value(key: str, raw_value: str) -> Any:
         return list(behavior.legacy_profiles(value))
     if key == "behavior.profiles":
         return list(behavior.normalize_profiles(value))
+    if key == "behavior.delivery":
+        return behavior.validate_delivery(value)
     if key == "workflow.authoring_detail":
         return choice(value, AUTHORING_DETAILS, key)
     if key == "search.mode":

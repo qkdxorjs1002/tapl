@@ -41,10 +41,10 @@ def test_review_required_persists_and_reasoned_skip_resolves(app):
     assert app.get_next()['memory_review']['status'] == 'review_required'
     assert app.get_next()['recommendations'][0]['name'] == 'review-memory'
     with pytest.raises(ValueError, match='memory review pending'):
-        app.finish_archive('blocked')
+        app.finish_archive('blocked', expected_run_id=run_id)
     assert finish(app, run_id)['status'] == 'review_required'
     assert skip(app, run_id)['status'] == 'ok'
-    app.finish_archive('reviewed')
+    app.finish_archive('reviewed', expected_run_id=run_id)
 
 
 @pytest.mark.parametrize('review,candidates', [({'decision': 'skip'}, None), ({'decision': 'skip', 'reason': ' '}, None),
@@ -67,13 +67,13 @@ def test_failure_persists_noop_retry_and_skip_keeps_success(app):
     assert finish(app, run_id)['errors'][0]['attempts'] == 1
     assert app.get_status()['memory_review']['status'] == 'partial'
     with pytest.raises(ValueError, match='same slot'):
-        app.finish_archive('blocked')
+        app.finish_archive('blocked', expected_run_id=run_id)
     assert skip(app, run_id)['status'] == 'ok'
     assert app.get_memory(memory_id)['memory']['note'] == good['note']
     diagnostics = app.recall(query='unrelated')['diagnostics']
     assert diagnostics['stored_count'] == 1 and diagnostics['matched_count'] == 0
     assert diagnostics['last_capture_error']['slot'] == 2
-    app.finish_archive('acknowledged')
+    app.finish_archive('acknowledged', expected_run_id=run_id)
 
 
 def test_corrected_failed_slot_retry_and_exhaustion(app):
@@ -98,13 +98,13 @@ def test_legacy_and_disabled_runs_can_archive(app):
     run_id = start(app)
     with app._connection() as conn:
         db.update_active_run_summary(conn, result_summary='legacy result')
-    app.finish_archive('legacy')
+    app.finish_archive('legacy', expected_run_id=run_id)
     run_id = start(app)
     finish(app, run_id)
     (app.workspace_root / '.tapl/config.toml').write_text('[subagents]\nenabled=false\n[recall]\nenabled=false\n')
     assert app.get_status()['memory_review']['status'] == 'disabled'
     assert finish(app, run_id)['status'] == 'disabled'
-    app.finish_archive('disabled')
+    app.finish_archive('disabled', expected_run_id=run_id)
 
 
 def test_internal_failure_safe_result_and_corrected_retry(app):
@@ -115,7 +115,7 @@ def test_internal_failure_safe_result_and_corrected_retry(app):
     with app._connection() as conn:
         assert 'never-store' not in json.dumps([dict(r) for r in conn.execute('SELECT * FROM events')])
     assert finish(app, run_id, memory_candidates=[candidate(run_id)])['status'] == 'ok'
-    app.finish_archive('recovered')
+    app.finish_archive('recovered', expected_run_id=run_id)
 
 
 @pytest.mark.parametrize('previous', ['none', 'capture', 'skip'])
@@ -136,7 +136,7 @@ def test_archive_cannot_race_result_checkpoint(app, previous):
         try:
             assert reached.wait(5)
             with pytest.raises(ValueError, match='memory review pending'):
-                app.finish_archive('raced')
+                app.finish_archive('raced', expected_run_id=run_id)
         finally:
             resume.set()
         assert future.result()['status'] == 'ok'
@@ -170,18 +170,18 @@ def test_later_finish_fences_inflight_capture_without_silent_loss(app, abandon):
             assert reached.wait(5)
             if abandon:
                 assert skip(app, run_id)['status'] == 'ok'
-                app.finish_archive('explicit-abandon')
+                app.finish_archive('explicit-abandon', expected_run_id=run_id)
             else:
                 assert finish(app, run_id)['errors'][0]['code'] == 'processing_pending'
                 with pytest.raises(ValueError, match='memory review pending'):
-                    app.finish_archive('must-wait')
+                    app.finish_archive('must-wait', expected_run_id=run_id)
         finally:
             resume.set()
         assert first.result()['status'] == 'failed'
     assert app.recall()['total'] == 0
     if not abandon:
         assert finish(app, run_id, memory_candidates=[candidate(run_id)])['status'] == 'ok'
-        app.finish_archive('recovered-inflight')
+        app.finish_archive('recovered-inflight', expected_run_id=run_id)
 
 
 def test_unrelated_success_cannot_clear_internal_capture_failure(app):
@@ -199,7 +199,7 @@ def test_unrelated_success_cannot_clear_internal_capture_failure(app):
 def test_use_partial_success_survives_noop(app):
     first = start(app)
     memory_id = finish(app, first, memory_candidates=[candidate(first)])['captures'][0]['memory_id']
-    app.finish_archive('original')
+    app.finish_archive('original', expected_run_id=first)
     current = start(app)
     uses = [
         {'memory_id': memory_id, 'revision': 1, 'source_checked': True, 'usage': 'Checked original rollback guidance.'},

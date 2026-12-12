@@ -39,6 +39,11 @@ Existing configurations with an explicit model allowlist or `enabled = false`
 remain complete and retain their choices; new model settings apply only when
 the user requests an update.
 
+While setup is pending, a full `tapl_get_next` response gives the host-specific
+instructions in `subagent_guidance`. The `configure-subagents` recommendation
+stays brief even in cached responses and write receipts. The agent waits
+for your answer without repeating the question.
+
 For setup and requested preference updates, the agent writes `subagents.preference` as a concise English summary of your priorities and constraints, preserving exact model IDs. It does not copy your reply verbatim or add unstated preferences; the conversation stays in your language. TAPL stores the summary supplied by the agent without calling a translation service. Existing text remains readable, and catalog-only **keep** preserves it. See [Configuration](configuration.md) for the stored key.
 
 After your answer, TAPL also records the observed runtime catalog in `subagents.available_models`; use the Claude prefix for Claude Code. Do not claim completeness beyond the live tool's exposed capabilities.
@@ -115,6 +120,8 @@ The `strategy` setting controls the delegation bias:
   coordination, and risk.
 
 A parallel batch uses tasks with the same PLAN and `parallel_group`, `execution_mode="parallel"` and `executor_kind="subagent"`, started atomically with `tapl_dispatch_tasks`. Root verifies each `SubAgent Model` record and manifest before spawning one SubAgent per execution within its owned paths, then completes, blocks or skips it with the exact returned `execution_id`. Recover or cancel an interrupted batch or spawn failure before retrying; do not leave a partial batch and start another around it.
+
+Give each task at least one relative path below the workspace. Empty lists, `.`, absolute paths, escapes and parent/child overlaps across tasks are rejected. Each new dispatch checks every model and effort against the configured allowlist. Root verifies live availability and host permission. Recovery clears the task selection while retaining the earlier model in execution history. A new batch needs fresh selections and execution IDs.
 
 For stored or executable tasks, every strategy still requires execution approval,
 dependency readiness, exclusive non-overlapping `owned_paths`, atomic dispatch,

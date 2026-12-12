@@ -11,6 +11,11 @@ explains selection and migration; [source coverage](../../docs/development/behav
 ## Active feature catalog
 
 Each source in `features/` has an exact packaged copy in `taplctl/_behavior`.
+Each feature has a full text (`<id>.md`) and a reviewed summary (`<id>.short.md`).
+Adaptive delivery selects one version per enabled feature according to workflow
+mode and work type. Full delivery selects every enabled feature's full text.
+The [composer](../../tapl/taplctl/behavior.py) defines expansion conditions and
+module versions. It resolves conflicts only when both features are enabled.
 [Feature mapping](feature-mapping.json) records source headings, historical mapping
 IDs, the responsibility boundary, and deliberate adaptations. The [common boundary](common.md)
 is emitted once for any nonempty selection. Resource parity checks prevent drift.
@@ -30,13 +35,15 @@ is emitted once for any nonempty selection. Resource parity checks prevent drift
 
 Ouroboros is a requested planning adaptation. Its recursive review stops when no
 new material gap appears or a finite productive budget is reached; unresolved
-gaps remain explicit. It neither expands authority nor guarantees exhaustive
+gaps remain explicit. Existing plans can retain a brief review summary and
+optional counts in `custom_fields.Ouroboros`. The review adds no approval gate.
+It neither expands authority nor guarantees exhaustive
 coverage or improved model performance. The other features have separate
 responsibilities: task completion owns endpoints, recovery owns observed
 obstacles, and monitoring owns requested waits.
 
 A legacy scalar `combined`, `codex61`, or `claude-code` selection migrates to the
-first nine features; `off` migrates to an empty list. Historical model labels do
+nine fixed IDs in the feature mapping. The value `off` migrates to an empty list. Historical model labels do
 not imply that any feature is exclusive to a model or host.
 
 ## Historical ports and acquisition evidence

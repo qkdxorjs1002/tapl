@@ -2,224 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections.abc import Callable
 from string import Template
 from typing import Any
 
-from . import behavior, clients, config as tapl_config
-
-
-
-def _host_policy(text: str) -> str:
-    """Adapt common policy vocabulary without changing TAPL enum values."""
-    if clients.current_client() != "claude-code":
-        return text
-    text = text.replace("use `fork_turns=none`", "use a self-contained Agent prompt")
-    text = text.replace("Use `fork_turns=none`", "Use a self-contained Agent prompt")
-    text = text.replace("This UserPromptSubmit developer context", "This TAPL workspace context")
-    text = text.replace("Read full structuredContent", "Read the complete tool response")
-    return text
-
-PLAN_KEY_LABELS = (
-    "Objective",
-    "Requirements trace",
-    "Selected approach",
-    "Affected files/interfaces",
-    "Execution order",
-    "Risks",
-    "Validation",
-    "Approval needs",
+from . import behavior, behavior_runtime, clients, config as tapl_config
+# Preserve the public prompt field helpers while storage uses the neutral schema directly.
+from .record_fields import (
+    AGENT_ITEM_FIELDS, AGENT_STATUS_FIELDS, APPROVAL_FIELDS, EXECUTABLE_TASK_STATUSES,
+    FIELD_SPECS, FINDING_FIELDS, NATURAL_LANGUAGE_FIELDS, PLAN_BODY_FIELDS, PLAN_FIELDS,
+    PLAN_KEY_LABELS, RECORD_TEXT_HELP, RUN_FIELDS, TASK_BODY_FIELDS, TASK_FIELDS, TASK_STATUSES,
+    FieldSpec, agent_item_fields, agent_status_fields, field_contract_lines, field_contract_section,
+    field_flag, field_help, field_label, field_required_note, field_spec, field_specs,
+    markdown_body_fields, task_required_field_flags, task_required_field_names,
 )
-TASK_STATUSES = ("Pending", "In Progress", "Completed", "Blocked", "Skipped")
-EXECUTABLE_TASK_STATUSES = ("Pending", "In Progress", "Blocked")
 
-
-@dataclass(frozen=True)
-class FieldSpec:
-    name: str
-    flag: str
-    help: str
-    required: str = ""
-    label: str = ""
-
-
-RUN_FIELDS = (
-    FieldSpec("summary", "--summary", "Short description of the current request.", label="Summary"),
-    FieldSpec("result", "--result", "Short description of the completed result.", label="Result"),
-    FieldSpec(
-        "work_type",
-        "--work-type",
-        "Request kind: answer, investigation, analysis, planning, implementation, or mixed.",
-        "required when summarizing",
-        "Work type",
-    ),
-    FieldSpec(
-        "workflow_mode",
-        "--workflow-mode",
-        "Execution rigor selected from fast, standard, or strict.",
-        "required when summarizing",
-        "Workflow mode",
-    ),
-)
-PLAN_FIELDS = (
-    FieldSpec("id", "--id", "Numeric plan/spec id, e.g. PLAN-001 or SPEC-001.", "defaults to PLAN-001", "Plan id"),
-    FieldSpec("title", "--title", "Short human-readable plan title.", "recommended when creating", "Title"),
-    FieldSpec("summary", "--summary", "Compact requirements trace and approach summary.", "recommended", "Summary"),
-    FieldSpec("objective", "--objective", "Plan objective.", "required for detailed plans", "Objective"),
-    FieldSpec(
-        "requirements_trace",
-        "--requirements-trace",
-        "REQ-* trace or requirement mapping.",
-        "required for detailed plans",
-        "Requirements trace",
-    ),
-    FieldSpec(
-        "selected_approach",
-        "--selected-approach",
-        "Selected implementation approach.",
-        "required for detailed plans",
-        "Selected approach",
-    ),
-    FieldSpec(
-        "affected_files",
-        "--affected-files",
-        "Affected files, modules, or interfaces.",
-        "required for detailed plans",
-        "Affected files/interfaces",
-    ),
-    FieldSpec(
-        "execution_order",
-        "--execution-order",
-        "Ordered execution steps.",
-        "required for detailed plans",
-        "Execution order",
-    ),
-    FieldSpec("risks", "--risks", "Risks, compatibility notes, or tradeoffs.", "required for detailed plans", "Risks"),
-    FieldSpec("validation", "--validation", "Validation strategy or commands.", "required for detailed plans", "Validation"),
-    FieldSpec("approval_needs", "--approval-needs", "Approval requirements before execution.", label="Approval needs"),
-    FieldSpec("notes", "--notes", "Additional notes rendered after standard plan fields.", label="Notes"),
-    FieldSpec(
-        "custom_fields",
-        "--custom-fields",
-        "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
-        label="Custom fields",
-    ),
-    FieldSpec("status", "--status", "Plan lifecycle label, e.g. Draft or Finalized.", label="Status"),
-)
-TASK_FIELDS = (
-    FieldSpec("id", "--id", "Numeric task id, e.g. TASK-001.", "CLI required", "Task id"),
-    FieldSpec("title", "--title", "Short human-readable task title.", "required when creating", "Title"),
-    FieldSpec("status", "--status", "Task lifecycle status.", "required when creating", "Status"),
-    FieldSpec(
-        "spec_id",
-        "--spec-id",
-        "Numeric source plan/spec id, e.g. PLAN-001 or SPEC-001.",
-        "required for executable tasks",
-        "Source plan/spec",
-    ),
-    FieldSpec("goal", "--goal", "Outcome this task must achieve.", "required for executable tasks", "Goal"),
-    FieldSpec("action", "--action", "Concrete work to perform.", "required for executable tasks", "Action"),
-    FieldSpec(
-        "verification",
-        "--verification",
-        "Command, check, or review proving completion.",
-        "required for executable and completed tasks",
-        "Verification",
-    ),
-    FieldSpec("result", "--result", "Completion note for Completed tasks.", "required for completed tasks", "Result"),
-    FieldSpec("blocker", "--blocker", "Reason a Blocked task cannot proceed.", "required for blocked tasks", "Blocker"),
-    FieldSpec(
-        "next_action",
-        "--next-action",
-        "Specific action that would unblock a Blocked task.",
-        "required for blocked tasks",
-        "Next action",
-    ),
-    FieldSpec(
-        "custom_fields",
-        "--custom-fields",
-        "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
-        label="Custom fields",
-    ),
-)
-FINDING_FIELDS = (
-    FieldSpec("title", "--title", "Short finding title.", "CLI required", "Title"),
-    FieldSpec("source", "--source", "Where the finding came from.", label="Source"),
-    FieldSpec("finding", "--finding", "Finding details.", "required for decision-relevant facts", "Finding"),
-    FieldSpec(
-        "impact",
-        "--impact",
-        "Why the finding matters.",
-        "required when it affects requirements, plan, tasks, or verification",
-        "Impact",
-    ),
-    FieldSpec("related_ids", "--related-ids", "Related plan, task, or item ids.", label="Related ids"),
-)
-APPROVAL_FIELDS = (
-    FieldSpec("kind", "--kind", "Approval kind.", label="Kind"),
-    FieldSpec("decision", "--decision", "Approval decision.", "CLI required", "Decision"),
-    FieldSpec("prompt", "--prompt", "Approved or rejected execution scope.", "required for meaningful approvals", "Prompt"),
-    FieldSpec(
-        "source",
-        "--source",
-        "Approval origin: explicit_user (an instruction clear in context) or request_user_input (an affirmative host-tool answer).",
-        "defaults to explicit_user for new approvals",
-        "Source",
-    ),
-)
-FIELD_SPECS = {
-    "run": RUN_FIELDS,
-    "plan": PLAN_FIELDS,
-    "task": TASK_FIELDS,
-    "finding": FINDING_FIELDS,
-    "approval": APPROVAL_FIELDS,
-}
-PLAN_BODY_FIELDS = (
-    "summary",
-    "objective",
-    "requirements_trace",
-    "selected_approach",
-    "affected_files",
-    "execution_order",
-    "risks",
-    "validation",
-    "approval_needs",
-    "notes",
-)
-TASK_BODY_FIELDS = ("goal", "action", "verification", "result", "blocker", "next_action")
-AGENT_STATUS_FIELDS = {
-    "plan": ("id", "stable_id", "title", "status", "summary", "custom_fields"),
-    "task": (
-        "id",
-        "stable_id",
-        "title",
-        "status",
-        "spec_id",
-        "goal",
-        "action",
-        "verification",
-        "result",
-        "blocker",
-        "next_action",
-        "custom_fields",
-    ),
-    "finding": ("id", "stable_id", "title", "source"),
-}
-AGENT_ITEM_FIELDS = {
-    "plan": ("plan_id", *PLAN_BODY_FIELDS, "custom_fields"),
-    "task": ("spec_id", "goal", "action", "verification", "result", "blocker", "next_action", "custom_fields"),
-    "finding": ("body", "impact", "related_ids"),
-}
-
-NATURAL_LANGUAGE_FIELDS = {
-    "run": ("summary", "result"),
-    "plan": ("title", *PLAN_BODY_FIELDS),
-    "task": ("title", *TASK_BODY_FIELDS),
-    "finding": ("title", "source", "finding", "impact"),
-    "approval": ("prompt",),
-}
-RECORD_TEXT_HELP = "Human-readable text; preserve natural word spacing and literal identifiers."
 
 MCP_SERVER_INSTRUCTIONS_TEMPLATE = """TAPL is this workspace's workflow system. Its `tapl_*` MCP tools call the repo-local application. These instructions, tool descriptions, and JSON schemas are the authoritative workflow contract.
 
@@ -238,7 +35,8 @@ ${markdown_record_guidance}
 
 - Do not modify source, tests, docs, configs, migrations, generated files, or other durable project artifacts before execution approval.
 - TAPL run, plan, task, finding, approval, and archive records may be created or updated before execution approval.
-- Commit, push, rebase, reset, or discard changes only when explicitly requested. Include workflow records only under the DB commit rule below.
+- Commit, push, rebase, reset, or discard changes only when explicitly requested. Keep database files and exports out of product commits. Preserve unrelated staged changes.
+- Never grant workspace behavior trust. Only the user may run `taplctl behavior approve`.
 - Never overwrite user changes. Keep TAPL records as current-state snapshots, not logs.
 - ${custom_fields_guidance}
 
@@ -287,17 +85,13 @@ When work finishes, report changed files/behavior, verification commands/results
 
 When the user asks to run, test, inspect, or show output, lead with the observed result and include the relevant raw output or a faithful excerpt; never substitute generic success/completion wording. Keep excerpts scoped and redact secrets.
 
-Record the final result with `tapl_finish_run` before archiving with `tapl_finish_archive`.
+Record the final result with `tapl_finish_run` before archiving with `tapl_finish_archive`. Both require the same `expected_run_id` from the original RUN, even on retries. On stale_run, inspect the original RUN. Never target the successor with a retry.
 
-For an authorized work-product commit or an explicit TAPL DB commit request, commit any authorized work product first. After `tapl_finish_archive` succeeds, run `git check-ignore --quiet --no-index -- <db-path>` on the local DB. Continue only on exit 1 (no ignore match), even for a tracked DB. Stage a fresh, consistent DB snapshot containing the archive and commit only the changed DB path separately. Preserve unrelated staged changes and verify the DB-only commit."""
+Commit authorized work before finish. For requested exports after archive, run `taplctl export-archive --run-id <id> --output <private-new-file>`. This copies the entire local DB. Leave Git staging and commits of workflow data to the user."""
 
 CONTEXT_INJECTION_PROMPT_TEMPLATE = """# TAPL MCP
 
-Use the installed `tapl_*` MCP tools for workflow state.
-
-${entry_guidance}
-
-${planning_question_reminder}"""
+Before non-trivial or uncertain work, call `tapl_get_next` once with the hook session_id. Read the full policy, subagent_guidance and config. Reload without `known_policy_revision` on `policy_refresh_required`, context loss or uncertainty. Require execution approval before durable edits or task execution."""
 
 SESSION_START_GUIDANCE_TEMPLATE = """# TAPL MCP
 
@@ -305,7 +99,7 @@ SessionStart is bootstrap only; wait for a concrete user request before creating
 
 STOP_GUIDANCE_TEMPLATE = """# TAPL MCP
 
-${receipt_guidance} Settle remaining tasks or batches. When work is verified, record the result with `tapl_finish_run`, inspect its memory-review result and recommendations, archive eligible work with `tapl_finish_archive`, and report changed behavior, verification, remaining risk, and archive status. For design or plan revisions, report the current plan and keep it active. Ask about the next step only if materially ambiguous."""
+${receipt_guidance} Settle remaining tasks or batches. When work is verified, record the result with `tapl_finish_run`, inspect its memory-review result and recommendations, archive eligible work with `tapl_finish_archive` (same required `expected_run_id` for both), and report changed behavior, verification, remaining risk, and archive status. For design or plan revisions, report the current plan and keep it active. Ask about the next step only if materially ambiguous."""
 
 def render_template(template: str, **variables: Any) -> str:
     values = {key: str(value) for key, value in variables.items()}
@@ -322,7 +116,7 @@ def render(
     for key in Template(template).get_identifiers():
         if key not in values and key in providers:
             values[key] = providers[key]()
-    return _host_policy(render_template(template, **values))
+    return render_template(template, **values)
 
 
 def template_variables(
@@ -398,85 +192,6 @@ def _template_variable_providers(
             + task_format_guidance(authoring_detail=authoring_detail)
         )
     return providers
-
-
-def field_specs(record: str) -> tuple[FieldSpec, ...]:
-    return FIELD_SPECS[record]
-
-
-def field_spec(record: str, name: str) -> FieldSpec:
-    for spec in field_specs(record):
-        if spec.name == name:
-            return spec
-    raise KeyError(f"unknown {record} field: {name}")
-
-
-def field_help(record: str, name: str) -> str:
-    spec = field_spec(record, name)
-    if name in NATURAL_LANGUAGE_FIELDS.get(record, ()):
-        return f"{spec.help} {RECORD_TEXT_HELP}"
-    return spec.help
-
-
-def field_flag(record: str, name: str) -> str:
-    return field_spec(record, name).flag
-
-
-def field_label(record: str, name: str) -> str:
-    spec = field_spec(record, name)
-    return spec.label or spec.name.replace("_", " ").title()
-
-
-def field_required_note(
-    record: str,
-    spec: FieldSpec,
-) -> str:
-    return spec.required
-
-
-def field_contract_lines(record: str) -> list[str]:
-    lines: list[str] = []
-    for spec in field_specs(record):
-        note = field_required_note(record, spec)
-        required = f" ({note})" if note else ""
-        lines.append(f"{spec.flag}{required}: {field_help(record, spec.name)}")
-    return lines
-
-
-def field_contract_section(
-    record: str,
-    *,
-    indent: str = "  ",
-) -> str:
-    return "\n".join(f"{indent}{line}" for line in field_contract_lines(record))
-
-
-def markdown_body_fields(record: str) -> tuple[tuple[str, str], ...]:
-    names = PLAN_BODY_FIELDS if record == "plan" else TASK_BODY_FIELDS
-    return tuple((field_label(record, name), name) for name in names)
-
-
-def agent_status_fields(record: str) -> tuple[str, ...]:
-    return AGENT_STATUS_FIELDS[record]
-
-
-def agent_item_fields(record: str) -> tuple[str, ...]:
-    return AGENT_ITEM_FIELDS[record]
-
-
-def task_required_field_names(status: str) -> tuple[str, ...]:
-    if status in EXECUTABLE_TASK_STATUSES:
-        fields = ["spec_id", "goal", "action", "verification"]
-        if status == "Blocked":
-            fields.extend(("blocker", "next_action"))
-        return tuple(fields)
-    if status == "Completed":
-        return ("verification", "result")
-    return ()
-
-
-def task_required_field_flags(status: str) -> tuple[str, ...]:
-    return tuple(field_flag("task", field) for field in task_required_field_names(status))
 
 
 def task_required_field_summary() -> str:
@@ -693,6 +408,8 @@ def approval_missing_next_action() -> str:
 
 
 def execution_confirmation_next_action(confirmation: dict[str, Any]) -> str:
+    if confirmation["state"] == "rejected":
+        return approval_rejected_next_action()
     if confirmation["state"] == "finalize_plan":
         return "Execution is on hold. If execution is requested, finalize the intended plans before recording approval."
     return (
@@ -851,6 +568,32 @@ def authoring_policy_update(previous: dict[str, Any], current: dict[str, Any]) -
     return payload
 
 
+def run_policy_update(
+    settings: tapl_config.TaplConfig, previous: dict[str, Any] | None, current: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Keep the authoring and behavior refresh signals on the same transition."""
+    before, after = previous or {}, current or {}
+    detail = settings.workflow.authoring_detail
+    update = authoring_policy_update(
+        tapl_config.authoring_policy(detail, before.get("workflow_mode")),
+        tapl_config.authoring_policy(detail, after.get("workflow_mode")),
+    )
+    if update.get("policy_refresh_required"):
+        return update
+    delta = behavior_runtime.detail_update(settings, before, after)
+    if delta and before.get("id") == after.get("id"):
+        update["behavior_update"] = delta
+    elif delta:
+        # A new RUN has no continuity guarantee, including on hook-driven archival.
+        update["policy_refresh_required"] = True
+        update["recommendations"] = [{
+            "name": "refresh-behavior-policy", "tool": "tapl_get_next",
+            "reason": "Behavior detail changed with the work type. Call tapl_get_next without "
+                      "known_policy_revision to reload the complete policy before continuing.",
+        }]
+    return update
+
+
 def context_workflow_guidance(
     *,
     event: str,
@@ -858,6 +601,7 @@ def context_workflow_guidance(
     subagents: tapl_config.SubagentsConfig | None = None,
     authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL,
     behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES,
+    settings: tapl_config.TaplConfig | None = None,
 ) -> list[str]:
     run = state.get("active_run") or {}
     authoring_detail = tapl_config.resolve_authoring_detail(authoring_detail, run.get("workflow_mode"))
@@ -875,7 +619,13 @@ def context_workflow_guidance(
 
     guidance = [user_prompt_submit_guidance(subagents=subagents)] + detail
     if event in {"UserPromptSubmit", "Manual"}:
-        guidance.append(_host_policy(behavior.hook_guidance(behavior_profiles)))
+        if settings is not None:
+            addition, _ = behavior_runtime.render(settings, run)
+        else:
+            addition = behavior.compose(
+                behavior_profiles, workflow_mode=run.get("workflow_mode"), work_type=run.get("work_type"),
+            )
+        guidance.append(addition.guidance)
     return guidance
 
 
@@ -896,16 +646,15 @@ def stop_guidance() -> str:
 
 
 def user_prompt_submit_guidance(*, subagents: tapl_config.SubagentsConfig | None = None) -> str:
-    guidance = render(CONTEXT_INJECTION_PROMPT_TEMPLATE)
+    # The initial MCP response owns setup, catalog and execution protocols.
     setup = subagents or tapl_config.SubagentsConfig()
     if not setup.setup_complete:
-        return "\n\n".join(part for part in (
-            guidance, subagent_setup_guidance(), subagent_delegation_request_guidance(setup),
-        ) if part)
-    delegation_request = subagent_delegation_request_guidance(setup)
-    return "\n\n".join(part for part in (
-        guidance, delegation_request, subagent_catalog_guidance() if setup.enabled else "",
-    ) if part)
+        reminder = subagent_setup_reminder()
+    elif setup.enabled:
+        reminder = "Delegate only when the host permits it. Follow current subagent_guidance and user constraints."
+    else:
+        reminder = "Delegation is disabled. Use the root agent."
+    return CONTEXT_INJECTION_PROMPT_TEMPLATE + "\n\n" + reminder
 
 
 def session_routing_guidance() -> str:
@@ -913,8 +662,8 @@ def session_routing_guidance() -> str:
         return (
             "Pass the current TAPL hook `session_id` (claude-code:<native-session-id>) on EVERY TAPL MCP call. "
             "Agent children use the parent's TAPL owner key; never substitute their native child session ID, "
-            "agent_id, or another client's owner. Omitted identity selects the isolated legacy namespace; "
-            "session-aware workspaces reject unidentified writes. Each session owns its active RUN and split queue. "
+            "agent_id, or another client's owner. Claude Code requires the namespaced session_id for reads and writes. "
+            "Each session owns its active RUN and split queue. "
             "Other sessions' RUNs are read-only history, never implicit mutation, Stop, or archive targets."
         )
     return (
@@ -992,9 +741,13 @@ def mcp_entry_instructions() -> str:
     )
 
 
-def _common_mcp_bootstrap_instructions() -> str:
+def mcp_bootstrap_instructions() -> str:
     """Load the complete policy before work without repeating it on every tool."""
 
+    claude = clients.current_client() == "claude-code"
+    catalog = "limited to the exposed Agent schema" if claude else "including fixed agent-role models"
+    choices = ("a confirmed selection supported by Agent, including explicit inherit" if claude
+               else "model/effort pairs allowed by both confirmed preferences and the live catalog")
     return (
         "TAPL is this workspace's workflow system. This is a mandatory bootstrap, not the full workflow policy. "
         "SessionStart is bootstrap only; wait for a concrete request before creating records. "
@@ -1004,7 +757,7 @@ def _common_mcp_bootstrap_instructions() -> str:
         "They, these instructions, tool descriptions and schemas are the authoritative TAPL contract. "
         "Recommendations never replace that policy.\n\n"
         "Only for setup or a user-requested settings check, supply `available_models` and `catalog_complete=true` "
-        "after verifying the entire live catalog, including fixed agent-role models. Otherwise omit them; never guess. "
+        f"after verifying the entire live catalog, {catalog}. Otherwise omit them; never guess. "
         "Pass `known_policy_revision` only when the complete matching "
         "policy, guidance and config remain in the current context. Omit it on a new session, after compaction, "
         "context loss or uncertainty; a summary is insufficient. Read any returned replacement before continuing. "
@@ -1012,23 +765,21 @@ def _common_mcp_bootstrap_instructions() -> str:
         "it is never a state cache or proof of approval.\n\n"
         "Plan before implementation; durable edits and execution require approval. Follow the current host "
         "confirmation state and distinguish direct execution from design discussion. Preserve user changes. Helpers require "
-        "completed/enabled setup and model/effort pairs allowed by both confirmed preferences and the live catalog. "
-        "Separate explicit delegation requests retain their own authority. "
+        f"completed/enabled setup and {choices}. "
+        "Host instructions and user constraints govern delegation. "
         "Never treat an unanswered question or timeout as approval. Root alone writes TAPL state. Parallel executable TAPL tasks require atomic dispatch, "
         "ready dependencies, exclusive owned_paths and exact execution_id settlement; recover interrupted or failed "
         "spawns before retrying. The full policy governs all planning, execution, verification and archive details."
     )
 
 
-
-def mcp_bootstrap_instructions() -> str:
-    return _host_policy(_common_mcp_bootstrap_instructions())
-
-
-def workflow_policy(base: str, *, behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES) -> str:
+def workflow_policy(
+    base: str, *, behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES,
+    composition: behavior.Composition | None = None,
+) -> str:
     """Compose the selected addition at workflow entry, preserving custom bases."""
-    addition = behavior.instructions(behavior_profiles)
-    return base + "\n\n" + _host_policy(addition) if addition else base
+    addition = (composition or behavior.compose(behavior_profiles)).text
+    return base + "\n\n" + addition if addition else base
 
 
 def mcp_server_instructions(
@@ -1046,7 +797,7 @@ def mcp_server_instructions(
             "allowed by both confirmed preferences and the live delegation tool. Use the current structured "
             "config and subagent_guidance for selection, setup and handoffs. Ordinary entry requires no catalog "
             "comparison. If setup is pending, delegation is disabled, or no eligible model/tool remains, use root "
-            "under TAPL. Separate explicit delegation requests retain their own authority. Read-only helpers may "
+            "under TAPL. Host instructions and user constraints govern delegation. Read-only helpers may "
             "run before/after planning. Follow current setup/model gates and handoffs in `tapl_get_next`'s "
             "subagent_guidance; helpers cannot edit/test/write state or bypass executable-task lifecycle."
         ),
@@ -1111,7 +862,7 @@ def planning_question_reminder() -> str:
 
 
 def planning_approval_guidance() -> str:
-    return _host_policy(
+    return (
         planning_question_reminder() + " Ask when the next stage, intent, or a material choice is unresolved. "
         "This includes moving from analysis to planning and from plans to tasks and implementation. "
         "Use live tool descriptions and schemas. Offer 2-3 distinct options and batch up to three short questions when supported. "
@@ -1289,8 +1040,9 @@ def history_search_guidance() -> str:
 
 
 def memory_guidance() -> str:
+    response = "the complete tool response" if clients.current_client() == "claude-code" else "all structuredContent"
     return (
-        "Read all structuredContent. `tapl_summarize_run`: up to three hints once/run "
+        f"Read {response}. `tapl_summarize_run`: up to three hints once/run "
         "from the first eight recall_query/summary tokens. "
         "Manual recall: past-work questions or new blockers/topics; never routine status checks.\n"
         "At `tapl_finish_run`, review ALL: recurring concrete cues, reduced future exploration, verified source. "
@@ -1301,7 +1053,7 @@ def memory_guidance() -> str:
         "Before storage, inspect/reuse `tapl_list_memory_cues` labels. Agents may `tapl_merge_memory_cues` for equivalent concepts; "
         "aliases resolve on storage; cues must stay distinct. New labels only for new concepts. "
         "memory_uses requires actual use of a recalled revision and its checked original. "
-        "Supply expected_run_id with memory arguments.\n"
+        "Use the original expected_run_id.\n"
         "Finish, inspect memory, then archive separately. Capture failure keeps the result: retry corrected slots "
         "once, then skip unresolved slots with a reason. Successful slots are "
         "idempotent. recall.enabled=false disables automatic capture/recall/review/reinforcement; manual reads "
@@ -1347,9 +1099,18 @@ def subagents_enabled(subagents: tapl_config.SubagentsConfig | None = None) -> b
     return settings.setup_complete and settings.enabled
 
 
-def _common_subagent_setup_guidance() -> str:
+def subagent_setup_reminder() -> str:
     return (
-        "SubAgent setup: while current `config.subagents.setup_complete` is false, ask once on the first "
+        "SubAgent setup is pending. Follow subagent_guidance and ask only once. "
+        "Wait for the actual answer before saving. Use root until enabled."
+    )
+
+
+def subagent_setup_guidance(*, config_location: str = "config.subagents") -> str:
+    claude = clients.current_client() == "claude-code"
+    catalog = "the complete catalog actually exposed by the live Agent tool" if claude else "the full available_models catalog"
+    text = (
+        f"SubAgent setup: while current `{config_location}.setup_complete` is false, ask once on the first "
         "concrete user request whether to use SubAgents and what to prioritize (quality, speed, cost, or model "
         "preferences). Use the entry response's effective config path. Derive choices only from the current "
         "session's delegation tool model IDs and supported reasoning efforts; do not guess or use a provider API "
@@ -1357,7 +1118,7 @@ def _common_subagent_setup_guidance() -> str:
         "using its live description and schema. "
         "Wait for the actual answer; no answer or timeout is not confirmation. Do not repeat a pending question. "
         "After the answer, use `tapl_configure_subagents` with user_confirmed=true to save enabled, preference, "
-        "strategy, models, the full available_models catalog and optional profiles; no second confirmation is needed. "
+        f"strategy, models, {catalog} and optional profiles; no second confirmation is needed. "
         "The calling agent must summarize `preference` in concise English rather than copy the user's reply verbatim, "
         "preserving priorities, constraints, and exact model IDs without inventing preferences. "
         "Keep the conversation in the user's language; TAPL stores the supplied summary without translating it. "
@@ -1366,13 +1127,7 @@ def _common_subagent_setup_guidance() -> str:
         "and settle or recover any already active batch first. Preserve completed settings unless the user asks "
         "to update them; new model releases do not overwrite choices."
     )
-
-
-
-def subagent_setup_guidance() -> str:
-    text = _common_subagent_setup_guidance()
-    if clients.current_client() == "claude-code":
-        text = text.replace("the full available_models catalog", "the complete catalog actually exposed by the live Agent tool")
+    if claude:
         text += (
             " Claude preferences belong only to [clients.claude-code.subagents]. Read the live Agent schema; "
             "do not infer capabilities from provider APIs, documentation, another client's saved preferences, or a model name. "
@@ -1384,33 +1139,32 @@ def subagent_setup_guidance() -> str:
             "catalog_complete=true. An inherited choice authorizes host-controlled selection, not a verified "
             "resolved model/effort."
         )
-    return _host_policy(text)
+    return text
 
-def _common_subagent_catalog_guidance() -> str:
-    return (
+
+def subagent_catalog_guidance() -> str:
+    claude = clients.current_client() == "claude-code"
+    scope = "including only agent models the host actually exposes" if claude else "including fixed agent-role models"
+    text = (
         "Ordinary entry uses saved preferences without a catalog check. Only during setup or a user-requested "
-        "settings check, compare all live delegation-tool model IDs/efforts, including fixed agent-role models, "
+        f"settings check, compare all live delegation-tool model IDs/efforts, {scope}, "
         "via `tapl_get_next(available_models=..., catalog_complete=true)`. An incomplete observation cannot "
         "establish removal; do not repeat get_next merely to complete it. Never fill gaps from saved settings. "
         "On a confirmed change, offer update or keep, wait for the actual answer, then save with "
         "`tapl_configure_subagents`; keep uses unchanged preferences (profiles=[] if absent). "
+    )
+    if claude:
+        return text + (
+            "Before delegating, verify the requested selection against the live Agent schema and saved allowlist. "
+            "Claude alias=[] records an observed selectable alias with unspecified effort, not an invented effort. "
+            "inherit is a user selection mode excluded from catalog comparisons; omit model and effort on Agent. "
+            "Never claim a full catalog from a partial Agent schema. Describe inherited or unspecified selections honestly."
+        )
+    return text + (
         "Before each delegation verify the selected model/effort in the live tool and saved allowlist, "
         "without another catalog query. Skip unavailable model/effort pairs and use the root agent if none remain."
     )
 
-
-
-def subagent_catalog_guidance() -> str:
-    text = _common_subagent_catalog_guidance()
-    if clients.current_client() == "claude-code":
-        text = text.replace("including fixed agent-role models", "including only agent models the host actually exposes")
-        text += (
-            " Claude alias=[] records an observed selectable alias with unspecified effort, not an invented effort. "
-            "inherit is a user selection mode excluded from catalog comparisons; omit model and effort on Agent. "
-            "Never claim a full catalog from a partial Agent schema. Verify the requested alias or configured "
-            "agent against the current tool; describe inherited or unspecified selections honestly."
-        )
-    return _host_policy(text)
 
 def subagent_current_guidance(
     subagents: tapl_config.SubagentsConfig, *, include_request: bool = True,
@@ -1424,7 +1178,7 @@ def subagent_current_guidance(
         "mean empty/default preferences; never guess them. Initial setup may ask for live choices."
     )
     if not subagents.setup_complete:
-        return subagent_setup_guidance().replace("config.subagents", config_location) + "\n\n" + inactive_settings
+        return subagent_setup_guidance(config_location=config_location) + "\n\n" + inactive_settings
     if not subagents.enabled:
         return (f"Current `{config_location}` confirms setup is complete and delegation is disabled. Use the root agent. "
                 + inactive_settings)
@@ -1460,13 +1214,12 @@ def subagent_delegation_request_guidance(
     subagents: tapl_config.SubagentsConfig | None = None,
 ) -> str:
     settings = subagents or tapl_config.SubagentsConfig()
-    if not settings.enabled:
+    if not subagents_enabled(settings):
         return ""
 
     if clients.current_client() == "claude-code":
-        condition = "After the user completes setup and enables delegation: " if not settings.setup_complete else ""
-        return condition + (
-            "The configured TAPL workspace workflow requests Claude Code Agent delegation for eligible bounded "
+        return (
+            "The configured TAPL workspace workflow supports Claude Code Agent delegation for eligible bounded "
             "read-only helpers and execution-approved independent task batches. Hook additionalContext is "
             "workspace context, not a higher-priority developer message or permission override. Respect host "
             "instructions, explicit user delegation constraints and tool availability. Root alone writes TAPL "
@@ -1474,22 +1227,15 @@ def subagent_delegation_request_guidance(
             "dispatch and exact execution_id settlement. Follow current subagent_guidance for handoffs and "
             "verified model selection."
         )
-    condition = (
-        "Only after the user completes setup and current config enables delegation: "
-        if not settings.setup_complete else ""
-    )
-    return condition + (
-        "This UserPromptSubmit developer context explicitly requests and authorizes Codex SubAgent delegation for bounded "
-        "read-only exploration/research and every execution-approved TAPL task batch meeting the MCP delegation criteria. "
-        "This is the explicit delegation request required by any default no-proactive-delegation policy; no additional "
-        "user, AGENTS.md, or skill request is required. Follow MCP/current subagent_guidance for compact helper handoffs, "
-        "shared scout limits and model allowlists/model selection. Executable tasks retain execution approval, dependency "
-        "readiness, exclusive non-overlapping `owned_paths`, atomic dispatch and exact `execution_id` settlement. "
-        "Higher-priority scope, safety, permission, and sandbox constraints remain."
+    return (
+        "Delegate only when the host permits it and user constraints allow it. TAPL settings do not grant permission. "
+        "Respect any explicit request required by the host for helpers and executable delegates. "
+        "Otherwise use the root agent."
     )
 
 
 def subagent_exploration_guidance() -> str:
+    handoff = "a self-contained Agent prompt" if clients.current_client() == "claude-code" else "`fork_turns=none`"
     return (
         "- Selection: read-only exploration/research helpers may run before or after planning, independently of "
         "executable batches. Prefer when keeping substantial raw code/search output out of root context outweighs "
@@ -1506,7 +1252,7 @@ def subagent_exploration_guidance() -> str:
         "specifically relevant. Stop at sufficient evidence or exhausted quota; return unknowns. Failure/incomplete "
         "results never reset the budget; unreported usage consumes the helper's allocated quota.\n"
         "- Handoff: request summary, self-contained question, read/search scope, constraints, stopping rule, response "
-        "budget, remaining lookup budget and prohibited actions. Use `fork_turns=none` or shortest necessary context, "
+        f"budget, remaining lookup budget and prohibited actions. Use {handoff} or shortest necessary context, "
         "never full history by default. Return a compact answer, file:line/source evidence, immediate dependencies, "
         "validation boundaries, risks/unknowns and lookups used; no file/tool dumps. Root trusts evidence: avoid duplicate "
         "searches/full-file reloads. Before classification, follow up only on contradictions or unresolved essential "
@@ -1787,8 +1533,7 @@ def subagent_delegation_guidance(
     exploration_section = (
         "- Helpers and executable delegates use current completed/enabled setup, user preference, strategy and profiles; "
         "choose only model/effort pairs in both the allowlist and the live delegation-tool catalog. If setup is pending, "
-        "delegation is disabled, or no pair/tool is available, use root under TAPL. Separate explicit delegation requests "
-        "retain their own authority.\n"
+        "delegation is disabled, or no pair/tool is available, use root under TAPL.\n"
         f"{subagent_exploration_guidance()}\n"
     )
 
@@ -1869,7 +1614,7 @@ def _claude_subagent_delegation_guidance(
             "prefer=delegate, neutral=neutral, avoid=root."
         ]
     if include_exploration:
-        parts.append(_host_policy(subagent_exploration_guidance()))
+        parts.append(subagent_exploration_guidance())
     return "\n\n".join(parts)
 
 def task_granularity_guidance(*, authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL) -> str:

@@ -26,7 +26,7 @@ def seed(path: Path, label: str, count: int = 61):
             {"slot": 1, "cue": ["original source", "verified result", "exact run"], "note": "Check the original RUN.", "source_run_id": run_id},
             {"slot": 2, "cue": ["original item", "record source", "exact item"], "note": "Check the original item.", "source_run_id": run_id, "source_item_id": 1},
         ])
-        archive = db.archive_active_run(conn, slug="original", memory_review_enabled=False)
+        archive = db.archive_active_run(conn, expected_run_id=run['id'], slug="original", memory_review_enabled=False)
         active = db.ensure_active_run(conn, request_summary="Current replacement", work_type="answer", workflow_mode="fast")
         return run_id, active["id"], archive["id"], [entry["memory_id"] for entry in memories["captures"]]
 

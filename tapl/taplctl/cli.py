@@ -20,9 +20,11 @@ from typing import Any
 
 from . import (
     __version__,
+    archive_export,
     auto_reindex,
     config as tapl_config,
     config_editor,
+    custom_behavior,
     db,
     embeddings,
     event_cleanup,
@@ -113,7 +115,10 @@ def should_skip_auto_install(args: argparse.Namespace) -> bool:
     command = getattr(args, "command", None)
     if args.db is not None or args.config is not None:
         return True
-    if command in {None, "config", "init", "install", "uninstall", "update", "viewer", "compact-events"}:
+    if command in {
+        None, "behavior", "config", "init", "install", "uninstall", "update", "viewer",
+        "compact-events", "export-archive",
+    }:
         return True
     return command == "searchd" and getattr(args, "searchd_command", None) == "run"
 
@@ -161,6 +166,19 @@ def build_parser() -> argparse.ArgumentParser:
     compact.add_argument("--backup", type=Path, help="New backup path, required with --apply (use a .bak suffix).")
     add_agent_output_args(compact)
     compact.set_defaults(handler=cmd_compact_events)
+
+    export = sub.add_parser(
+        "export-archive",
+        help="Export a local database snapshot containing a committed archive.",
+        description=(
+            "Export the entire installation-local workflow database, including other runs and memory. "
+            "Review sensitive data before sharing. No Git commands are run."
+        ),
+    )
+    export.add_argument("--run-id", required=True, help="Exact ID of an archived run required in the snapshot.")
+    export.add_argument("--output", type=Path, required=True, help="New file in an existing directory, e.g. history.bak.")
+    add_agent_output_args(export)
+    export.set_defaults(handler=cmd_export_archive)
 
     update = sub.add_parser(
         "update",
@@ -251,6 +269,22 @@ def build_parser() -> argparse.ArgumentParser:
     add_agent_output_args(config_unset)
     config_unset.set_defaults(handler=cmd_config_unset)
 
+    behavior_cmd = sub.add_parser(
+        "behavior", help="Review or manage personal approval of workspace behavior.",
+        description=(
+            "Manage .tapl/behavior.toml for the current folder only. "
+            "Each approval covers the canonical folder and exact file bytes. "
+            "Preferences grant no permissions."
+        ),
+    )
+    behavior_sub = behavior_cmd.add_subparsers(dest="behavior_command", required=True)
+    for action, description in (
+        ("review", "Show escaped workspace preferences and their SHA-256 digest without writing."),
+        ("approve", "Review and personally confirm this version in an interactive terminal."),
+        ("revoke", "Remove this folder's approval even if the preference file is gone."),
+    ):
+        behavior_sub.add_parser(action, help=description, description=description).set_defaults(handler=cmd_behavior)
+
     viewer_cmd = sub.add_parser("viewer", help="Start, inspect, or stop the local workflow Viewer.")
     viewer_cmd.add_argument(
         "viewer_action", nargs="?", choices=("status", "stop"),
@@ -276,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     viewer_cmd.set_defaults(handler=cmd_viewer)
 
-    reindex = sub.add_parser("reindex", help="Build the optional semantic index for the configured search.model.")
+    reindex = sub.add_parser("reindex", help="Build or refresh the semantic index, reusing unchanged vectors.")
     add_dry_run_arg(reindex)
     add_agent_output_args(reindex)
     reindex.set_defaults(handler=cmd_reindex)
@@ -520,6 +554,12 @@ def cmd_compact_events(args: argparse.Namespace) -> int:
     return 0 if payload["ok"] else 1
 
 
+def cmd_export_archive(args: argparse.Namespace) -> int:
+    payload = archive_export.export_archive(run_id=args.run_id, output=args.output, explicit=args.db)
+    emit(payload, args.json, args.agent)
+    return 0
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     payload = updater.check_for_update() if args.check else updater.update_installation()
     if not args.check and payload.get("ok") and payload.get("updated") and (venv := payload.get("venv")):
@@ -569,6 +609,22 @@ def cmd_viewer(args: argparse.Namespace) -> int:
     return 0
 
 
+def _prepare_formula_model(payload: dict[str, Any]) -> None:
+    # Homebrew's post_install can run before the user's configuration is
+    # visible. Recheck it only on explicit client installation.
+    if (payload.get("dry_run") or not payload.get("ok") or not auto_reindex.is_homebrew_runtime()
+            or not (Path(sys.prefix) / "tapl-models").is_symlink()):
+        return
+    from . import semantic_setup
+
+    try:
+        semantic_setup.check_dependencies()
+        semantic_setup.prepare_model(config_path=payload.get("tapl_config"),
+                                     workspace=Path(payload["repo"]) if payload.get("repo") else None)
+    except Exception:
+        payload["warning"] = "Semantic search setup failed. Text search remains available."
+
+
 def cmd_install_user(args: argparse.Namespace) -> int:
     payload = tapl_install.install_user(
         codex_home=args.codex_home,
@@ -579,6 +635,7 @@ def cmd_install_user(args: argparse.Namespace) -> int:
         dry_run=args.dry_run,
         tapl_config_policy=args.tapl_config_policy,
     )
+    _prepare_formula_model(payload)
     emit(payload, args.json, args.agent)
     return 0 if payload.get("ok", True) else 1
 
@@ -593,6 +650,7 @@ def cmd_install_repo(args: argparse.Namespace) -> int:
         dry_run=args.dry_run,
         tapl_config_policy=args.tapl_config_policy,
     )
+    _prepare_formula_model(payload)
     emit(payload, args.json, args.agent)
     return 0 if payload.get("ok", True) else 1
 
@@ -613,6 +671,38 @@ def cmd_uninstall_repo(args: argparse.Namespace) -> int:
         repo=args.repo, purge_config=args.purge_config, purge_db=args.purge_db, dry_run=args.dry_run,
     )
     emit(payload, args.json, args.agent)
+    return 0
+
+
+def cmd_behavior(args: argparse.Namespace) -> int:
+    if args.config is not None or args.db is not None:
+        raise ValueError("behavior operates on the current folder only. Omit --config and --db.")
+    if args.behavior_command == "revoke":
+        custom_behavior.revoke(Path.cwd())
+        print("Workspace behavior approval revoked.")
+        return 0
+    approving = args.behavior_command == "approve"
+    if approving and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError("Personal approval requires an interactive terminal.")
+    reviewed = custom_behavior.review(Path.cwd())
+    print(f"Workspace {str(reviewed.root)!r}")
+    print("Untrusted .tapl/behavior.toml (escaped). These preferences grant no permissions.")
+    for line in reviewed.source.split("\n"):
+        print(f"  {line!r}")
+    profile = reviewed.active
+    print(f"Active profile {profile.name!r}")
+    print(f"Modules {profile.modules if profile.modules is not None else '(inherit)'}")
+    print(f"Instructions {profile.instructions!r}")
+    print(f"Workspace and file SHA-256 {reviewed.digest}")
+    if approving:
+        try:
+            answer = input("Type the first 12 digest characters to approve this version: ")
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer != reviewed.digest[:12]:
+            raise ValueError("Workspace behavior approval cancelled.")
+        custom_behavior.approve(reviewed)
+        print("Workspace behavior approved.")
     return 0
 
 
@@ -785,7 +875,8 @@ def humanize_update(payload: dict[str, Any]) -> str:
         return f"Installed taplctl ({current}) is newer than the published release ({latest})."
     if status == "updated":
         previous = str(payload.get("previous_version") or current)
-        return f"Updated taplctl: {previous} → {current}." + reindex_status_line(payload)
+        warning = f"\nWarning: {payload['warning']}" if payload.get("warning") else ""
+        return f"Updated taplctl: {previous} → {current}." + warning + reindex_status_line(payload)
     return f"taplctl update: {status or 'completed'} (current version: {current})."
 
 
@@ -823,6 +914,17 @@ def print_json(payload: dict[str, Any]) -> None:
 
 
 def humanize(payload: dict[str, Any]) -> str:
+    if "needs_reindex" in payload and payload.get("ok"):
+        if payload["dry_run"]:
+            pending = payload.get("pending")
+            if pending is None:
+                return "Semantic index coverage unknown. Check the SQLite vector dependency."
+            return (f"Semantic index: {payload['items']} records, {payload['reusable']} reusable, "
+                    f"{pending} to encode, {payload['stale']} to remove.")
+        return (f"Indexed {payload['indexed']} records. Encoded {payload['encoded']}, "
+                f"reused {payload['reusable']}, removed {payload['removed']}.")
+    if payload.get("operation") == "export-archive":
+        return f"Exported the full local database with archived run {payload['run_id']} to {payload['output']}"
     if payload.get("operation") == "compact-events":
         action = "Preview" if payload["dry_run"] else "Compacted"
         count = payload["candidate_events"] if payload["dry_run"] else payload["updated_events"]
@@ -839,6 +941,8 @@ def humanize(payload: dict[str, Any]) -> str:
         return f"tapl db: {payload['db']}"
     if "install" in payload:
         lines = [f"tapl install {payload['install']}: {payload.get('repo') or payload.get('codex_home')}"]
+        if payload.get("warning"):
+            lines.append(f"Warning: {payload['warning']}")
         lines.extend(
             f"{item['action']}: {item['path']}" + (f" ({item['error']})" if item.get("error") else "")
             for item in payload.get("files", [])
@@ -873,7 +977,9 @@ def agent_error(message: str) -> str:
 def agent_output(payload: dict[str, Any], root_tag: str = "tapl_output") -> str:
     lines = [f"<{root_tag}>"]
     for key, value in payload.items():
-        if payload.get("config_action") == "get" and key == "value":
+        if payload.get("operation") == "export-archive" and key == "run_id":
+            lines.append(f"  <run_id>{agent_escape(value)}</run_id>")
+        elif payload.get("config_action") == "get" and key == "value":
             # Keep empty/null values and exact model keys losslessly in get output.
             rendered = agent_escape(json.dumps(value, ensure_ascii=False))
             lines.append(f'  <value format="json">{rendered}</value>')

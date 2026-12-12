@@ -44,9 +44,11 @@ taplctl config set search.hybrid_semantic_ratio 0.65
 
 Hybrid weighting defaults to semantic `0.65` and BM25 `0.35`; BM25's weight is derived as `1 - hybrid_semantic_ratio`. Scores combine weighted reciprocal ranks, not raw vector distances and BM25 scores. A weight of `0` omits that source's contribution. `configured_mode`, returned `mode`, `fallback_reason` when present, and result `search_source` help distinguish configured behavior from the results actually used. Semantic-only fallback reports `mode="bm25"`; hybrid fallback keeps `mode="hybrid"` while using BM25 results.
 
+For a single command or identifier such as `export-archive`, `expected_run_id` or `--run-id`, `bm25`, `word` and hybrid searches with a text contribution prioritize exact matches (`exact_identifier=true`) before applying the result limit, including across databases. Matching ignores ASCII case and allows a following Korean particle. A longer name such as `expected_run_id_old` has no such priority. Scores still describe the underlying ranking.
+
 ## Semantic dependencies and index
 
-Homebrew `taplctl` and `taplctl-pre` include semantic dependencies on supported platforms. See [Installation](../getting-started/installation.md) for standalone installs. ONNX Runtime runs the model on the local CPU.
+The [installers](../getting-started/installation.md) try to prepare dependencies and the selected model. ONNX Runtime runs on the local CPU.
 
 Select a model under **Settings → Search → Search embedding model**, or use `taplctl config set search.model MODEL`.
 
@@ -55,20 +57,24 @@ Select a model under **Settings → Search → Search embedding model**, or use 
 | KoEn-E5-Tiny INT8 | `koen-e5-tiny-int8` | Default for Korean and English |
 | multilingual-e5-small INT8 | `multilingual-e5-small-int8` | Searching records across more languages |
 
-Both models use a 128-token limit and 384-dimensional vectors. With the semantic dependencies installed and search mode set to `semantic` or `hybrid`, TAPL rebuilds an existing index in the background when its model or model fingerprint differs from the current model's identity. Automatic rebuilds target the current workspace's local or legacy local database. A `--db` override is eligible only if it points to one of those databases. TAPL checks in these cases:
+Both models use up to 128 tokens and produce 384-dimensional vectors. In `semantic` or `hybrid` mode TAPL can build the first index in the background once there are local records, working dependencies and verified model files in the cache. It checks the local database (including the legacy local path) in these cases.
 
-- A save or reset in the browser Viewer or VS Code changes settings, or `taplctl config set` or `taplctl config unset` changes them.
-- A standalone `taplctl update` activates a new release. `taplctl update --check` only checks for updates.
-- After a Homebrew upgrade, you first open the workspace in the Viewer or start MCP in that workspace.
+- MCP starts or a RUN is archived through MCP or the Stop hook.
+- Settings change through the Viewer, VS Code, `taplctl config set` or `taplctl config unset`.
+- `taplctl update` activates a new release, or a Homebrew Viewer first opens the workspace. `update --check` only checks versions.
 
-TAPL searches with BM25 until a matching index is ready. It keeps the existing vectors until the replacement is committed atomically and leaves peer databases untouched. Create the first index manually. Run these commands in the current workspace to check whether rebuilding is needed or to run it yourself.
+Automatic first indexing and archive refreshes never download models. When an existing index has a different model or fingerprint, a rebuild after a settings change or upgrade can download the selected model. A `--db` override must identify the local database for automatic indexing. Peer databases are untouched. BM25 remains available while a matching index is missing.
+
+Run these commands in the working folder to preview changes or index manually, including when the cache is empty.
 
 ```sh
 taplctl reindex --dry-run --json
 taplctl reindex --json
 ```
 
-`--dry-run` reports the current index and `needs_reindex` without downloading a model. Actual indexing requires the semantic dependencies. It downloads the pinned model and tokenizer as needed, verifies SHA-256, and caches them under `~/.cache/tapl/models`. Set `TAPL_MODEL_CACHE` to use another cache. Existing MiniLM indexes are preserved.
+The preview reports `needs_reindex`, reusable vectors (`reusable`), records to encode (`pending`) and obsolete vectors (`stale`) without downloading anything. Counts can be `null` when an existing index cannot be inspected. A run encodes changed or missing vectors, removes obsolete ones and publishes the changes atomically. See `encoded` and `removed` for actual work. Switching the model or fingerprint requires new vectors for all records.
+
+When encoding requires missing files, manual indexing downloads the pinned model and tokenizer and verifies SHA-256. The cache defaults to `~/.cache/tapl/models` or the formula's `$(brew --prefix)/var/tapl/models`. Set `TAPL_MODEL_CACHE` to override it. Existing MiniLM indexes are preserved.
 
 ## Embedding provider and searchd
 

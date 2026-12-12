@@ -7,7 +7,7 @@ import hashlib
 import json
 import sqlite3
 
-from . import db
+from . import storage_core
 
 
 # Ordinary host hook events use observe/enforce. Internal evidence is written
@@ -35,14 +35,14 @@ def _write(conn: sqlite3.Connection, run: sqlite3.Row, name: str, data: dict) ->
     conn.execute(
         "INSERT INTO events(session_id,run_id,event_type,mode,payload_json,created_at) "
         "VALUES(?,?,?,?,?,?)",
-        (run["session_id"], run["id"], name, _MODE, json.dumps(data), db.utc_now()),
+        (run["session_id"], run["id"], name, _MODE, json.dumps(data), storage_core.utc_now()),
     )
 
 
 def is_held(conn: sqlite3.Connection, run: sqlite3.Row) -> bool:
     if run["work_type"] in HELD_WORK_TYPES or _event(conn, run, _HOLD) is not None:
         return True
-    return run["work_type"] in db.LIGHTWEIGHT_WORK_TYPES and conn.execute(
+    return run["work_type"] in storage_core.LIGHTWEIGHT_WORK_TYPES and conn.execute(
         "SELECT 1 FROM items WHERE run_id=? AND kind='plan' LIMIT 1", (run["id"],),
     ).fetchone() is not None
 
@@ -72,7 +72,7 @@ def _scope(conn: sqlite3.Connection, run: sqlite3.Row) -> str | None:
         return None
     rejection = conn.execute(
         "SELECT max(id) FROM approvals WHERE run_id=? AND kind=? AND decision='rejected'",
-        (run["id"], db.DEFAULT_APPROVAL_KIND),
+        (run["id"], storage_core.DEFAULT_APPROVAL_KIND),
     ).fetchone()[0]
     hold = _event(conn, run, _HOLD)
     material = [run["session_id"], run["id"], rejection, hold["id"] if hold else None,
@@ -87,18 +87,21 @@ def effective(
         return False
     binding = _event(conn, run, _BINDING)
     if binding is None:
-        return allow_unbound and not _managed(conn, run)
+        return allow_unbound and not _managed(conn, run) and _scope(conn, run) is None
     data = json.loads(binding["payload_json"])
     return data["approval_id"] == approval["id"] and data["scope"] == _scope(conn, run)
 
 
 def confirmation_state(conn: sqlite3.Connection) -> dict[str, str] | None:
-    run = db.active_run(conn)
-    if run is None or run["request_summary"] == db.DEFAULT_REQUEST_SUMMARY:
+    run = storage_core.active_run(conn)
+    if run is None or run["request_summary"] == storage_core.DEFAULT_REQUEST_SUMMARY:
         return None
-    if effective(conn, run, db.latest_approval(conn, run_id=run["id"])):
+    latest = storage_core.latest_approval(conn, run_id=run["id"])
+    if effective(conn, run, latest):
         return None
     scope = _scope(conn, run)
+    if latest and latest["decision"] == "rejected":
+        return {"state": "rejected", **({"scope": scope} if scope else {})}
     if scope is not None:
         return {"state": "awaiting_user", "scope": scope}
     if _managed(conn, run):
@@ -127,11 +130,9 @@ def bind_approval(conn: sqlite3.Connection, run: sqlite3.Row, approval_id: int, 
 
 
 def require_approval(
-    conn: sqlite3.Connection, run: sqlite3.Row, *, allow_unmanaged_start: bool = False,
-) -> sqlite3.Row | None:
-    approval = db.latest_approval(conn, run_id=run["id"])
-    if allow_unmanaged_start and approval is None and not _managed(conn, run):
-        return None
+    conn: sqlite3.Connection, run: sqlite3.Row,
+) -> sqlite3.Row:
+    approval = storage_core.latest_approval(conn, run_id=run["id"])
     if not effective(conn, run, approval):
         raise ValueError("Execution requires current execution approval for the active RUN and finalized plan.")
     return approval
@@ -153,11 +154,9 @@ _READY_TASKS = """
 
 
 def bind_task_start(conn: sqlite3.Connection, run: sqlite3.Row, task_id: str) -> None:
-    approval = require_approval(conn, run, allow_unmanaged_start=True)
-    if not _managed(conn, run):
-        return
+    approval = require_approval(conn, run)
     task = conn.execute(_READY_TASKS + " AND i.stable_id=?", (run["id"], task_id)).fetchone()
-    if task is None or task["status"] not in ("Pending", "In Progress"):
+    if task is None or task["status"] not in ("Pending", "In Progress", "Blocked"):
         raise ValueError("Task start requires a Pending task linked to a finalized plan with completed dependencies.")
     if task["execution_mode"] != "sequential" or task["executor_kind"] != "main":
         raise ValueError("Use parallel dispatch for subagent tasks.")
@@ -165,21 +164,21 @@ def bind_task_start(conn: sqlite3.Connection, run: sqlite3.Row, task_id: str) ->
                               "plan_item_id": task["plan_item_id"]})
 
 
-def require_active_execution(conn: sqlite3.Connection) -> None:
+def require_active_execution(conn: sqlite3.Connection, *, task_id: str | None = None) -> None:
     with (nullcontext() if conn.in_transaction else conn):
         if not conn.in_transaction:
             conn.execute("BEGIN")
-        _require_active_execution(conn)
+        _require_active_execution(conn, task_id)
 
 
-def _require_active_execution(conn: sqlite3.Connection) -> None:
-    run = db.active_run(conn)
+def _require_active_execution(conn: sqlite3.Connection, task_id: str | None = None) -> None:
+    run = storage_core.active_run(conn)
     if run is None:
         raise ValueError("Durable changes require an active RUN with execution approval.")
     approval = require_approval(conn, run)
-    if _managed(conn, run):
+    if task_id is not None or _managed(conn, run):
         started = conn.execute(_READY_TASKS + """
-            AND i.status='In Progress' AND (
+            AND i.status='In Progress' AND (? IS NULL OR i.stable_id=?) AND (
                 (t.execution_mode='sequential' AND t.executor_kind='main' AND EXISTS (
                     SELECT 1 FROM events e WHERE e.run_id=i.run_id AND e.mode=? AND e.event_type=?
                     AND json_extract(e.payload_json,'$.approval_id')=?
@@ -190,7 +189,7 @@ def _require_active_execution(conn: sqlite3.Connection) -> None:
                     WHERE x.task_item_id=i.id AND b.run_id=i.run_id AND b.approval_id=? AND b.state='active'
                     AND x.state IN ('dispatched','running')
                 ))
-            ) LIMIT 1""", (run["id"], _MODE, _START, approval["id"], approval["id"])).fetchone()
+            ) LIMIT 1""", (run["id"], task_id, task_id, _MODE, _START, approval["id"], approval["id"])).fetchone()
     else:
         started = conn.execute(
             "SELECT 1 FROM items WHERE run_id=? AND kind='task' AND archived=0 AND status='In Progress' LIMIT 1",
@@ -198,3 +197,13 @@ def _require_active_execution(conn: sqlite3.Connection) -> None:
         ).fetchone()
     if started is None:
         raise ValueError("Start a task or dispatch its batch under the current execution approval before making durable changes.")
+
+
+def annotate_readiness(conn: sqlite3.Connection, state: dict) -> None:
+    """An approval renewed mid-task requires another start or batch recovery."""
+    if (state["approvals"]["execution"]["approved"]
+            and any(t["status"] == "In Progress" for t in state["tasks"])):
+        try:
+            require_active_execution(conn)
+        except ValueError:
+            state["restart_required"] = True

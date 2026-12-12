@@ -14,10 +14,12 @@ from taplctl import cli, config, hook_cli, install, mcp_server
 
 
 MANAGEMENT_COMMANDS = {
+    "behavior",
     "config",
     "init",
     "doctor",
     "compact-events",
+    "export-archive",
     "update",
     "install",
     "uninstall",

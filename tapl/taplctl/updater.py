@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import io
@@ -183,14 +183,14 @@ def update_installation(
                     dir=installation.versions_dir,
                 )
             )
-            _build_candidate(
+            semantic, warning = _build_candidate(
                 candidate,
                 wheel_path,
                 manifest.version,
                 method=installation.method,
                 python_path=python_path,
                 runner=command_runner,
-                semantic=installation.metadata.get("semantic", False),
+                semantic=not installation.metadata.get("semantic_opt_out", False),
             )
 
             # Refuse a concurrent ownership or metadata change after the slow
@@ -207,7 +207,7 @@ def update_installation(
                 )
 
             _activate_candidate(
-                installation,
+                replace(installation, metadata={**installation.metadata, "semantic": semantic}),
                 candidate,
                 manifest,
                 selected_manifest_url,
@@ -233,6 +233,7 @@ def update_installation(
         "ok": True,
         "action": "update",
         "status": "updated",
+        **({"warning": warning} if warning else {}),
         "updated": True,
         "update_available": False,
         "previous_version": installation.version,
@@ -333,6 +334,8 @@ def _load_installation(
 
         if "semantic" in metadata and type(metadata["semantic"]) is not bool:
             raise ValueError("invalid install metadata semantic")
+        if "semantic_opt_out" in metadata and type(metadata["semantic_opt_out"]) is not bool:
+            raise ValueError("invalid install metadata semantic_opt_out")
         if "channel" in metadata and (
             not isinstance(metadata["channel"], str)
             or metadata["channel"] not in {"stable", "pre", "pinned"}
@@ -703,8 +706,8 @@ def _build_candidate(
     method: str,
     python_path: Path,
     runner: CommandRunner,
-    semantic: bool = False,
-) -> None:
+    semantic: bool,
+) -> tuple[bool, str | None]:
     _run(
         runner,
         [str(python_path), "-m", "venv", str(candidate)],
@@ -726,11 +729,31 @@ def _build_candidate(
             "install",
             "--disable-pip-version-check",
             "--upgrade",
-            str(wheel_path) + ("[semantic]" if semantic else ""),
+            str(wheel_path),
         ],
         failure_code="wheel_install_failed",
         failure_message="pip could not install the taplctl update",
     )
+    warning = None
+    if semantic:
+        # Resolve optional wheels in the new venv only. The base wheel and
+        # launcher validation remain mandatory even if native packages fail.
+        try:
+            _run(
+                runner, [str(candidate_python), "-m", "pip", "install", "--disable-pip-version-check",
+                         "--only-binary=:all:", str(wheel_path) + "[semantic]"],
+                failure_code="semantic_install_failed", failure_message="Optional packages unavailable",
+            )
+            setup = runner(
+                [str(candidate_python), "-I", "-B", "-m", "taplctl.semantic_setup"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
+            )
+            if setup.returncode != 0:
+                semantic = setup.returncode == 3
+                warning = "Semantic search setup failed. Text search remains available."
+        except (UpdateError, OSError, subprocess.SubprocessError):
+            semantic = False
+            warning = "Could not install semantic dependencies. Text search remains available."
     result = _run(
         runner,
         [str(candidate_command), "--version"],
@@ -745,6 +768,7 @@ def _build_candidate(
         )
     if method == "powershell":
         _write_windows_venv_inventory(candidate)
+    return semantic, warning
 
 
 def _write_windows_venv_inventory(candidate: Path) -> None:
@@ -785,7 +809,7 @@ def _activation_metadata(
         "venv": str(candidate),
         "executable": str(installation.executable),
         "installed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        **{field: installation.metadata[field] for field in ("semantic", "channel")
+        **{field: installation.metadata[field] for field in ("semantic", "semantic_opt_out", "channel")
            if field in installation.metadata},
         **({"added_to_user_path": installation.metadata.get("added_to_user_path", False)}
            if installation.method == "powershell" else {}),

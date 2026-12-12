@@ -33,6 +33,10 @@ root agent가 처리합니다. Claude Code는 관찰한 기능과 catalog 제약
 `enabled = false`인 기존 configuration은 완료 상태를 유지하고 user가 업데이트할 때까지
 선택을 보존합니다. 새 model 설정은 user가 요청할 때에만 적용됩니다.
 
+최초 설정이 끝나기 전에는 `tapl_get_next`의 전체 응답에서 `subagent_guidance`가 호스트별 설정 절차를 안내합니다.
+캐시를 재사용한 응답과 쓰기 결과를 포함해 `configure-subagents` 권고에는 짧은 안내만 표시됩니다.
+에이전트는 같은 질문을 반복하지 않고 사용자의 답변을 기다립니다.
+
 최초 설정과 사용자가 요청한 선호 변경에서 에이전트는 우선순위와 제약을 간결한 영어로 요약해 `subagents.preference`에 저장하고 정확한 모델 ID를 보존합니다. 답변을 원문 그대로 복사하거나 밝히지 않은 선호를 추가하지 않으며 대화는 사용자 언어로 유지합니다. TAPL은 번역 서비스를 호출하지 않고 에이전트가 전달한 요약을 저장합니다. 기존 문구도 읽을 수 있고 모델 목록만 갱신하는 **유지** 선택은 해당 문구를 보존합니다. 저장 키는 [설정](configuration.ko.md)을 보세요.
 
 사용자 답변 뒤에는 관찰한 런타임 모델 목록도 `subagents.available_models`에 저장하며 Claude Code에는 Claude 접두사를 사용합니다. Live 도구가 노출한 기능을 넘어 완전성을 주장하지 마세요.
@@ -102,6 +106,8 @@ candidates = []
 
 병렬 batch는 같은 PLAN, 같은 `parallel_group`, `execution_mode="parallel"`, `executor_kind="subagent"`인 TASK를 원자적 `tapl_dispatch_tasks`로 시작합니다. Root는 각 `SubAgent Model` 기록과 manifest를 확인한 뒤 소유 범위 안에서 하나씩 SubAgent를 생성하고, 반환된 정확한 `execution_id`로 완료·차단·건너뛰기를 정산합니다. Spawn 실패나 중단이 있으면 재시도 전에 batch를 복구하거나 취소하며 부분 batch를 남겨 새 batch로 우회하지 않습니다.
 
+각 작업에 워크스페이스 아래의 상대 경로를 하나 이상 지정하세요. 빈 목록, `.`, 절대 경로, 상위 디렉터리로 벗어나는 경로와 다른 작업의 경로를 포함하는 범위는 거부됩니다. 새 배치마다 각 작업의 모델과 추론 수준을 설정의 허용 목록과 대조합니다. 호스트의 실제 가용성과 위임 권한은 루트가 확인합니다. 복구하면 이전 실행의 모델은 실행 이력에 남고 현재 작업의 선택값은 지워집니다. 새 배치에는 새 선택값과 실행 ID가 필요합니다.
+
 저장되거나 실행 가능한 task에는 어떤 strategy에서도 execution approval, dependency
 readiness, 배타적이고 겹치지 않는 `owned_paths`, 원자적 dispatch, 정확한 `execution_id`를
 사용한 정산이 필요합니다. TAPL write와 task 간 결정은 root만 담당합니다.
@@ -132,7 +138,7 @@ legacy `SubAgent Model`은 호환성을 위해 atomic dispatch에서 계속 기�
 
 ## 읽기 전용 탐색
 
-범위가 정해진 읽기 전용 파일 탐색이나 조사는계획 전후에 host SubAgent에 위임할 수
+범위가 정해진 읽기 전용 파일 탐색이나 조사는 계획 전후에 host SubAgent에 위임할 수
 있으며, 이를 위해 task, batch, `owned_paths`를 별도로 만들 필요는 없습니다. workflow
 mode 분류 전, 요청 자체로 충분하거나 이미 파악한 범위가 충분하면 scout를 생략합니다.
 알려진 대상의 확인 한 번이면 충분할 때는 root가 조회합니다. 저장소의 대상, dependency,

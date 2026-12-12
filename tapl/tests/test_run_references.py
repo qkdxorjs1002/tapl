@@ -20,7 +20,7 @@ def seed(path, label):
             "slot": 1, "cue": ["sqlite migration", "transaction", "schema"],
             "note": f"PRIVATE-NOTE {label}", "source_run_id": run["id"],
         }])
-        archive = db.archive_active_run(conn, slug=label, memory_review_enabled=False)
+        archive = db.archive_active_run(conn, expected_run_id=run['id'], slug=label, memory_review_enabled=False)
         return {"run_id": run["id"], "item_id": item["id"], "archive_id": archive["id"],
                 "memory_id": result["captures"][0]["memory_id"]}
 
@@ -67,7 +67,7 @@ def test_non_owner_and_no_active_run_do_not_track(setup):
     assert not events(local)
     assert local.read_bytes() == before
     with closing(db.connect(local, session_id="owner")) as conn:
-        db.archive_active_run(conn, slug="current", memory_review_enabled=False)
+        db.archive_active_run(conn, expected_run_id=run_id, slug="current", memory_review_enabled=False)
     assert app.get_run(first["run_id"])["ok"]
     assert not events(local)
 
@@ -102,7 +102,7 @@ def test_capture_rechecks_same_owned_run_after_read(setup):
     def switch(reader, *args, **kwargs):
         result = original(reader, *args, **kwargs)
         with closing(db.connect(local, session_id="owner")) as conn:
-            db.archive_active_run(conn, slug="switched", memory_review_enabled=False)
+            db.archive_active_run(conn, expected_run_id=run_id, slug="switched", memory_review_enabled=False)
             db.ensure_active_run(conn, request_summary="new")
         return result
     with mock.patch.object(history.HistoryReader, "get_item", switch):
@@ -277,7 +277,7 @@ def claim(source, target, identity, usage="Applied the verified migration decisi
 
 def next_run(local):
     with closing(db.connect(local, session_id="owner")) as conn:
-        db.archive_active_run(conn, slug="previous-observer", memory_review_enabled=False)
+        db.archive_active_run(conn, expected_run_id=db.active_run(conn)["id"], slug="previous-observer", memory_review_enabled=False)
         return db.ensure_active_run(conn, request_summary="reuse retained knowledge", work_type="answer", workflow_mode="fast")["id"]
 
 

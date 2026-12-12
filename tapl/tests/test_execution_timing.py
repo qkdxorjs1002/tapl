@@ -20,7 +20,7 @@ def at(value: str):
 def task(conn, task_id: str, status: str, **extra):
     return db.upsert_task(
         conn, task_id=task_id, title=task_id, status=status, spec_id="PLAN-001",
-        goal="Goal", action="Act", verification="Verify", **extra,
+        goal="Goal", action="Act", verification="Verify", owned_paths=[task_id + ".py"], **extra,
     )
 
 
@@ -63,14 +63,14 @@ def test_sequential_timing_counts_only_running_intervals_and_surfaces_in_reads()
         assert db.item_detail(conn, item["id"])["execution_timing"]["elapsed_seconds"] == 300.0
         with at("22:00"):
             compact = WorkflowApplication(Path(tmp)).get_status()["tasks"][0]
-            archive = db.archive_active_run(conn, slug="timing", memory_review_enabled=False)
+            archive = db.archive_active_run(conn, expected_run_id=db.active_run(conn)["id"], slug="timing", memory_review_enabled=False)
             archived = db.archive_detail(conn, archive["id"])["items"]
         assert compact["execution_timing"]["elapsed_seconds"] == 300.0
         assert next(row for row in archived if row["kind"] == "task")["execution_timing"]["elapsed_seconds"] == 300.0
         conn.close()
 
 
-def test_parallel_dispatch_cancel_restart_and_settle_share_timing() -> None:
+def test_parallel_dispatch_cancel_restart_and_settle_share_timing(dispatch_options) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         conn = db.connect(Path(tmp) / "tapl.db")
         with at("00:00"):
@@ -81,11 +81,13 @@ def test_parallel_dispatch_cancel_restart_and_settle_share_timing() -> None:
                      executor_kind="subagent", parallel_group="group")
             db.record_approval(conn, decision="approved")
         with at("01:00"):
-            first = db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id="first")
+            first = db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id="first",
+                **dispatch_options("TASK-001", "TASK-002"))
         with at("03:00"):
             db.cancel_execution_batch(conn, "first", reason="Pause", recover_pending=True)
         with at("10:00"):
-            second = db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id="second")
+            second = db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id="second",
+                **dispatch_options("TASK-001", "TASK-002"))
         with at("12:00"):
             for execution in second["executions"]:
                 db.settle_task_execution(
@@ -100,7 +102,7 @@ def test_parallel_dispatch_cancel_restart_and_settle_share_timing() -> None:
         conn.close()
 
 
-def test_migration_keeps_unknown_sequential_null_and_backfills_known_batch_intervals() -> None:
+def test_migration_keeps_unknown_sequential_null_and_backfills_known_batch_intervals(dispatch_options) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "tapl.db"
         conn = db.connect(path)
@@ -114,11 +116,13 @@ def test_migration_keeps_unknown_sequential_null_and_backfills_known_batch_inter
                  executor_kind="subagent", parallel_group="group")
             db.record_approval(conn, decision="approved")
         with at("01:00"):
-            batch = db.dispatch_tasks(conn, ["TASK-002", "TASK-003"])
+            batch = db.dispatch_tasks(conn, ["TASK-002", "TASK-003"],
+                **dispatch_options("TASK-002", "TASK-003"))
         with at("03:00"):
             for execution in batch["executions"]:
                 db.settle_task_execution(conn, execution["execution_id"],
-                                         task_status="Completed", task_id=execution["task_id"])
+                                         task_status="Completed", task_id=execution["task_id"],
+                                         verification="Verified", result="Done")
         conn.execute("DROP TABLE task_timing")
         conn.execute("UPDATE meta SET value = '12' WHERE key = 'schema_version'")
         conn.commit()
@@ -201,7 +205,7 @@ def test_mcp_reads_preserve_timing_in_status_item_and_archive() -> None:
                     timing = response.structured_content["item"]["execution_timing"]
                     assert timing["elapsed_seconds"] == 60.0
                     assert timing["running_since"] is None
-                archive = db.archive_active_run(conn, slug="mcp-timing", memory_review_enabled=False)
+                archive = db.archive_active_run(conn, expected_run_id=db.active_run(conn)["id"], slug="mcp-timing", memory_review_enabled=False)
                 response = await client.call_tool("tapl_get_archive", {"archive_id": archive["id"]})
                 assert not response.is_error
                 rows = {row["stable_id"]: row for row in response.structured_content["items"]}
@@ -221,7 +225,7 @@ def test_archiving_deferred_work_freezes_running_time_without_changing_task_stat
             db.upsert_plan(conn, plan_id="PLAN-001", title="Plan", status="Finalized")
             item = task(conn, "TASK-001", "In Progress")
         with at("02:00"):
-            archive = db.archive_active_run(conn, slug="deferred", memory_review_enabled=False)
+            archive = db.archive_active_run(conn, expected_run_id=db.active_run(conn)["id"], slug="deferred", memory_review_enabled=False)
         with at("20:00"):
             detail = db.item_detail(conn, item["id"])
             archived = db.archive_detail(conn, archive["id"])["items"]

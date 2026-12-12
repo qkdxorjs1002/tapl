@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config as tapl_config
-from . import db, hooks
+from . import auto_reindex, db, hooks
 from . import install as tapl_install
 from .command_runtime import configure_stdio
 from .clients import CLIENTS, client_scope, current_client, session_key, validate_session_key
@@ -139,6 +139,8 @@ def _handle_hook(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
+    if outcome.get("archive"):
+        auto_reindex.after_archive(start, db_path, config_path=args.config)
     if workspace is not None:
         outcome["workspace"] = workspace
     _emit_outcome(outcome, as_json=args.json, as_agent=args.agent)

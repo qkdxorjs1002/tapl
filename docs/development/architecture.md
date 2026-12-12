@@ -15,9 +15,12 @@ Environment identity persists independently in the user-global `~/.tapl/installa
 | `tapl/taplctl/cli.py` | Installation, configuration, health, indexing, updates, and local service commands. |
 | `application.py` | In-process workflow use cases, per-call connections, typed record merge, write validation, and receipts. |
 | `mcp_server.py` | MCP stdio schemas/annotations, session routing, async facade, compact responses. |
-| `db.py` | SQLite schema/migrations, ownership, records, task dependencies, execution batches, timing, archives, FTS. |
+| `db.py`, `storage_core.py` | SQLite connections, ownership, records, dependencies, batches, timing, archives, FTS and shared queries. |
+| `schema.py`, `record_fields.py` | Initialization, migration and canonical fields shared by storage and rendering. |
+| `workflow_rules.py`, `execution_evidence.py`, `batch_selection.py` | Readiness, approval and start evidence, and per-batch model selection. |
 | `validation.py`, `recommendations.py` | Workflow contract checks and next-action selection. |
 | `clients.py` | Context-local client selection and cross-client owner validation. |
+| `behavior.py`, `behavior_runtime.py`, `custom_behavior.py` | Compose versioned modules, apply the owner's run context and resolve personal preferences and path/content approvals. [Delivery rules](behavior-instructions.md#delivery-rules) |
 | `prompt.py`, `context.py`, `.codex/`, `.claude/` | Client-specific policy/bootstrap text, event guidance, and installable hook templates. |
 | `hook_cli.py`, `hooks.py`, `sessions.py`, `session_workspace.py` | Client lifecycle adapters, event checks, scoped conversation identity, and Codex workspace metadata resolution. |
 | `config.py`, `config_editor.py` | Effective settings and validated configuration edits. |
@@ -49,6 +52,8 @@ flowchart LR
 A normal write resolves the workspace and session, checks the active RUN and execution authorization where required, merges structured fields, performs an atomic database mutation, and returns current next actions. Plan/task Markdown is derived from canonical fields and custom metadata. Searchable text is refreshed with record changes. Model-generated or source-provided text remains data; records do not replace workflow policy.
 
 SQLite enables foreign keys, WAL, and a busy timeout. Ownership-sensitive creation, dispatch, settlement, recovery, and discard use transaction boundaries; dispatch uses `BEGIN IMMEDIATE` to prevent partial batches. `status_payload` reads one consistent snapshot, and state validation/recommendations operate on that snapshot rather than collecting unrelated reads.
+
+Opening a current WAL database skips migration writes. Task writes acquire the writer lock before checking transitions. MCP recommendations and hooks share task readiness rules. Configuration writers use the POSIX directory lock or Windows mutex in `config_lock.py`.
 
 The schema stores RUNs, common items, plan/task/finding fields, approvals, archives, events, dependencies, execution batches, task executions, timing, embedding jobs, and memories. FTS5 indexes record text and memory cues/notes. Numeric item IDs identify stored records; stable PLAN/TASK IDs are scoped to a RUN. Archives retain workflow evidence for search and later inspection.
 

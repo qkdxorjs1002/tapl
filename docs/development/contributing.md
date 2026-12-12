@@ -19,16 +19,21 @@ uv --directory tapl build
 The pytest command runs both unittest and pytest-style tests and applies the temporary home/working-folder isolation fixtures. For semantic work, include the optional environment:
 
 ```sh
-uv --directory tapl sync --extra test --extra semantic
+uv --directory tapl sync --frozen --extra test --extra semantic
+uv --directory tapl run --no-sync python -m pytest -q tests
 ```
 
-The extension uses TypeScript, React, Vite, and the MCP TypeScript SDK. Release CI uses **Node.js 22**. Prepare and verify from the repository root:
+The [pull request workflow](../../.github/workflows/quality.yml) runs the full suite on Linux with Python 3.13, then installs the wheel and source distribution in separate clean environments. The only test module in the source distribution is `tests/test_package_smoke.py`, which checks the CLI, MCP server, bundled resources and settings. Run the full suite from a checkout.
+
+The extension uses TypeScript, React, Vite, and the MCP TypeScript SDK. Use **Node.js 22 and pnpm 10** to match the pull request checks. Prepare and verify from the repository root:
 
 ```sh
 pnpm --dir vscode-extension install --frozen-lockfile
 pnpm --dir vscode-extension run test:host
 pnpm --dir vscode-extension exec tsc -p tsconfig.webview.json
 pnpm --dir vscode-extension run compile
+pnpm --dir vscode-extension exec vsce package --no-dependencies --out tapl-workflow-viewer-local.vsix
+python .github/scripts/verify_viewer_package.py vscode-extension/tapl-workflow-viewer-local.vsix
 ```
 
 `test:host` compiles TypeScript then runs `tests/*.cjs` with Node's test runner. `compile` builds the extension bundle, webview, and synchronized Python browser assets. Run it after shared Viewer changes; do not hand-edit compiled `_viewer/assets` as the source of a fix. Packaging commands are `npm run package` and `npm run package:pre-release` from `vscode-extension`; they are local package builds, not publication commands.
@@ -40,9 +45,10 @@ Add user-visible release steps in [`tour/content.ts`](../../vscode-extension/src
 To check browser behavior with real Chrome and an isolated database, prepare the Python test environment and Chrome, then run from the repository root. Python defaults to `tapl/.venv/bin/python`; override with `TAPL_PYTHON`, or set `CHROME_PATH` for a different Chrome executable. The test starts and stops a local current-code server without modifying existing workspaces.
 
 ```sh
-node --test vscode-extension/tests/browser/workbench.cjs
-node --test vscode-extension/tests/browser/product-tour.cjs
+node --test --test-concurrency=1 vscode-extension/tests/browser/*.cjs
 ```
+
+Pull requests verify the VSIX host, webview and five Ajv runtime files, then run the workbench, tour, RUN references and version suites serially in headless Chrome. These checks publish no artifacts.
 
 `test_workbench_reads.py` covers exact RUNs, the federated library, pagination totals, provenance and read-only boundaries. Browser checks cover RUN switching, all record kinds, semantic fields, memory/source pages, Back, temporary tabs, language/theme, responsive Explore, workspace validation/cancellation, icon tooltips, distinct status colors, continuous event connectors and compatibility/error/loading screens. Record-detail and secondary-view SSR suites preserve arbitrary nested field values and source-qualified links. These do not replace actual VS Code GUI, high-contrast or screen-reader checks.
 

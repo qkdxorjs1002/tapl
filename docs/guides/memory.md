@@ -141,8 +141,8 @@ validation rule: abbreviations, versions, decimals, and punctuation are allowed.
 Capture only durable lessons supported by this run, such as a verified pitfall
 or reusable decision. Omit routine summaries, secrets, raw dumps, and speculation.
 Uses identify the memory and revision, `source_checked=true`, and concrete
-`usage`; merely seeing a hint does not strengthen it. Supply `expected_run_id`
-with any memory argument.
+`usage`; merely seeing a hint does not strengthen it. Supply the original `expected_run_id`
+for both finish and archive, even when omitting memory arguments.
 
 Review memory when finishing every enabled run. Candidates imply `capture`;
 when there is no durable lesson, send `memory_review={"decision":"skip",

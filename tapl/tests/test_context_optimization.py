@@ -39,7 +39,7 @@ def test_transport_entry_gate_keeps_policy_required_and_legacy_bootstrap():
     entry = prompt.mcp_entry_instructions()
     assert len(entry) < 900
     # Formatting must be known before the first entry call can double a large
-    # policy response. Keep it visible in both transport and developer hooks.
+    # policy response. The transport owns formatting for the first request.
     assert entry.index("`result.structuredContent`") < entry.index("call `tapl_get_next`")
     assert prompt.entry_guidance().startswith("Code mode: emit `result.structuredContent` only")
     assert "never print the full tool catalog" in prompt.entry_guidance()
@@ -184,7 +184,8 @@ def test_entry_options_keep_complete_policy_and_fresh_state(tmp_path, search, re
             assert full["subagent_guidance"] == prompt.subagent_current_guidance(current.subagents)
             runtime = full["config"]
             assert set(runtime) == {"path", "exists", "workflow", "behavior", "recall", "subagents"}
-            assert runtime["behavior"] == current.behavior.as_dict()
+            assert runtime["behavior"]["profiles"] == list(current.behavior.profiles)
+            assert runtime["behavior"]["delivery"] == current.behavior.delivery
             assert runtime["path"] == current.path and runtime["exists"] == current.exists
             assert runtime["workflow"] == current.workflow.as_dict()
             assert runtime["recall"] == current.recall.as_dict()

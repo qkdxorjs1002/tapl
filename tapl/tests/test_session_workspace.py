@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sqlite3
+from contextlib import closing
 import sys
 from pathlib import Path
 from unittest import mock
@@ -419,10 +420,10 @@ def test_observe_subagent_hook_initializes_only_original_project_and_keeps_paren
     with mock.patch.object(hook_cli.tapl_install, "auto_install_if_needed"):
         assert hook_cli.main(["--client", "codex", "--event", "PreToolUse", "--mode", "observe", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["workspace"]["workspace_root"] == str(selected)
-    with sqlite3.connect(db.local_db_path(selected)) as conn:
-        row = conn.execute("SELECT session_id, payload_json FROM events WHERE event_type = 'PreToolUse'").fetchone()
-        assert row[0] == SESSION_ID
-        assert json.loads(row[1]) == {}
+    with closing(db.connect_readonly(db.local_db_path(selected), session_id=SESSION_ID)) as conn:
+        row = db.recent_events(conn)[0]
+        assert row["event_type"] == "PreToolUse" and row["session_id"] == SESSION_ID
+        assert json.loads(row["payload_json"]) == {}
         assert conn.execute("SELECT count(*) FROM workflow_runs").fetchone()[0] == 0
     if previous_database:
         assert previous_database.read_bytes() == previous_bytes

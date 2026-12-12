@@ -146,7 +146,7 @@ TAPL을 설치하고 지금 사용하는 코딩 Agent(Codex 또는 Claude Code)�
 연결 가이드: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-started/integrations.ko.md
 
 가이드를 읽고 현재 호스트와 내 운영체제·셸, 필수 환경, 기존 설치 여부를 확인해줘. 호스트를 확인할 수 없을 때만 어느 호스트에 연결할지 물어봐줘.
-내 OS에 맞는 공식 방법으로 설치해줘. 다른 채널을 지정하지 않았다면 Codex는 최신 안정판, Claude Code는 최신 게시 릴리스를 사용해줘(Homebrew: taplctl-pre, Windows: -Pre, Linux: 설치 가이드의 릴리스 manifest 선택).
+내 OS에 맞는 공식 방법으로 설치해줘. 다른 채널을 지정하지 않았다면 Linux 독립형 설치에서는 두 클라이언트 모두 최신 안정판을 사용해줘. Homebrew와 Windows에서는 Codex는 안정판, Claude Code는 최신 게시 릴리스(각각 taplctl-pre, -Pre)를 사용해줘.
 연결 범위를 이미 지정하지 않았다면 user(이 호스트의 프로젝트 전체)와 repo(대상 저장소만) 중 내가 원하는 범위를 확인해줘.
 선택한 범위에 맞춰 taplctl install user 또는 taplctl install repo를 실행해줘. Claude Code는 --client claude-code를 추가하고 연결된 Claude Code 가이드를 따라줘. 명령의 기본 호스트는 Codex야. 필요하면 가이드의 운영체제별 실행 파일 경로를 사용해줘.
 기존 TAPL 설정, hook 모드, 워크플로 DB와 두 호스트의 다른 설정은 보존해줘.
@@ -218,14 +218,14 @@ Codex 또는 Claude Code 연결과 검증까지 Agent에게 맡길 수 있습니
 | --- | --- | --- |
 | Homebrew · 안정판 | `taplctl` | [지원 플랫폼에서 전문·의미 검색 포함](docs/getting-started/installation.ko.md) |
 | Homebrew · 최신 게시 채널 | `taplctl-pre` | [채널 선택](docs/getting-started/installation.ko.md) |
-| Linux · 안정판 기본 | 독립형 셸 설치 스크립트 | [설치 및 경로 설정](docs/getting-started/installation.ko.md) |
+| Linux · 안정판 기본 | 독립형 셸 설치 스크립트 | [설치 및 경로 설정](docs/getting-started/installation.ko.md#linux) |
 | Windows 10/11 · 안정판 기본 | PowerShell / CMD 스크립트 | [설치 및 경로 설정](docs/getting-started/installation.ko.md) |
 
-Windows의 `-Pre`, `-Semantic`, `-Version TAG`는
+지원 환경에서는 설치 프로그램이 로컬 검색 의존성을 설치하고 선택 모델을 검증합니다. 검색 설정에 실패해도 전문 검색은 사용할 수 있습니다. 자세한 내용은
 [채널·시맨틱 옵션](docs/getting-started/installation.ko.md)을 참고하세요.
 
-독립형 설치 스크립트는 최신 안정판이 기본입니다. Claude Code는 Windows의 `-Pre` 또는
-설치 가이드의 Linux 릴리스 manifest 선택 방법을 사용합니다.
+Linux 독립형 설치에서는 두 클라이언트 모두 최신 안정판이 기본입니다.
+Windows에서 Claude Code를 사용하려면 `-Pre`를 지정하세요.
 Python 3.11 이상이 필요합니다. Homebrew의 세 formula는 서로 충돌하므로 하나만 설치하세요.
 자세한 의존성, 업데이트, 설정은 [설치·운영 가이드](docs/README.ko.md)에서 확인할 수 있습니다.
 

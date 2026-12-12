@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from taplctl import db, recall
+from taplctl import db, memory_search, recall
 
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -420,7 +420,7 @@ def test_v11_spacing_backfill_failure_rolls_back_and_can_retry(conn, tmp_path, m
     capture(conn, slot=2, note="Another lesson.", cue=["배포 확인", "derived index", "finish_run"])
     prepare_v11_index(conn)
     before_index = [tuple(row) for row in conn.execute("SELECT rowid,* FROM memory_fts ORDER BY rowid")]
-    original_indexed_cues = db.memory_search.indexed_cues
+    original_indexed_cues = memory_search.indexed_cues
     calls = 0
 
     def fail_after_one(cues):
@@ -432,7 +432,7 @@ def test_v11_spacing_backfill_failure_rolls_back_and_can_retry(conn, tmp_path, m
 
     path = tmp_path / "test.db"
     with monkeypatch.context() as patch:
-        patch.setattr(db.memory_search, "indexed_cues", fail_after_one)
+        patch.setattr(memory_search, "indexed_cues", fail_after_one)
         with pytest.raises(RuntimeError, match="simulated indexing failure"):
             db.connect(path)
     assert db.get_meta(conn)["schema_version"] == "11"

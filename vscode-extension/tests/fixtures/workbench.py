@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
+import os
 from pathlib import Path
 import sys
 
@@ -27,7 +28,7 @@ def seed(workspace: Path) -> None:
             {'slot': 1, 'cue': ['contrast review', 'original finding', 'interface evidence'], 'note': 'Check the original contrast finding before selecting status colors.', 'source_run_id': original['run_id'], 'source_item_id': original['id']},
             {'slot': 2, 'cue': ['archived design', 'source run', 'interface evidence'], 'note': 'Read the original RUN to retain the design decision context.', 'source_run_id': original['run_id']},
         ])
-        db.archive_active_run(conn, slug='archived-design', memory_review_enabled=False)
+        db.archive_active_run(conn, expected_run_id=original['run_id'], slug='archived-design', memory_review_enabled=False)
         db.ensure_active_run(conn, request_summary='Viewer redesign', work_type='implementation', workflow_mode='strict')
         for index in range(1, 4):
             db.upsert_plan(conn, plan_id=f'PLAN-{index:03}', title=f'Interface plan {index}', objective='A concise overview of the proposed interface.', requirements_trace='Readable details and preserved source identity.', selected_approach='Use a shared reading layout.', validation='Verify the original record and both Viewer hosts.', status='Finalized')
@@ -49,11 +50,18 @@ def seed(workspace: Path) -> None:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--workspace', type=Path, required=True)
-    parser.add_argument('--port', type=int, default=8768)
+    parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--seed-only', action='store_true')
     parser.add_argument('--without-default', action='store_true')
     parser.add_argument('--asset-root', type=Path)
     args = parser.parse_args()
     seed(args.workspace)
     if not args.seed_only:
-        viewer.serve(default_workspace=None if args.without_default else args.workspace, port=args.port, asset_root=args.asset_root)
+        # The CLI runtime can reuse a running Viewer, including its real workspace.
+        app = viewer.ViewerApplication(
+            default_workspace=None if args.without_default else args.workspace,
+            asset_root=args.asset_root,
+        )
+        with viewer.create_server(app, port=args.port) as server:
+            print(f'tapl fixture {os.getpid()}: {server.browser_origin}', flush=True)
+            server.serve_forever()

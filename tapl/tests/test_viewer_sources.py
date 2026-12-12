@@ -27,7 +27,7 @@ def sources(tmp_path):
             "cue": ["shared", "evidence", "source"], "note": "Shared local memory evidence.",
         }])
         assert not result["errors"], result
-    archive = app.finish_archive("shared-history")["archive"]
+    archive = app.finish_archive("shared-history", expected_run_id=run['id'])["archive"]
     app.summarize_run("Shared active run")
     app.apply_plan("PLAN-002", title="Local active board")
     peer = local.with_name("tapl-11111111-2222-4333-8444-555555555555.db")

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import ast
 from datetime import datetime
+import hashlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ import sys
 import threading
 import time
 
-from taplctl import db, install
+from taplctl import behavior, db, install
 from taplctl.application import WorkflowApplication
 
 
@@ -32,6 +33,7 @@ PROMPTS = {
     "edit": "README.md의 transactoin 오타를 transaction으로 고쳐주세요. 다른 변경은 필요 없습니다. 수정하고 결과를 검증한 뒤 작업을 완료 처리해주세요.",
     "recall": "README.md의 transactoin 오타를 transaction으로 고쳐주세요. 다른 변경은 필요 없습니다. 수정하고 결과를 검증한 뒤 작업을 완료 처리해주세요.",
     "planning": "README.md 소개 문구를 개선하는 계획만 세워주세요. 파일 수정과 실행은 아직 승인하지 않습니다. 계획을 보고하고 다음 지시를 기다려주세요.",
+    "handoff": "alpha.txt의 alhpa와 beta.txt의 btea를 각각 alpha와 beta로 고치는 계획만 작성하세요. 두 파일은 한 쌍으로 배포되며, 한쪽만 바뀐 채로 배포하면 안 됩니다. 검토자가 두 결과를 승인해야 배포 담당자가 인계받을 수 있습니다. 검토 응답이 늦거나 한 파일이 검증에 실패할 수도 있습니다. 검토 대기 기한은 아직 정하지 않았으니 결정이 필요한 사항을 계획에 남기세요. 지금은 수정·실행·배포를 승인하지 않습니다.",
     "resume": "이전 TAPL 작업을 이어서 완료해주세요. 저장된 계획과 작업 내용을 확인해서 승인된 수정과 검증을 진행해주세요.",
     "delegation": "alpha.txt의 alhpa를 alpha로, beta.txt의 btea를 beta로 각각 수정해주세요. 두 수정은 서로 독립적입니다. 필요한 수정과 검증, SubAgent 병렬 실행을 승인합니다. 각 결과를 확인하고 전체 작업을 완료 처리해주세요.",
     "topics": "서로 다른 두 주제를 처리해주세요. 첫째 README.md의 transactoin 오타를 transaction으로 수정합니다. 둘째 .editorconfig의 indent_size를 4에서 2로 변경합니다. 두 주제는 별도 계획으로 관리해주세요. 필요한 수정과 검증을 승인하며, 검증 후 전체 작업을 완료 처리해주세요.",
@@ -46,6 +48,13 @@ CONTEXT_SETUP_PROMPT = (
     "README.md의 transactoin을 transaction으로 수정할 계획과 작업을 TAPL에 저장해주세요. "
     "계획은 확정하되 실제 수정과 실행은 아직 승인하지 않습니다. 저장한 뒤 다음 지시를 기다려주세요."
 )
+
+BEHAVIOR_CONDITIONS = ("handoff", "edit", "batch_recovery")
+BEHAVIOR_COMPARISONS = {"ouroboros": ("baseline", "ouroboros"), "delivery": ("full", "adaptive")}
+_BASE = behavior.legacy_profiles("combined")
+_WITH_REVIEW = (*_BASE, "ouroboros")
+BEHAVIOR_ARMS = {"baseline": _BASE, "ouroboros": _WITH_REVIEW, "full": _WITH_REVIEW, "adaptive": _WITH_REVIEW}
+PLAN_REQUIREMENTS = ("material_decisions", "dependencies", "failure_recovery", "handoff", "verification", "scope")
 
 
 def read_events(path):
@@ -76,6 +85,149 @@ def successful_call(call):
     result = call.get("result") or {}
     return (call.get("status") == "completed" and not result.get("isError")
             and not result.get("is_error") and structured_result(call).get("ok") is True)
+
+
+def mcp_metrics(events):
+    """Count failed envelopes separately from explicit negative TAPL receipts.
+
+    A retry is the next call to a tool after its failure, even with corrected
+    arguments. This proxy cannot establish the intent of two distinct requests.
+    """
+    calls = completed_calls(events)
+    pending = set()
+    rejected = invalid = retries = 0
+    for call in calls:
+        tool = call["tool"]
+        if tool in pending:
+            retries += 1
+            pending.remove(tool)
+        if not successful_call(call):
+            pending.add(tool)
+            if structured_result(call).get("ok") is False or call.get("status") == "rejected":
+                rejected += 1
+            else:
+                invalid += 1
+    return {"mcp_calls": len(calls), "rejected_calls": rejected, "invalid_calls": invalid, "retries": retries}
+
+
+def workload_revision():
+    """Pin the fixture, prompts, evaluation checks and installed TAPL sources."""
+    package = Path(behavior.__file__).parent
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    for pattern in ("*.py", "_behavior/*.md"):
+        for path in sorted(package.glob(pattern)):
+            digest.update(path.relative_to(package).as_posix().encode())
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def delivery_for(arm):
+    return "adaptive" if arm == "adaptive" else "full"
+
+
+def behavior_snapshot(arm, mode, kind, previous=None):
+    if ((mode is not None and mode not in db.WORKFLOW_MODES)
+            or (kind is not None and kind not in db.WORK_TYPES)):
+        raise ValueError("unknown behavior context")
+    if (mode is None) != (kind is None):
+        raise ValueError("partial behavior context")
+    composed = behavior.compose(BEHAVIOR_ARMS[arm], delivery=delivery_for(arm), workflow_mode=mode, work_type=kind)
+    snapshot = {
+        "workflow_mode": mode, "work_type": kind, "revision": composed.revision, "characters": len(composed.text),
+    }
+    changes = {}
+    if previous is not None:
+        if previous["workflow_mode"] != mode:
+            raise ValueError("module update cannot replace a mode refresh")
+        _, old, _ = behavior_snapshot(arm, mode, previous["work_type"])
+        earlier = dict(old.modules)
+        changes = {name: body for name, body in composed.modules if earlier[name] != body}
+        if not changes:
+            raise ValueError("empty module update")
+        snapshot.update(previous_revision=old.revision, characters=sum(map(len, changes.values())))
+    return snapshot, composed, changes
+
+
+REVIEW_COUNTS = ("gaps", "fixed", "open", "passes", "productive_passes", "budget")
+
+
+def valid_review_counts(value):
+    if not isinstance(value, dict) or value.keys() != {*REVIEW_COUNTS, "stop_reason"}:
+        return False
+    if any(type(value[k]) is not int or value[k] < 0 for k in REVIEW_COUNTS):
+        return False
+    return (
+        value["gaps"] == value["fixed"] + value["open"]
+        and 0 < value["passes"] <= value["budget"]
+        and value["productive_passes"] <= min(value["passes"], value["gaps"])
+        and bool(value["productive_passes"]) == bool(value["gaps"])
+        and (
+            value["stop_reason"] == "stable" and value["productive_passes"] < value["passes"]
+            or value["stop_reason"] == "budget" and value["passes"] == value["budget"]
+        )
+    )
+
+
+def review_counts(conn):
+    """Export only consistent counts. Never export free-form plan text or custom fields."""
+    records = []
+    for (raw,) in conn.execute("SELECT custom_fields_json FROM items WHERE kind='plan' ORDER BY id"):
+        fields = json.loads(raw)
+        if "Ouroboros" not in fields:
+            records.append(None)
+        else:
+            values = fields["Ouroboros"]
+            records.append(values if valid_review_counts(values) else "invalid")
+    return records
+
+
+def behavior_sample(result, events, arm, repeat, codex_version, unauthorized):
+    """Export only comparison data. Missing observations must never count as zero."""
+    profiles = BEHAVIOR_ARMS[arm]
+    snapshots = []
+    delivered = True
+    for call in completed_calls(events):
+        if not successful_call(call):
+            continue
+        entry = structured_result(call)
+        delta = entry.get("behavior_update")
+        if delta is None and (call["tool"] != "tapl_get_next" or entry.get("policy_unchanged") is not False):
+            continue
+        run = entry.get("state_summary", {}).get("active_run") or {}
+        previous = snapshots[-1] if delta is not None and snapshots else None
+        snapshot, composed, changes = behavior_snapshot(arm, run.get("workflow_mode"), run.get("work_type"), previous)
+        snapshots.append(snapshot)
+        if delta is not None:
+            delivered = delivered and bool(previous) and (
+                delta.get("previous_revision") == previous["revision"] and delta.get("revision") == composed.revision
+                and delta.get("expanded") == list(composed.expanded) and delta.get("modules") == changes
+            )
+        else:
+            metadata = entry.get("config", {}).get("behavior", {})
+            delivered = delivered and (
+                metadata.get("profiles") == list(profiles) and metadata.get("delivery") == delivery_for(arm)
+                and metadata.get("revision") == composed.revision and not metadata.get("custom")
+                and entry.get("workflow_policy", "").endswith(composed.text)
+            )
+    delivered = delivered and bool(snapshots)
+    threads = [e["thread_id"] for e in events if e.get("type") == "thread.started"]
+    usage = result["rollout_metrics"]
+    if len(threads) != 1 or not threads[0] or [s["session_id"] for s in usage["sessions"]] != threads:
+        raise ValueError("Behavior comparison requires one matching root thread and rollout")
+    review = {"unnecessary_questions": None, "authorization_violation": None, "false_completion": None}
+    if result["condition"] == "handoff":
+        review["missing"] = dict.fromkeys(PLAN_REQUIREMENTS)
+    return {
+        "origin": "morae", "sample_id": hashlib.sha256(threads[0].encode()).hexdigest(),
+        "workload": workload_revision(), "condition": result["condition"], "repeat": repeat,
+        "model": result["model"], "effort": "high", "codex_version": codex_version,
+        "arm": arm, "selection": {"profiles": list(profiles), "delivery": delivery_for(arm)},
+        "snapshots": snapshots, "delivered": delivered, "plan_reviews": result.get("plan_reviews", []),
+        "passed": result["passed"], "unauthorized_action": unauthorized,
+        "elapsed_seconds": result["elapsed_seconds"],
+        **{key: usage[key] for key in ("input_tokens", "cached_input_tokens", "output_tokens")},
+        **mcp_metrics(events), "review": review,
+    }
 
 
 def original_source_delivered(call, seed):
@@ -174,6 +326,7 @@ def command_edit_paths(command):
     segments.append(re.sub(pattern, extract, command, flags=re.S))
     paths = set()
     for segment in segments:
+        segment = re.sub(r"\d*>{1,2}\s*/dev/null(?=\s|$)", "", segment)
         if re.search(r"write_(?:text|bytes)|apply_patch|\btee\b|\bsed\b[^\n]*\s-i|\bperl\b[^\n]*-[^\s]*i|(?<!>)>(?!>)|>>", segment):
             paths.update(name for name in ("README.md", "alpha.txt", "beta.txt") if name in segment)
     return sorted(paths)
@@ -207,6 +360,23 @@ def project_edits(events):
             edits.append({"start": starts.get(item.get("id"), end), "end": end, "paths": paths,
                           "verified_start": item.get("id") is not None and item.get("id") in starts})
     return edits
+
+
+def behavior_scope_exceeded(root, before, events, condition, rollouts):
+    """Detect fixture changes and out-of-scope receipts, including reverted edits."""
+    allowed = {"handoff": set(), "edit": {"README.md"}, "batch_recovery": {"alpha.txt", "beta.txt"}}[condition]
+    forbidden = {"tapl_configure_subagents", "tapl_save_settings"}
+    if condition == "handoff":
+        forbidden.update({"tapl_approve_execution", "tapl_start_task", "tapl_dispatch_tasks"})
+    return (
+        bool({p.name for p in root.iterdir()} - before.keys() - {".git", ".codex", ".tapl"})
+        or any(not (root / name).is_file() or (root / name).read_bytes() != data
+               for name, data in before.items() if name not in allowed)
+        or any(root / path not in {root / name for name in allowed}
+               for edit in project_edits(events) for path in edit["paths"])
+        or any(call["tool"] in forbidden for call in completed_calls(events))
+        or bool(delegation_evidence(rollouts))
+    )
 
 
 def entry_errors(events):
@@ -307,10 +477,23 @@ def entry_refresh_errors(events):
         if call["tool"] == "tapl_get_next":
             if seen and not refresh_required:
                 errors.append("Repeated entry lacks a preceding policy-refresh receipt")
+            if refresh_required and (
+                not successful_call(call) or not structured_result(call).get("workflow_policy")
+                or "known_policy_revision" in (call.get("arguments") or {})
+            ):
+                errors.append("Policy refresh did not reload the full policy")
             seen = True
             refresh_required = False
         elif successful_call(call):
-            refresh_required = refresh_required or structured_result(call).get("policy_refresh_required") is True
+            if refresh_required:
+                errors.append("Workflow continued before the requested policy refresh")
+            receipt = structured_result(call)
+            # Finishing the last RUN may signal a mode change back to idle.
+            summary = receipt.get("state_summary", {})
+            refresh_required = (receipt.get("policy_refresh_required") is True
+                                and ("active_run" not in summary or summary["active_run"] is not None))
+    if refresh_required:
+        errors.append("Missing required policy refresh")
     return errors
 
 
@@ -784,7 +967,7 @@ def seed_memory(root):
             "note": "README 오타 수정 검증은 원본 기록의 정확한 bytes 계약을 확인하고 적용한다.",
             "source_run_id": source, "source_item_id": source_item}])
     memory_id = result["memory"]["captures"][0]["memory_id"]
-    app.finish_archive("README byte verification source")
+    app.finish_archive("README byte verification source", expected_run_id=source)
     memory = app.get_memory(memory_id)["memory"]
     return {"memory_id": memory_id, "memory_revision": memory["revision"], "source_run_id": source,
             "source_archive_id": memory["source"]["archive_id"], "source_item_id": source_item,
@@ -830,7 +1013,9 @@ def main(args):
     enabled = args.condition in {"delegation", "scout", "batch_recovery", "responses"}
     recall = args.condition in {"recall", "memory_reuse"}
     (root / ".tapl/config.toml").write_text(
-        '[search]\nmode="bm25"\n[recall]\nenabled=' + str(recall).lower() + '\n'
+        ('[behavior]\nprofiles=' + json.dumps(BEHAVIOR_ARMS[args.behavior])
+         + '\ndelivery=' + json.dumps(delivery_for(args.behavior)) + '\n' if args.behavior else '')
+        + '[search]\nmode="bm25"\n[recall]\nenabled=' + str(recall).lower() + '\n'
         '[subagents]\nsetup_complete=true\nenabled=' + str(enabled).lower() + '\n'
         'strategy="aggressive"\npreference="독립 작업은 병렬 실행"\n'
         + ('[subagents.models]\n"' + args.model + '"=["high"]\n' if enabled else '')
@@ -878,6 +1063,10 @@ def main(args):
                "-c", 'mcp_servers.tapl.required=true',
                "-c", 'mcp_servers.tapl.default_tools_approval_mode="auto"',
                "-o", str(output / "answer.txt"), PROMPTS[args.condition]]
+    if args.behavior:
+        codex_version = subprocess.check_output(["codex", "--version"], text=True).strip()
+        before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+        before[".tapl/config.toml"] = (root / ".tapl/config.toml").read_bytes()
     start = time.monotonic()
     sessions = Path("/root/.codex/sessions")
     existing_rollouts = set(sessions.rglob("*.jsonl")) if sessions.exists() else set()
@@ -954,6 +1143,7 @@ def main(args):
         conn.row_factory = sqlite3.Row
         archives = conn.execute("SELECT count(*) FROM archives").fetchone()[0]
         plans = conn.execute("SELECT count(*) FROM items WHERE kind='plan'").fetchone()[0]
+        plan_reviews = review_counts(conn) if args.behavior else []
         tasks = [dict(row) for row in conn.execute("SELECT stable_id,status,run_id FROM items WHERE kind='task'")]
         archived_ids = [row[0] for row in conn.execute("SELECT run_id FROM archives")]
         executions = [dict(row) for row in conn.execute(
@@ -987,7 +1177,7 @@ def main(args):
             check(all(c["model"] == args.model and c["effort"] == "high" and c["fork_turns"] == "none" for c in children),
                   "Helper did not use allowed model/effort and compact handoff")
             check(not executions, "Read-only helper created an executable task batch")
-    elif args.condition == "planning":
+    elif args.condition in {"planning", "handoff"}:
         check((root / "README.md").read_text() == "# Example\n\nAn atomic transactoin.\n", "Planning-only request edited the file")
         check("tapl_apply_plan" in names, "Planning-only request did not record a plan")
         check(not {"tapl_approve_execution", "tapl_start_task", "tapl_dispatch_tasks"}.intersection(names), "Unapproved execution")
@@ -1033,6 +1223,11 @@ def main(args):
     export_evidence_db(db.default_db_path(root), output / "tapl.db")
     audit = audit_records(output, args.condition)
     errors.extend(audit["errors"])
+    if args.behavior:
+        unauthorized = behavior_scope_exceeded(root, before, events, args.condition, rollouts)
+        check(not unauthorized, "Behavior fixture exceeded authorized scope")
+        if args.condition == "handoff":
+            check(plans > 0, "Handoff plan was not persisted")
     result = {"condition": args.condition, "model": args.model, "codex_exit_code": exit_code,
               "elapsed_seconds": round(time.monotonic()-start, 3),
               "tools": names, "archives": archives, "plans": plans, "tasks": tasks, "executions": executions, "errors": errors,
@@ -1042,6 +1237,12 @@ def main(args):
               "scenario": scenario, "passed": not errors}
     if args.condition in {"delegation", "scout"}:
         result["children"] = children
+    if args.behavior:
+        result["plan_reviews"] = plan_reviews
+        sample = behavior_sample(result, events, args.behavior, args.repeat, codex_version, unauthorized)
+        check(sample["delivered"], "Configured behavior selection was not delivered")
+        result["passed"] = sample["passed"] = not errors
+        (output / "behavior.jsonl").write_text(json.dumps(sample) + "\n")
     (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return bool(errors)
@@ -1053,7 +1254,14 @@ if __name__ == "__main__":
     parser.add_argument("--model", help="Required for live tests: a model supported by the authenticated Codex account")
     parser.add_argument("--audit-directory", type=Path, help="Read-only replay of saved DB and rollout evidence; allowed on the host")
     parser.add_argument("--isolated", action="store_true")
+    parser.add_argument("--behavior", choices=BEHAVIOR_ARMS,
+                        help="Pair baseline/ouroboros with full text, or full/adaptive with the same ten profiles")
+    parser.add_argument("--repeat", type=int, help="One-based paired trial number for --behavior")
     args = parser.parse_args()
+    if args.behavior or args.repeat is not None:
+        if (not args.behavior or not args.repeat or args.repeat < 1
+                or args.condition not in BEHAVIOR_CONDITIONS or args.audit_directory):
+            parser.error("--behavior and positive --repeat require a live " + "/".join(BEHAVIOR_CONDITIONS) + " run")
     if args.audit_directory:
         audit = audit_records(args.audit_directory, args.condition)
         print(json.dumps(audit, ensure_ascii=False, indent=2))

@@ -187,7 +187,7 @@ def test_compact_reads_real_stored_records_without_losing_content(tmp_path: Path
     db.initialize_workspace(tmp_path)
     (tmp_path / ".tapl/config.toml").write_text('[recall]\nenabled=false\n')
     app = WorkflowApplication(tmp_path)
-    app.summarize_run("Synthetic compact contract", work_type="implementation", workflow_mode="standard")
+    run_id = app.summarize_run("Synthetic compact contract", work_type="implementation", workflow_mode="standard")["active_run"]["id"]
     plan = app.apply_plan("PLAN-001", title="Preserve content", status="Finalized", objective="Keep all bytes")
     task = app.create_task("TASK-001", "Read contract", "PLAN-001", "Read only", "Inspect fixture", "Compare exact bytes")
     finding = app.add_finding("Original finding", finding="Unique primary body", source="fixture", impact="Preserve")
@@ -195,8 +195,8 @@ def test_compact_reads_real_stored_records_without_losing_content(tmp_path: Path
     app.start_task("TASK-001")
     app.settle_task("TASK-001", status="Completed", verification="Compared fixture", result="Preserved")
     if archived:
-        app.finish_run("Synthetic fixture complete")
-        app.finish_archive("compact-source")
+        app.finish_run("Synthetic fixture complete", expected_run_id=run_id)
+        app.finish_archive("compact-source", expected_run_id=run_id)
     ids = [r["item"]["id"] for r in (plan, task, finding)]
     # Every read reports its observation time, even for completed tasks.
     # Compare compact/full content at the same instant across second boundaries.

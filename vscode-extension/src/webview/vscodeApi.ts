@@ -41,6 +41,7 @@ declare const acquireVsCodeApi: (() => NativeVsCodeApi) | undefined;
 
 const SESSION_STATE_KEY = 'tapl.viewer.state.v1';
 const SESSION_HISTORY_KEY = 'tapl.viewer.history.v1';
+const HISTORY_LIMIT = 20;
 const WORKSPACE_KEY = 'tapl.viewer.workspace.v1';
 
 type ViewerStartupLink = { workspace: string; runId?: string; source_db?: string };
@@ -118,7 +119,8 @@ class BrowserApi implements VsCodeApi {
       this.startupLink = readViewerStartupLink(window.location);
       this.rememberWorkspace = !this.startupLink;
       this.state = this.startupLink ? {} : readStorage<PersistedState>(sessionStorage, SESSION_STATE_KEY) ?? {};
-      this.history = this.startupLink ? [] : readStorage<WebviewView[]>(sessionStorage, SESSION_HISTORY_KEY) ?? [];
+      const history = this.startupLink ? undefined : readStorage<WebviewView[]>(sessionStorage, SESSION_HISTORY_KEY);
+      this.history = Array.isArray(history) ? history.slice(-HISTORY_LIMIT) : [];
     }
   }
 
@@ -502,8 +504,7 @@ class BrowserApi implements VsCodeApi {
         return this.send({ command: 'refresh' }, { view: previous });
       }
       if (shouldPushHistory(message, previous, payload)) {
-        this.history.push(previous as WebviewView);
-        this.persistHistory();
+        this.pushHistory(previous as WebviewView);
       }
       this.publish(payload);
       return true;
@@ -742,8 +743,7 @@ class BrowserApi implements VsCodeApi {
   private showWorkspaceChooser(): void {
     this.resetRevisionBaseline();
     if (this.state.view && this.state.view.type !== 'workspace') {
-      this.history.push(this.state.view);
-      this.persistHistory();
+      this.pushHistory(this.state.view);
     }
     this.publish({
       type: 'view:update',
@@ -767,8 +767,14 @@ class BrowserApi implements VsCodeApi {
     if (!this.bridge) writeStorage(sessionStorage, SESSION_STATE_KEY, this.state);
   }
 
+  private pushHistory(view: WebviewView): void {
+    if (this.history.length >= HISTORY_LIMIT) this.history.shift();
+    this.history.push(view);
+    this.persistHistory();
+  }
+
   private persistHistory(): void {
-    if (!this.bridge) writeStorage(sessionStorage, SESSION_HISTORY_KEY, this.history.slice(-20));
+    if (!this.bridge) writeStorage(sessionStorage, SESSION_HISTORY_KEY, this.history);
   }
 }
 

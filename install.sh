@@ -134,8 +134,8 @@ else
 fi
 
 manifest_url=${TAPL_INSTALL_MANIFEST_URL:-$DEFAULT_MANIFEST_URL}
-semantic=${TAPL_INSTALL_SEMANTIC-}
-case "$semantic" in
+semantic_requested=${TAPL_INSTALL_SEMANTIC-}
+case "$semantic_requested" in
     ""|0|1) ;;
     *) die "TAPL_INSTALL_SEMANTIC must be 0 or 1." ;;
 esac
@@ -184,7 +184,7 @@ try:
         or isinstance(metadata.get("schema_version"), bool)
     ):
         raise ValueError
-    if type(metadata.get("semantic", False)) is not bool:
+    if any(type(metadata.get(key, False)) is not bool for key in ("semantic", "semantic_opt_out")):
         raise ValueError
     if metadata.get("method") != "curl-sh":
         raise ValueError
@@ -382,17 +382,37 @@ PY
     fi
 fi
 
-if [ -z "$semantic" ]; then
+if [ -z "$semantic_requested" ]; then
+    # Older installers also recorded semantic=false for a default base install.
+    semantic_requested=1
     if [ "$managed_install" -eq 1 ]; then
-        semantic=$("$python_bin" -c 'import json, sys; print(int(json.load(open(sys.argv[1], encoding="utf-8")).get("semantic", False)))' "$install_json")
-    else
-        semantic=0
+        semantic_requested=$("$python_bin" -c 'import json, sys; print(int(not json.load(open(sys.argv[1], encoding="utf-8")).get("semantic_opt_out", False)))' "$install_json")
     fi
 fi
 
+semantic=0
+setup_semantic() {
+    note "checking semantic search dependencies and the selected model"
+    if "$1/bin/python" -I -B -m taplctl.semantic_setup 2>"$work_dir/semantic-error"; then
+        semantic=1
+    else
+        case "$?" in
+            2) return 2 ;;
+            3)
+                semantic=1
+                printf '%s\n' "taplctl installer: warning: semantic model setup failed. Text search remains available." >&2
+                ;;
+            *)
+                printf '%s\n' "taplctl installer: warning: could not verify semantic search. Text search remains available." >&2
+                ;;
+        esac
+    fi
+}
+
 current_venv=
+fallback_venv=
 if [ "$managed_install" -eq 1 ]; then
-    if current_venv=$("$python_bin" - "$install_json" "$manifest_version" "$wheel_sha256" "$versions_dir" "$semantic" <<'PY'
+    if current_venv=$("$python_bin" - "$install_json" "$manifest_version" "$wheel_sha256" "$versions_dir" "$semantic_requested" <<'PY'
 import json
 import os
 import sys
@@ -401,7 +421,7 @@ from pathlib import Path
 try:
     metadata = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     expected_version = sys.argv[2]
-    if metadata.get("semantic", False) != (sys.argv[5] == "1"):
+    if metadata.get("semantic", False) and sys.argv[5] == "0":
         raise ValueError
     expected_sha256 = sys.argv[3]
     versions_dir = os.path.abspath(sys.argv[4])
@@ -435,6 +455,11 @@ if [ -n "$current_venv" ] && [ -x "$current_venv/bin/taplctl" ]; then
         [ "$installed_version_output" = "$expected_version_output" ]
     then
         note "version $manifest_version is already installed"
+        if [ "$semantic_requested" -eq 1 ] && ! setup_semantic "$current_venv"; then
+            # Repair missing native packages without changing the live environment.
+            fallback_venv=$current_venv
+            current_venv=
+        fi
     else
         current_venv=
     fi
@@ -478,25 +503,41 @@ PY
     fi
 
     note "installing taplctl $manifest_version"
-    wheel_requirement=$wheel_path
-    if [ "$semantic" -eq 1 ]; then
-        wheel_requirement="${wheel_path}[semantic]"
-    fi
-    if ! "$candidate_venv/bin/python" -m pip install --disable-pip-version-check --upgrade "$wheel_requirement"; then
-        die "pip could not install taplctl; the previous installation was left unchanged."
-    fi
-
-    if installed_version_output=$("$candidate_venv/bin/taplctl" --version 2>/dev/null) &&
-        [ "$installed_version_output" = "$expected_version_output" ]
+    if [ "$semantic_requested" -eq 1 ] &&
+        "$candidate_venv/bin/python" -m pip install --disable-pip-version-check --upgrade \
+            --only-binary=:all: "${wheel_path}[semantic]" 2>"$work_dir/semantic-pip-error" &&
+        setup_semantic "$candidate_venv"
     then
         current_venv=$candidate_venv
     else
+        if [ "$semantic_requested" -eq 1 ]; then
+            printf '%s\n' "taplctl installer: warning: could not install semantic dependencies. Continuing with text search." >&2
+            # A failed pip run can leave a partially installed environment.
+            if [ -n "$fallback_venv" ]; then
+                rm -rf "$candidate_venv"
+                candidate_venv=
+                candidate_incomplete=0
+                current_venv=$fallback_venv
+            elif ! "$python_bin" -m venv --clear "$candidate_venv"; then
+                die "could not create a virtual environment for the base installation."
+            fi
+        fi
+        if [ -z "$current_venv" ]; then
+            if ! "$candidate_venv/bin/python" -m pip install --disable-pip-version-check --upgrade "$wheel_path"; then
+                die "pip could not install taplctl; the previous installation was left unchanged."
+            fi
+            current_venv=$candidate_venv
+        fi
+    fi
+    if ! installed_version_output=$("$current_venv/bin/taplctl" --version 2>/dev/null) ||
+        [ "$installed_version_output" != "$expected_version_output" ]
+    then
         die "the installed taplctl executable failed validation."
     fi
 fi
 
 install_json_tmp=$(mktemp "$install_root/.install.json.XXXXXX") || die "could not prepare install metadata."
-if ! "$python_bin" - "$install_json_tmp" "$manifest_url" "$manifest_version" "$wheel_url" "$wheel_sha256" "$install_root" "$bin_dir" "$current_venv" "$link_path" "$semantic" <<'PY'
+if ! "$python_bin" - "$install_json_tmp" "$manifest_url" "$manifest_version" "$wheel_url" "$wheel_sha256" "$install_root" "$bin_dir" "$current_venv" "$link_path" "$semantic" "$semantic_requested" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
@@ -516,6 +557,8 @@ metadata = {
     "semantic": sys.argv[10] == "1",
     "installed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
 }
+if sys.argv[11] == "0":
+    metadata["semantic_opt_out"] = True
 Path(sys.argv[1]).write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 PY
 then

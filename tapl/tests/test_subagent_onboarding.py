@@ -28,6 +28,10 @@ def test_first_use_requires_an_answer_and_does_not_create_a_config(tmp_path: Pat
     path = root / ".tapl/config.toml"
     next_action = app.get_next(catalog_complete=True, available_models={"future-runtime": ["careful"]})
     assert next_action["recommendations"][0]["name"] == "configure-subagents"
+    reminder = next_action["recommendations"][0]["reason"]
+    assert "ask only once" in reminder
+    assert "Wait for the actual answer before saving" in reminder
+    assert "Use root until enabled" in reminder
     assert "`preference` in concise English" in next_action["subagent_guidance"]
     assert "without inventing preferences" in next_action["subagent_guidance"]
     assert "catalog-only keep preserves existing text" in next_action["subagent_guidance"]
@@ -36,8 +40,8 @@ def test_first_use_requires_an_answer_and_does_not_create_a_config(tmp_path: Pat
     assert "first concrete user request" in " ".join(session["workflow_guidance"])
     request = app.get_context(event="UserPromptSubmit")
     assert "Wait for the actual answer" in " ".join(request["workflow_guidance"])
-    assert "rather than copy the user's reply verbatim" in " ".join(request["workflow_guidance"])
-    assert "Only after the user completes setup" in " ".join(request["workflow_guidance"])
+    assert "rather than copy the user's reply verbatim" in next_action["subagent_guidance"]
+    assert "SubAgent setup is pending" in " ".join(request["workflow_guidance"])
     with pytest.raises(WorkflowApplicationError, match="Ask the user"):
         app.configure_subagents(
             user_confirmed=False, enabled=True, strategy="balanced",
@@ -252,12 +256,12 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
                 assert routing_rule in ready.structured_content["subagent_guidance"]
             hook = await client.call_tool("tapl_get_context", {"event": "UserPromptSubmit"})
             hook_guidance = " ".join(hook.structured_content["workflow_guidance"])
-            assert "bounded read-only exploration/research" in hook_guidance
-            assert "compact helper handoffs, shared scout limits" in hook_guidance
+            assert "Delegate only when the host permits it" in hook_guidance
+            assert "subagent_guidance" in hook_guidance
             assert helper_contract not in hook_guidance
             # The onboarding budget predates the separately bounded profile reminder.
             sections = hook.structured_content["workflow_guidance"]
-            assert sections[-1] == behavior.hook_guidance()
+            assert sections[-1] == behavior.compose().guidance
             assert len(" ".join(sections[:-1])) < 2_800
             assert len(sections[-1].split()) < 140
             assert len(hook_guidance) < 3_500

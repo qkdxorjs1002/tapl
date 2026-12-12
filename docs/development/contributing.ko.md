@@ -19,16 +19,21 @@ uv --directory tapl build
 pytest 명령은 unittest와 pytest 함수 방식의 테스트를 모두 실행하고 임시 홈·작업 폴더 격리 fixture를 적용합니다. 의미 검색 작업에는 선택 환경을 포함합니다.
 
 ```sh
-uv --directory tapl sync --extra test --extra semantic
+uv --directory tapl sync --frozen --extra test --extra semantic
+uv --directory tapl run --no-sync python -m pytest -q tests
 ```
 
-확장은 TypeScript·React·Vite·MCP TypeScript SDK를 사용하며 릴리스 CI는 **Node.js 22**를 사용합니다. 저장소 루트에서 준비·검증합니다.
+[풀 리퀘스트 워크플로](../../.github/workflows/quality.yml)는 Linux에서 Python 3.13으로 전체 테스트를 실행한 뒤 wheel과 소스 배포본을 각각 새 환경에 설치합니다. 소스 배포본에는 테스트 파일로 CLI·MCP 서버·번들 자원·설정을 확인하는 `tests/test_package_smoke.py`만 포함합니다. 전체 테스트는 저장소 체크아웃에서 실행하세요.
+
+확장은 TypeScript·React·Vite·MCP TypeScript SDK를 사용합니다. 풀 리퀘스트 검사와 동일하게 **Node.js 22와 pnpm 10**을 사용해 저장소 루트에서 준비·검증합니다.
 
 ```sh
 pnpm --dir vscode-extension install --frozen-lockfile
 pnpm --dir vscode-extension run test:host
 pnpm --dir vscode-extension exec tsc -p tsconfig.webview.json
 pnpm --dir vscode-extension run compile
+pnpm --dir vscode-extension exec vsce package --no-dependencies --out tapl-workflow-viewer-local.vsix
+python .github/scripts/verify_viewer_package.py vscode-extension/tapl-workflow-viewer-local.vsix
 ```
 
 `test:host`는 TypeScript 컴파일 후 Node 테스트 러너로 `tests/*.cjs`를 실행합니다. `compile`은 확장 번들·webview를 빌드하고 Python 브라우저 자산을 동기화합니다. 공유 Viewer 변경 후 실행하며 수정의 원본으로 컴파일된 `_viewer/assets`를 직접 편집하지 않습니다. `vscode-extension`에서 사용하는 패키징 명령은 `npm run package`, `npm run package:pre-release`이며 로컬 패키지 생성이지 게시 명령이 아닙니다.
@@ -40,9 +45,10 @@ pnpm --dir vscode-extension run compile
 실제 Chrome과 격리 DB로 브라우저 동작을 검사하려면 Python 테스트 환경과 Chrome을 준비하고 저장소 루트에서 실행합니다. 기본 Python 경로는 `tapl/.venv/bin/python`이며 `TAPL_PYTHON`으로, Chrome 경로는 `CHROME_PATH`로 바꿀 수 있습니다. 이 검사는 현재 코드의 로컬 서버를 시작하고 종료하며 기존 워크스페이스를 수정하지 않습니다.
 
 ```sh
-node --test vscode-extension/tests/browser/workbench.cjs
-node --test vscode-extension/tests/browser/product-tour.cjs
+node --test --test-concurrency=1 vscode-extension/tests/browser/*.cjs
 ```
+
+풀 리퀘스트에서는 VSIX에 호스트·webview·Ajv 런타임 파일 5개가 포함됐는지 확인한 뒤 헤드리스 Chrome에서 워크벤치·투어·RUN 참조·버전 테스트를 순차 실행합니다. 검사 결과물은 게시하지 않습니다.
 
 `test_workbench_reads.py`는 정확한 RUN·통합 기록·페이지 건수·원본 격리·읽기 전용 경계를 검사합니다. 브라우저 검사는 RUN 전환·전체 기록 종류·의미 필드·기억/원본·돌아가기·임시 탭·언어/테마·반응형 탐색·폴더 검증/취소·아이콘 툴팁·상태색·연속 이벤트선·호환/오류/로딩 화면을 다룹니다. 기록 상세·보조 화면 SSR은 임의 중첩 필드 값과 원본을 포함한 링크를 보존하는지 확인합니다. 실제 VS Code GUI·고대비·스크린리더 검사를 대신하지 않습니다.
 

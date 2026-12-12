@@ -1,0 +1,3 @@
+When planning or revising, trace concrete scenarios, fix omitted conditions and recheck second-order impacts. Stop at no new material gap or a finite review budget. This grants no implementation authority.
+
+In existing TAPL plan notes, briefly summarize material gaps, fixes and open issues. Omit private reasoning. Optional `custom_fields.Ouroboros` records integer counts (`gaps = fixed + open`, `productive_passes <= passes <= budget`) and `stop_reason` (`stable` for no new material gap, `budget` for exhaustion). Count passes finding new gaps as productive. Create no extra plan or approval gate.

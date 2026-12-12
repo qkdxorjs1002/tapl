@@ -86,7 +86,7 @@ def test_unidentified_mcp_calls_cannot_approve_finish_or_archive_named_run(works
             for name, args in (
                 ("tapl_approve_execution", {"prompt": "Approve the active request"}),
                 ("tapl_finish_run", {"result": "Done", "expected_run_id": run_id}),
-                ("tapl_finish_archive", {"slug": "owned"}),
+                ("tapl_finish_archive", {"slug": "owned", "expected_run_id": run_id}),
             ):
                 result = await client.call_tool(name, args)
                 assert result.is_error
@@ -106,14 +106,16 @@ def test_application_finish_archive_and_task_settlement_stay_with_owner(workspac
     ids = {}
     for owner, app in (("a", a), ("b", b)):
         ids[owner] = app.summarize_run(owner)["active_run"]["id"]
-        app.apply_plan("PLAN-001", title=owner)
+        app.apply_plan("PLAN-001", title=owner, status="Finalized")
         app.create_task("TASK-001", owner, "PLAN-001", "Goal", "Act", "Verify")
+    a.record_approval(decision="approved", prompt="Implement A", source="explicit_user")
+    a.start_task("TASK-001")
     a.settle_task("TASK-001", status="Completed", result="A done", verification="Checked")
     assert b.get_status()["tasks"][0]["status"] == "Pending"
     with pytest.raises(WorkflowApplicationError, match="stale_run"):
         b.finish_run("Wrong request", expected_run_id=ids["a"])
     a.finish_run("A done", expected_run_id=ids["a"], memory_review={"decision": "skip", "reason": "Synthetic fixture"})
-    a.finish_archive("a-completed")
+    a.finish_archive("a-completed", expected_run_id=ids["a"])
     assert a.get_status()["active_run"] is None
     assert b.get_status()["active_run"]["id"] == ids["b"]
     assert b.get_status()["tasks"][0]["status"] == "Pending"

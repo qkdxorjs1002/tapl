@@ -190,7 +190,7 @@ class InstallerChannelTests(unittest.TestCase):
                 self.assertEqual(self.executable.read_bytes(), original_launcher)
                 self.assertEqual(self.requests, [])
 
-    def test_update_preserves_extra_channel_and_legacy_missing_fields(self) -> None:
+    def test_update_prepares_search_even_for_legacy_metadata_and_preserves_channel(self) -> None:
         for semantic, channel in ((True, "pre"), (False, "stable"), (None, None)):
             with self.subTest(semantic=semantic, channel=channel):
                 # Restore original activation between independent update scenarios.
@@ -215,14 +215,43 @@ class InstallerChannelTests(unittest.TestCase):
                 result = updater.update_installation(**self.kwargs, runner=runner, manifest_url=self.manifest_url)
                 self.assertTrue(result["updated"])
                 recorded = json.loads(self.metadata_path.read_text())
+                self.assertIs(recorded["semantic"], True)
                 if semantic is None:
-                    self.assertNotIn("semantic", recorded)
                     self.assertNotIn("channel", recorded)
                 else:
-                    self.assertIs(recorded["semantic"], semantic)
                     self.assertEqual(recorded["channel"], channel)
-                self.assertEqual(pip_args[0][-1].endswith("[semantic]"), semantic is True)
+                self.assertEqual([args[-1].endswith("[semantic]") for args in pip_args], [False, True])
                 self.assertTrue(self.venv.exists())
+
+    def test_optional_setup_failure_and_explicit_opt_out_keep_the_base_install(self) -> None:
+        for failure in ("packages", "model", "opt-out"):
+            with self.subTest(failure=failure):
+                self.executable.write_bytes(updater._windows_launcher_bytes(self.venv / "Scripts" / "taplctl.exe"))
+                self.metadata["semantic_opt_out"] = failure == "opt-out"
+                self.write_metadata()
+                calls = []
+
+                def runner(args, **kwargs):
+                    calls.append(args)
+                    if args[1:3] == ["-m", "venv"]:
+                        scripts = Path(args[-1]) / "Scripts"
+                        scripts.mkdir()
+                        (scripts / "python.exe").write_bytes(b"python")
+                        (scripts / "taplctl.exe").write_bytes(b"command")
+                    code = 0
+                    if failure == "packages" and args[-1].endswith("[semantic]"):
+                        code = 1
+                    if failure == "model" and args[-1] == "taplctl.semantic_setup":
+                        code = 3
+                    return types.SimpleNamespace(returncode=code, stdout="taplctl 1.1.0\n", stderr="")
+
+                result = updater.update_installation(**self.kwargs, runner=runner, manifest_url=self.manifest_url)
+                self.assertTrue(result["updated"])
+                recorded = json.loads(self.metadata_path.read_text())
+                self.assertIs(recorded["semantic"], failure == "model")
+                self.assertIs(recorded["semantic_opt_out"], failure == "opt-out")
+                self.assertEqual(bool(result.get("warning")), failure != "opt-out")
+                self.assertEqual(any(x[-1] == "taplctl.semantic_setup" for x in calls), failure == "model")
 
     def test_semantic_channel_survive_failed_activation_with_original_launcher(self) -> None:
         self.metadata.update(semantic=True, channel="pre")

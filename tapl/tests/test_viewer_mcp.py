@@ -39,7 +39,7 @@ def mixed(tmp_path):
         for _ in range(18):
             db.record_event(conn, event_type="old_run_event")
     archived = ids[owners[1]]
-    claude.finish_archive("original")
+    claude.finish_archive("original", expected_run_id=archived)
     ids[owners[1]] = claude.summarize_run("Claude successor")["active_run"]["id"]
     claude.apply_plan("PLAN-002", title="Successor plan")
     peer = local.with_name("tapl-peer.db")
@@ -118,6 +118,10 @@ def test_viewer_stdio_negotiates_profile_reads_mixed_history_and_confirms_discar
             item_id = board["plans"][0]["id"]
             assert (await ok("tapl_get_item", source_db=peer.name, item_id=item_id))["item"]["title"].startswith("Peer")
             assert (await ok("tapl_list_records", scope="run", source_db=local.name, run_id=archived))["total"] == 1
+            page = await ok("tapl_list_records", compact=True, offset=1, limit=1)
+            assert len(page["records"]) == len(page["runs"]) == 1
+            assert page["compact"] and "active_runs" not in page and "result_summary" not in page["runs"][0]
+            assert (await client.call_tool("tapl_list_records", {"compact": 1})).is_error
             assert (await ok("tapl_search_history", query="Successor plan"))["results"]
             assert (await ok("tapl_list_archives"))["archives"]
             assert (await ok("tapl_get_archive", archive_id="original", source_db=peer.name))["archive"]["run_id"] == archived

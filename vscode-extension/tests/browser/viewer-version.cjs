@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { startViewer } = require('../fixtures/viewer.cjs');
 const { mkdtempSync, realpathSync, rmSync, mkdirSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -14,15 +14,10 @@ const viewerApi = 'https://api.github.com/repos/qkdxorjs1002/tapl/releases?per_p
 let server, browser, origin;
 
 before(async () => {
-  server = spawn(process.env.TAPL_PYTHON || path.join(root, 'tapl/.venv/bin/python'),
-    [path.join(root, 'vscode-extension/tests/fixtures/workbench.py'), '--workspace', workspace, '--port', '0'],
-    {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
-  origin = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Viewer startup timed out')), 15000);
-    server.once('error', reject); server.once('exit', code => reject(new Error(`Viewer exited: ${code}`)));
-    server.stdout.on('data', chunk => {const match = String(chunk).match(/tapl viewer: (http:\/\/\S+)/); if (match) {clearTimeout(timer); resolve(match[1]);}});
-    server.stderr.on('data', chunk => process.stderr.write(chunk));
-  });
+  const python = process.env.TAPL_PYTHON || path.join(root, 'tapl/.venv/bin/python');
+  const started = await startViewer(python, workspace, [], root);
+  server = started.process;
+  origin = started.url;
   browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {channel: 'chrome'});
 });
 after(async () => {
@@ -77,7 +72,20 @@ test('current bundle version stays small and centered during loading, normal pag
       if (parent) parent.scrollTop = parent.scrollHeight;
     });
     await bounds(page);
+    // Back can paint the cached mindmap before selectRun delivers its update.
+    await page.evaluate(() => {
+      window.overviewRestored = new Promise(resolve => {
+        function restored({data}) {
+          if (data?.type !== 'view:update' || data.view?.type !== 'overview') return;
+          window.removeEventListener('message', restored);
+          resolve(true);
+        }
+        window.addEventListener('message', restored);
+      });
+    });
     await page.locator('.wb-back-layer .wb-back').click();
+    await page.waitForFunction(() => window.overviewRestored);
+    await page.locator('.wb-run-mindmap').waitFor();
     await page.evaluate(() => window.postMessage({type: 'error', message: 'Viewer test error', locale: 'ko'}, '*'));
     await page.getByText('Viewer test error').waitFor(); await bounds(page);
     assert.deepEqual(errors, []);

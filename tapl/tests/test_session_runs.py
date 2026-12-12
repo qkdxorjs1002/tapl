@@ -20,7 +20,7 @@ def plan_and_task(conn, label: str, *, parallel: bool = False) -> None:
     db.upsert_task(
         conn, task_id="TASK-001", title=label, status="Pending", spec_id="PLAN-001",
         goal="Independent work", action="Perform work", verification="Check work",
-        **({"execution_mode": "parallel", "executor_kind": "subagent", "parallel_group": "group"}
+        **({"execution_mode": "parallel", "executor_kind": "subagent", "parallel_group": "group", "owned_paths": ["a"]}
            if parallel else {}),
     )
 
@@ -116,7 +116,7 @@ def test_split_archive_activates_only_the_owners_queue_and_history_is_shared(tmp
         split_a = db.split_active_run(a, split_requests("A"))
         split_b = db.split_active_run(b, split_requests("B"))
         db.update_active_run_summary(a, result_summary="A first complete")
-        archive = db.archive_active_run(a, slug="a-first", memory_review_enabled=False)
+        archive = db.archive_active_run(a, expected_run_id=split_a["active_run"]["id"], slug="a-first", memory_review_enabled=False)
         assert db.active_run(a)["id"] == split_a["queued_runs"][0]["id"]
         assert db.queued_runs(a) == []
         assert db.active_run(b)["id"] == run_b
@@ -126,16 +126,17 @@ def test_split_archive_activates_only_the_owners_queue_and_history_is_shared(tmp
 
 
 @pytest.mark.parametrize("operation", ["settle", "cancel", "recover"])
-def test_foreign_execution_cannot_be_settled_cancelled_or_recovered(tmp_path: Path, operation: str) -> None:
+def test_foreign_execution_cannot_be_settled_cancelled_or_recovered(tmp_path: Path, operation: str, dispatch_options) -> None:
     path = tmp_path / "tapl.db"
     with closing(db.connect(path, session_id="a")) as a, closing(db.connect(path, session_id="b")) as b:
         plan_and_task(a, "A", parallel=True)
         plan_and_task(b, "B", parallel=True)
         db.upsert_task(a, task_id="TASK-002", title="A second", status="Pending", spec_id="PLAN-001",
                        goal="Work", action="Act", verification="Verify", execution_mode="parallel",
-                       executor_kind="subagent", parallel_group="group")
+                       executor_kind="subagent", parallel_group="group", owned_paths=["b"])
         db.record_approval(a, decision="approved")
-        manifest = db.dispatch_tasks(a, ["TASK-001", "TASK-002"])
+        manifest = db.dispatch_tasks(a, ["TASK-001", "TASK-002"],
+            **dispatch_options("TASK-001", "TASK-002"))
         batch_id = manifest["batch"]["id"]
         execution_id = manifest["executions"][0]["execution_id"]
         with pytest.raises(ValueError):
@@ -211,8 +212,8 @@ def test_sessions_can_archive_the_same_slug_at_the_same_time(tmp_path: Path) -> 
         run_a = db.ensure_active_run(a)["id"]
         run_b = db.ensure_active_run(b)["id"]
         with mock.patch.object(db, "utc_now", return_value="2026-10-19T12:00:00+00:00"):
-            archive_a = db.archive_active_run(a, slug="completed", memory_review_enabled=False)
-            archive_b = db.archive_active_run(b, slug="completed", memory_review_enabled=False)
+            archive_a = db.archive_active_run(a, expected_run_id=run_a, slug="completed", memory_review_enabled=False)
+            archive_b = db.archive_active_run(b, expected_run_id=run_b, slug="completed", memory_review_enabled=False)
         assert archive_a["id"] != archive_b["id"]
         assert {row["run_id"] for row in db.list_archives(a)} == {run_a, run_b}
         assert db.active_run(a) is None

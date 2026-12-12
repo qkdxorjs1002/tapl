@@ -53,6 +53,8 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 
 표시된 파일 경로를 확인하세요. 현재 작업공간에서 위 우선순위를 따르며, 명시적 `--config PATH`로 시작한 브라우저 Viewer는 그 파일에 고정됩니다. 과거 RUN이나 다른 원본 DB를 선택해도 설정 대상은 바뀌지 않습니다. **변경 사항 저장**은 전체 후보를 검증하고 변경된 값을 한 번에 원자적으로 기록하며 주석과 무관한 설정을 유지합니다. 외부에서 설정이 바뀌면 문서 revision이 무효화되므로 다시 불러온 뒤 저장하세요. 저장에 실패해도 입력은 유지되며 작업공간을 바꾸거나 Viewer를 새로 열기 전까지 설정 페이지로 돌아와 편집을 이어갈 수 있습니다.
 
+같은 설정 디렉터리를 쓰는 TAPL 프로세스끼리 저장을 직렬화합니다. 같은 버전에서 서로 다른 변경을 저장하면 먼저 저장한 값이 유지되고 뒤이은 요청은 충돌을 반환합니다. 다시 불러온 뒤 필요한 변경을 적용하세요. 외부 편집기는 이 잠금을 공유하지 않습니다.
+
 **모두 기본값으로 초기화**는 확인 후 두 클라이언트의 모든 편집 가능 재정의와 기존 별칭을 이 파일에서 제거합니다. 내장 기본값을 적용하며 주석·무관한 키·저장된 모델 카탈로그는 유지합니다. 개별 항목의 **기본값 사용**은 입력값을 바꾸므로 저장해야 반영됩니다. 초기화하면 표시 언어와 레이아웃도 `auto`로 돌아갑니다. Origin 변경은 브라우저 Viewer 서비스를 재시작해야 적용됩니다. 설정을 지원하지 않는 백엔드는 업데이트 안내를 표시합니다. TAPL을 업데이트하고 MCP/Viewer 프로세스를 다시 시작하세요. 위 CLI 명령도 계속 사용할 수 있습니다.
 
 저장이나 초기화로 설정이 바뀌면 현재 작업 공간의 기존 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. CLI의 `config set`과 `config unset`도 같은 방식으로 동작합니다. 조건과 수동 색인 명령은 [검색 색인](search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
@@ -78,6 +80,7 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 
 ```toml
 [behavior]
+delivery = "adaptive"
 profiles = [
   "intent-continuity", "clarification", "completion", "verification",
   "exploration", "initiative", "recovery", "monitoring", "communication", "ouroboros",
@@ -87,6 +90,9 @@ profiles = [
 부분 선택·전체 해제·기본값 복원은 다음과 같습니다.
 
 ```sh
+taplctl config get behavior.delivery
+taplctl config set behavior.delivery full
+taplctl config unset behavior.delivery
 taplctl config get behavior.profiles
 taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
 taplctl config set behavior.profiles '[]'
@@ -97,15 +103,45 @@ CLI 값은 TOML 배열 문법을 사용합니다. 알 수 없는 ID·중복 ID·
 
 **관리 → 설정 → 행동 지시 프로필**에서 개별 체크박스나 **전체 선택** / **전체 해제**로 조정한 뒤 저장합니다. **기본값 사용**은 초안을 전체 10개로 바꾸므로 저장해야 적용됩니다. 이 체크박스는 `subagents.profiles`의 구조화된 모델 라우팅 편집기와 별개입니다.
 
+**행동 지시 상세 수준**의 기본값인 **자동 조절**(`adaptive`)은 선택한 각 기능에서 작업 유형과 워크플로 모드에 맞게 요약 또는 전문을 전달합니다. **전문**(`full`)은 선택한 기능의 원문을 모두 전달합니다. 두 방식 모두 공통 권한 경계는 유지하며, 끈 기능을 다시 켜지 않습니다. [유형별 규칙](../development/behavior-instructions.ko.md#기능별-전달-규칙)을 참고하세요.
+
+### 개인 및 저장소 지침
+
+개인 기본 설정은 `~/.tapl/behavior.toml`에, 저장소별 설정은 선택한 작업 폴더의 `.tapl/behavior.toml`에 둡니다. 두 파일의 형식은 같습니다. `active`를 바꾸면 저장해 둔 조합을 전환합니다.
+
+```toml
+active = "review"
+
+[profiles.review]
+modules = ["verification", "communication"]
+instructions = "Group findings by severity and cite file paths."
+
+[profiles.daily]
+instructions = "Keep the summary under five lines."
+```
+
+이름은 영문자·숫자·`_`·`-`로 1~64자입니다. 각 조합에는 `modules` 또는 `instructions`가 필요합니다. 파일은 UTF-8로 최대 65,536바이트, 지침은 비어 있지 않은 문자열로 최대 4,096바이트입니다. `modules`를 생략하면 앞선 선택을 유지합니다. 설정의 `behavior.profiles`, 개인 조합, 승인한 저장소 조합의 교집합만 사용합니다. 결과가 비면 사용자 원문까지 모두 해제합니다. 개인 지침과 승인한 저장소 지침은 이 순서로 추가하며 같은 문장은 한 번만 전달합니다. 지침은 모델 문맥에 들어가므로 비밀을 적지 마세요.
+
+저장소 파일은 승인 전에는 반영하지 않습니다. 작업 폴더에서 파일을 직접 검토한 후 신뢰하는 경우에만 터미널에서 승인하세요.
+
+```sh
+taplctl behavior review
+taplctl behavior approve
+```
+
+`approve`가 다시 보여주는 경로와 내용이 맞으면 SHA-256 앞 12자를 직접 입력합니다. 승인은 사용자 홈의 `~/.tapl/behavior-approvals/`에 저장하며 정규화한 작업 폴더 경로와 파일 전체 바이트가 일치할 때만 유효합니다. 주석·비활성 조합을 포함해 변경하거나 폴더를 옮기면 새 승인이 필요합니다. `taplctl behavior revoke`는 현재 폴더의 승인을 철회합니다. Viewer 설정 초기화와 `config unset`은 별도 파일과 승인을 지우지 않습니다.
+
+잘못된 파일과 심볼릭 링크는 적용하지 않습니다. POSIX에서 개인 파일과 `~/.tapl`은 본인 소유이고 그룹과 다른 사용자가 쓸 수 없어야 합니다. 승인 폴더와 파일은 본인만 접근할 수 있어야 합니다. 작업 폴더가 사용자 홈을 포함하거나 `~/.tapl` 안에 있으면 개인 영역을 신뢰하지 않습니다. 지침 승인으로 작업 실행이나 위임 권한이 생기지 않습니다.
+
 ### 기존 단일 프로필 설정
 
-기존 `behavior.profile`은 호환 입력으로 유지합니다. `combined`·`codex61`·`claude-code`는 새 우로보로스 반복을 자동 추가하지 않고 앞의 9개 기능으로 해석하며, `off`는 `[]`로 해석합니다. 읽거나 다른 항목만 저장하면 기존 파일을 바꾸지 않습니다. `behavior.profiles`를 명시적으로 저장하거나 이전 `config set behavior.profile VALUE`를 사용하면 표준 배열을 쓰고 옛 키를 원자적으로 제거합니다. 어느 키로든 `config unset`하면 두 별칭을 제거하고 전체 10개 기본값을 복원합니다. 두 키가 함께 있는 파일은 거부하며, CLI로 표준 배열을 지정하면 충돌하는 옛 키도 제거합니다.
+기존 `behavior.profile`은 호환 입력으로 유지합니다. `combined`·`codex61`·`claude-code`는 새 우로보로스 반복을 자동 추가하지 않고 기존 9개 기능으로 해석하며, `off`는 `[]`로 해석합니다. 읽거나 다른 항목만 저장하면 기존 파일을 바꾸지 않습니다. `behavior.profiles`를 명시적으로 저장하거나 이전 `config set behavior.profile VALUE`를 사용하면 표준 배열을 쓰고 옛 키를 원자적으로 제거합니다. 어느 키로든 `config unset`하면 두 별칭을 제거하고 전체 10개 기본값을 복원합니다. 두 키가 함께 있는 파일은 거부하며, CLI로 표준 배열을 지정하면 충돌하는 옛 키도 제거합니다.
 
 `config get behavior.profile`은 옛 키가 실제로 저장된 경우에만 원래 단일 값을 반환합니다. 전환한 뒤에는 `config get behavior.profiles`를 사용합니다. 임의의 부분 조합에 가상의 옛 프로필 이름을 부여하지 않습니다.
 
 ### 전달과 적용 범위
 
-선택한 전체 본문은 `tapl_get_next.workflow_policy`에, 짧은 선택·revision 안내는 프롬프트 hook에 전달합니다. 선택 집합·선택 본문·공통 경계·버전이 바뀌면 정책 revision을 갱신하고, 선택하지 않은 기능의 본문만 바뀌면 유지합니다. 문맥 압축 이후에도 전체 정책을 다시 읽어야 합니다. 빈 선택은 기본 정책을 유지하고 이전 TAPL 추가 지시를 대체하지만, 기존 대화 메시지를 지우지는 못합니다. 새 대화는 새 문맥으로 시작합니다.
+실제로 조합한 본문은 `tapl_get_next.workflow_policy`에, 짧은 선택·revision 안내는 프롬프트 hook에 전달합니다. 선택 집합·선택 본문·공통 경계·버전이 바뀌면 정책 revision을 갱신하고, 선택하지 않은 기능의 본문만 바뀌면 유지합니다. 문맥 압축 이후에도 전체 정책을 다시 읽어야 합니다. 빈 선택은 기본 정책을 유지하고 이전 TAPL 추가 지시를 대체하지만, 기존 대화 메시지를 지우지는 못합니다. 새 대화는 새 문맥으로 시작합니다.
 
 우로보로스는 구체적인 계획 시나리오에서 중요한 누락을 찾고 보완한 뒤, 변경한 계획의 후속 영향을 다시 확인합니다. 새 중요 누락이 없거나 유한하고 생산적인 검토 예산에 도달하면 종료하고 미해결 항목을 남깁니다. 실행 승인이나 호스트 권한은 바꾸지 않습니다. [원문과 검토 한계](../development/behavior-instructions.ko.md)를 참고하세요.
 
@@ -116,6 +152,7 @@ CLI 값은 TOML 배열 문법을 사용합니다. 알 수 없는 ID·중복 ID·
 | 키 | 형식 / 허용값 | 내장 기본값 |
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
+| `behavior.delivery` | `adaptive` 또는 `full` | `adaptive` |
 | `behavior.profiles` | 중복 없는 기능 ID의 TOML 배열; `[]`는 추가 지시 해제 | 10개 전체 선택 |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |

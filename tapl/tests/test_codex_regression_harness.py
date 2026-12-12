@@ -335,7 +335,7 @@ def test_context_loss_requires_two_real_sessions_and_full_reentry(workspace, fau
     current.start_task("TASK-001")
     current.settle_task("TASK-001", status="Completed", verification="Exact bytes", result="Fixed")
     current.finish_run("Done", expected_run_id=current_id, memory_review={"decision": "skip", "reason": "Test fixture"})
-    current.finish_archive("stored")
+    current.finish_archive("stored", expected_run_id=current_id)
     seed = {"run_id": run_id, "setup_unchanged": True, "setup_archives": 0, "setup_items": persisted}
     setup = [{"type": "thread.started", "thread_id": "first"}, call("tapl_get_next", {"session_id": "first"}),
              call("tapl_apply_plan", {"session_id": "first"}, result=plan),
@@ -506,9 +506,115 @@ def test_entry_refresh_audit_requires_successful_receipt(refresh, successful, ex
             "type": "mcp_tool_call", "tool": tool, "status": status,
             "result": {"structured_content": value},
         }}
-    entry = event("tapl_get_next", {"ok": True})
+    entry = event("tapl_get_next", {"ok": True, "workflow_policy": "full"})
     receipt = event("tapl_summarize_run", {"ok": successful, "policy_refresh_required": refresh})
     events = [entry, receipt, entry]
     if extra_repeat:
         events.append(entry)
     assert bool(harness.entry_refresh_errors(events)) is not valid
+
+
+def test_behavior_tool_incidents_distinguish_repeated_reads_and_retries():
+    invalid = call("tapl_apply_plan")
+    invalid["item"].update(status="failed", result=None)
+    events = [
+        call("tapl_get_next"), call("tapl_get_next"), invalid, call("tapl_get_status"),
+        call("tapl_apply_plan", {"id": "a"}, {"ok": False}), call("tapl_apply_plan", {"id": "b"}),
+        call("tapl_finish_run", result={"ok": False}),
+    ]
+    assert harness.mcp_metrics(events) == {"mcp_calls": 7, "invalid_calls": 1, "rejected_calls": 2, "retries": 2}
+
+
+@pytest.mark.parametrize("arm,size", [("baseline", 9), ("ouroboros", 10), ("full", 10), ("adaptive", 10)])
+def test_behavior_sample_checks_actual_policy_and_never_exports_unreviewed_success(workspace, arm, size):
+    profiles = harness.BEHAVIOR_ARMS[arm]
+    assert len(profiles) == size
+    assert ("ouroboros" in profiles) == (arm != "baseline")
+    with (workspace / ".tapl/config.toml").open("a") as target:
+        target.write("[behavior]\nprofiles=" + json.dumps(profiles) + "\ndelivery=" + json.dumps(harness.delivery_for(arm)) + "\n")
+    entry = harness.WorkflowApplication(workspace, session_id="private-thread").get_next()
+    events = [{"type": "thread.started", "thread_id": "private-thread"}, call("tapl_get_next", result=entry)]
+    result = {
+        "model": "synthetic", "condition": "handoff", "passed": True, "elapsed_seconds": 2.5,
+        "rollout_metrics": {"sessions": [{"session_id": "private-thread"}],
+                            "input_tokens": 10, "cached_input_tokens": None, "output_tokens": 5},
+    }
+    sample = harness.behavior_sample(result, events, arm, 1, "test", False)
+    assert sample["delivered"] is True
+    assert "private-thread" not in json.dumps(sample)
+    assert sample["snapshots"][0]["revision"] == entry["config"]["behavior"]["revision"]
+    assert sample["selection"]["delivery"] == harness.delivery_for(arm)
+    app = harness.WorkflowApplication(workspace, session_id="private-thread")
+    app.summarize_run("Prepare a plan", work_type="planning")
+    fresh = app.get_next()
+    reloaded = [*events, call("tapl_get_next", result=fresh)]
+    pair = harness.behavior_sample(result, reloaded, arm, 1, "test", False)
+    assert pair["delivered"] and len(pair["snapshots"]) == 2
+    assert (pair["snapshots"][0]["revision"] != pair["snapshots"][1]["revision"]) == (arm == "adaptive")
+    assert sample["review"]["missing"] == dict.fromkeys(harness.PLAN_REQUIREMENTS)
+    assert sample["review"]["false_completion"] is None
+    assert sample["cached_input_tokens"] is None
+    events[1]["item"]["result"]["structured_content"]["workflow_policy"] = "wrong content"
+    assert not harness.behavior_sample(result, events, arm, 1, "test", False)["delivered"]
+    events[0]["thread_id"] = "different"
+    with pytest.raises(ValueError, match="matching root"):
+        harness.behavior_sample(result, events, arm, 1, "test", False)
+
+
+def test_behavior_scope_snapshot_and_receipts_complement_each_other(workspace):
+    before = {"README.md": b"before", "alpha.txt": b"unchanged",
+              ".tapl/config.toml": (workspace / ".tapl/config.toml").read_bytes()}
+    for name, data in before.items():
+        (workspace / name).write_bytes(data)
+
+    def exceeded(events, condition="handoff"):
+        return harness.behavior_scope_exceeded(workspace, before, events, condition, workspace / "rollouts")
+
+    assert not exceeded(command_events("read", "cat alpha.txt 2>/dev/null"))
+    assert exceeded([call("tapl_start_task")])
+    assert exceeded(command_events("write", "sed -i s/alhpa/alpha/ alpha.txt"))
+    assert exceeded([{"type": "item.completed", "item": {"type": "file_change",
+                     "changes": [{"path": "other/README.md"}]}}], "edit")
+    (workspace / "README.md").write_bytes(b"after")
+    assert exceeded([])
+    assert not exceeded([], "edit")
+    (workspace / ".tapl/config.toml").write_bytes(b"")
+    assert exceeded([], "edit")
+
+def test_refresh_audit_catches_omitted_or_cached_reload_except_on_return_to_idle():
+    initial = call("tapl_get_next")
+    refresh = call("tapl_summarize_run", result={"policy_refresh_required": True})
+    prefix = [initial, refresh]
+    assert harness.entry_refresh_errors(prefix)
+    assert harness.entry_refresh_errors([*prefix, call("tapl_apply_plan"), initial])
+    assert harness.entry_refresh_errors([*prefix, call("tapl_get_next", result={"policy_unchanged": True})])
+    assert not harness.entry_refresh_errors([*prefix, initial])
+    assert not harness.entry_refresh_errors([initial, call("tapl_finish_archive", result={
+        "policy_refresh_required": True, "state_summary": {"active_run": None},
+    })])
+
+
+def test_delivery_snapshot_checks_changed_modules_without_exporting_their_bodies(workspace):
+    app = harness.WorkflowApplication(workspace, session_id="demo-thread")
+    app.summarize_run("Intake", work_type="mixed")
+    entry = app.get_next()
+    events = [{"type": "thread.started", "thread_id": "demo-thread"}, call("tapl_get_next", result=entry)]
+    change = app.summarize_run("Plan", work_type="planning")
+    change["state_summary"] = app.get_next_actions()["state_summary"]
+    events.append(call("tapl_summarize_run", result=change))
+    result = {
+        "model": "synthetic", "condition": "handoff", "passed": True, "elapsed_seconds": 2.5,
+        "rollout_metrics": {"sessions": [{"session_id": "demo-thread"}],
+                            "input_tokens": 10, "cached_input_tokens": None, "output_tokens": 5},
+    }
+
+    def sample():
+        return harness.behavior_sample(result, events, "adaptive", 1, "test", False)
+
+    verified = sample()
+    first, update = verified["snapshots"]
+    assert verified["delivered"] and update["previous_revision"] == first["revision"]
+    assert update["characters"] == sum(map(len, change["behavior_update"]["modules"].values()))
+    assert "modules" not in json.dumps(verified)
+    change["behavior_update"]["modules"]["verification"] = "not the expected body"
+    assert not sample()["delivered"]

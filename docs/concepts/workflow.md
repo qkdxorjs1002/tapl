@@ -71,6 +71,8 @@ For sequential execution, start a dependency-ready task immediately before work 
 
 Do not mark unverified work completed. Task grouping follows the effective authoring detail and the work's risk, dependencies, and ownership.
 
+After rejection, wait for new explicit authorization. When plan changes invalidate approval, record approval for the revised scope. Restart sequential work or recover and redispatch the earlier batch. Pending tasks with unfinished dependencies stay off the list of executable actions.
+
 Parallel execution uses an atomic batch dispatch. Eligible tasks share a plan and parallel group, use a real SubAgent executor, have completed dependencies, and own exclusive paths. The root verifies the dispatch manifest, starts actual agents, and settles each execution with its exact `execution_id`. Interrupted or unstarted batches require recovery/cancellation before retrying. A database batch does not launch or terminate an external agent by itself. See [SubAgents](../guides/subagents.md).
 
 ## Workspace and session boundaries
@@ -85,9 +87,13 @@ History can be searched across the workspace, while active workflow ownership re
 
 ## Verification and closure
 
+Stop defers automatic archiving while memory review is required or capture failed in part or in full. Follow the review guidance in `tapl_finish_run` to correct errors or give a reason for skipping. Setting `recall.enabled=false` disables this review.
+
 The agent checks task results against the plan's validation, records the final result with `tapl_finish_run`, and reviews memory candidates or explicitly skips capture with a reason. It inspects the finish receipt and resolves pending memory errors before `tapl_finish_archive`. The work result is saved separately from memory processing; see [associative memory](../guides/memory.md).
 
 Leave pending, blocked, skipped, or unverified work visible rather than claiming completion. Archive when actionable work is settled, the run is superseded/stale, or the user explicitly chooses archive/discard. A planning-only request remains active until the user chooses execution or closure.
+
+Finish and archive require the same `expected_run_id`, including on retries. Stop checks the latest root prompt and RUN in the session and compares turn IDs when both events provide them. A Stop from a different identified turn or a helper cannot archive the new work. Split RUNs need a recorded result before automatic closure. To release dependent work, record the result and explicitly archive the same RUN.
 
 When a session's RUN still has the default **New request** title and has no saved result, PLAN, TASK, FINDING, or references, the Stop hook leaves it available for the next request. A titled short answer can still be archived automatically from the final reply, even without a PLAN or TASK.
 

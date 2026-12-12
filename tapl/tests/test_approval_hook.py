@@ -3,6 +3,7 @@
 from contextlib import closing
 from copy import deepcopy
 import io
+import hashlib
 import json
 import sys
 
@@ -67,7 +68,7 @@ def test_native_edit_gate_requires_approval_and_started_task(tmp_path, run_hook)
 
     with closing(db.connect(db.local_db_path(tmp_path), session_id=SESSION_ID)) as conn:
         saved = conn.execute("SELECT payload_json FROM events WHERE event_type = 'UserPromptSubmit'").fetchone()
-        assert json.loads(saved["payload_json"]) == {}
+        assert json.loads(saved["payload_json"]) == {"turn_hash": hashlib.sha256(b"turn-initial").hexdigest()}
 
 
 def test_prompt_hooks_leave_approval_recording_to_the_agent(tmp_path, run_hook):
@@ -208,7 +209,7 @@ def test_hook_storage_compacts_payload_without_changing_input_or_event_metadata(
     with closing(db.connect(db.local_db_path(tmp_path, create_identity=True), session_id=SESSION_ID)) as conn:
         run_id = db.ensure_active_run(conn)["id"]
         outcome = hooks.handle_event(conn, event=event, mode="observe", tool=None, payload=payload, client="codex")
-        row = conn.execute("SELECT * FROM events WHERE event_type = ?", (event,)).fetchone()
+        row = next(row for row in db.recent_events(conn) if row["event_type"] == event)
         assert json.loads(row["payload_json"]) == stored
         assert row["run_id"] == run_id
         assert row["session_id"] == SESSION_ID

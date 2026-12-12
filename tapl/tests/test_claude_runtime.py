@@ -91,7 +91,7 @@ def test_pretool_valid_state_never_auto_allows(workspace, monkeypatch, capsys):
 def test_pretool_approved_durable_work_never_auto_allows(workspace, monkeypatch, capsys):
     app = WorkflowApplication(workspace, session_id="claude-code:native")
     app.summarize_run("Update file", workflow_mode="fast")
-    app.apply_plan("PLAN-001", title="Update file")
+    app.apply_plan("PLAN-001", title="Update file", status="Finalized")
     app.create_task("TASK-001", "Edit file", "PLAN-001", "Change one file", "Edit file", "Inspect diff")
     app.record_approval(decision="approved", prompt="Implement this change", source="explicit_user")
     app.start_task("TASK-001")

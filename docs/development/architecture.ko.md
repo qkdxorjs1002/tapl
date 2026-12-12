@@ -15,9 +15,12 @@ TAPL은 선택한 작업 영역의 `.tapl/tapl-{UUID}.db`에 워크플로 상태
 | `tapl/taplctl/cli.py` | 설치·설정·진단·인덱싱·업데이트·로컬 서비스 명령. |
 | `application.py` | 프로세스 내 워크플로 유스케이스, 호출별 연결, 구조화된 기록 병합, 쓰기 검증·응답. |
 | `mcp_server.py` | MCP stdio schema·annotation, 세션 라우팅, 비동기 facade, 축약 응답. |
-| `db.py` | SQLite schema·마이그레이션, 소유권, 기록, 작업 의존성, 실행 배치, 시간, 아카이브, FTS. |
+| `db.py`, `storage_core.py` | SQLite 연결과 소유권, 기록, 작업 의존성, 배치, 시간, 아카이브, FTS 및 공통 조회. |
+| `schema.py`, `record_fields.py` | 초기화·마이그레이션과 저장·표시에 공통으로 쓰는 필드 정의. |
+| `workflow_rules.py`, `execution_evidence.py`, `batch_selection.py` | 실행 가능 여부, 승인·시작 근거, 배치별 모델 선택. |
 | `validation.py`, `recommendations.py` | 워크플로 계약 검증과 다음 행동 선택. |
 | `clients.py` | 컨텍스트별 클라이언트 선택과 클라이언트 간 소유자 검증. |
+| `behavior.py`, `behavior_runtime.py`, `custom_behavior.py` | 모듈·버전·요약 조합, 세션의 작업 분류 적용, 개인 지침과 경로·내용별 승인 확인. [전달 규칙](behavior-instructions.ko.md#기능별-전달-규칙) |
 | `prompt.py`, `context.py`, `.codex/`, `.claude/` | 클라이언트별 정책·bootstrap 문구, 이벤트 지침, 설치용 hook 템플릿. |
 | `hook_cli.py`, `hooks.py`, `sessions.py`, `session_workspace.py` | 클라이언트 수명주기 어댑터, 이벤트 검사, 대화 식별자 범위, Codex 작업 영역 메타데이터 해석. |
 | `config.py`, `config_editor.py` | 적용 설정과 검증된 설정 수정. |
@@ -49,6 +52,8 @@ flowchart LR
 일반 쓰기는 워크스페이스·세션을 정하고 필요한 활성 RUN·실행 승인을 확인한 뒤 구조화된 필드를 병합합니다. 원자적 DB 변경 후 현재 다음 행동을 반환합니다. 계획·작업 Markdown은 표준 필드와 사용자 메타데이터로 생성하며 기록 변경 시 검색 텍스트를 갱신합니다. 모델·출처가 제공한 텍스트는 데이터이며 워크플로 정책을 대신하지 않습니다.
 
 SQLite는 외래 키, WAL, busy timeout을 사용합니다. 소유권에 민감한 생성·dispatch·정리·복구·폐기는 트랜잭션 경계를 사용하고 dispatch는 `BEGIN IMMEDIATE`로 부분 배치를 방지합니다. `status_payload`는 일관된 스냅샷 하나를 읽으며 검증·권고도 서로 다른 조회를 모으지 않고 그 스냅샷을 사용합니다.
+
+현재 버전의 WAL DB를 열 때는 마이그레이션 쓰기를 생략합니다. 작업 저장은 쓰기 잠금을 확보한 뒤 상태 전이를 검사합니다. MCP 권고와 hook도 같은 작업 준비 조건을 사용합니다. 설정은 `config_lock.py`가 POSIX 디렉터리 잠금 또는 Windows 뮤텍스로 보호합니다.
 
 Schema는 RUN, 공통 항목, 계획·작업·발견 필드, 승인, 아카이브, 이벤트, 의존성, 실행 배치, 작업 실행, 시간, 임베딩 작업, 메모리를 저장합니다. FTS5는 기록 텍스트와 메모리 cue·note를 인덱싱합니다. 숫자 item ID는 저장된 항목을, 안정된 PLAN·TASK ID는 RUN 안의 항목을 가리킵니다. 아카이브는 이후 검색·조회할 근거를 보존합니다.
 

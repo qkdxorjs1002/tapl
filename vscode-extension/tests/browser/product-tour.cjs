@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const { cpSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { tmpdir } = require('node:os');
@@ -11,6 +11,7 @@ const python = process.env.TAPL_PYTHON || path.resolve(extension, '../tapl/.venv
 const temp = mkdtempSync(path.join(tmpdir(), 'tapl-product-tour-'));
 const version = '2.23.0';
 const historyKey = 'tapl.viewer.product-tour.v1';
+const { startViewer } = require('../fixtures/viewer.cjs');
 const servers = [];
 let browser, origin, unconnectedOrigin, currentReleaseOrigin;
 
@@ -28,20 +29,9 @@ function buildFixtureAssets(buildVersion = version) {
 
 async function serve(assets, extra = []) {
   const workspace = path.join(temp, 'workspace');
-  const fixture = path.join(extension, 'tests/fixtures/workbench.py');
-  const server = spawn(python, [fixture, '--workspace', workspace, '--port', '0', '--asset-root', assets, ...extra]);
-  servers.push(server);
-  return new Promise((resolve, reject) => {
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error('Viewer startup timed out: ' + stderr)), 15000);
-    server.stderr.on('data', chunk => { stderr += chunk; });
-    server.once('error', error => { clearTimeout(timer); reject(error); });
-    server.once('exit', () => { clearTimeout(timer); reject(new Error(stderr)); });
-    server.stdout.on('data', chunk => {
-      const address = String(chunk).match(/tapl viewer: (http:\/\/\S+)/);
-      if (address) { clearTimeout(timer); resolve(address[1]); }
-    });
-  });
+  const started = await startViewer(python, workspace, ['--asset-root', assets, ...extra]);
+  servers.push(started.process);
+  return started.url;
 }
 
 before(async () => {
@@ -49,6 +39,8 @@ before(async () => {
   origin = await serve(assets);
   unconnectedOrigin = await serve(assets, ['--without-default']);
   currentReleaseOrigin = await serve(buildFixtureAssets('2.24.0'));
+  assert.equal(new Set([origin, unconnectedOrigin, currentReleaseOrigin]).size, 3,
+    'simultaneous Viewer fixtures must own independent origins');
   browser = process.env.WEBAPP_TESTING_CDP_URL
     ? await chromium.connectOverCDP(process.env.WEBAPP_TESTING_CDP_URL)
     : await chromium.launch({

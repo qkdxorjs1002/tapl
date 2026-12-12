@@ -186,6 +186,13 @@ def test_feature_mapping_covers_catalog_and_resolves_historical_references():
         assert (SOURCE_ROOT / item["source_path"]).is_file()
         expected = resources.files("taplctl").joinpath("_behavior", Path(item["packaged_path"]).name)
         assert expected.read_bytes() == (SOURCE_ROOT / item["source_path"]).read_bytes()
+        if "id" in item:
+            filename = f"{item['id']}.short.md"
+            assert item["short_source_path"] == f"features/{filename}"
+            assert item["short_packaged_path"] == f"tapl/taplctl/_behavior/{filename}"
+            summary = (SOURCE_ROOT / item["short_source_path"]).read_bytes()
+            assert 0 < len(summary) < len(expected.read_bytes())
+            assert resources.files("taplctl").joinpath("_behavior", filename).read_bytes() == summary
         assert item["source_refs"]
         for ref in item["source_refs"]:
             source = SOURCE_ROOT / ref["path"]

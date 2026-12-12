@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import Any
 
-from . import config, db, prompt as tapl_prompt
+from . import config, db, prompt as tapl_prompt, workflow_rules
 
 
 EXECUTABLE_STATUSES = ("Pending", "In Progress", "Blocked")
@@ -303,7 +303,7 @@ def validate_task_content(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def validate_task_planning_contract(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
-    parallel_groups: dict[str, list[dict[str, Any]]] = {}
+    parallel_groups: dict[tuple[str | None, str], list[dict[str, Any]]] = {}
     for task in tasks:
         label = task_label(task)
         mode = str(task.get("execution_mode") or "sequential")
@@ -357,20 +357,20 @@ def validate_task_planning_contract(tasks: list[dict[str, Any]]) -> list[dict[st
                     stable_id=label,
                 )
             )
-        if not owned_paths:
+        if not owned_paths or any(not workflow_rules.normalize_owned_path(path) for path in owned_paths):
             issues.append(
                 issue(
-                    "warning",
+                    "error",
                     "parallel_task_owned_paths_missing",
-                    f"{label} is parallel but does not declare owned_paths.",
+                    f"{label} needs non-empty workspace-relative owned_paths below the workspace root.",
                     tapl_prompt.parallel_owned_paths_remediation(),
                     stable_id=label,
                 )
             )
         if group:
-            parallel_groups.setdefault(group, []).append(task)
+            parallel_groups.setdefault((task.get("spec_id"), group), []).append(task)
 
-    for group, members in parallel_groups.items():
+    for (_, group), members in parallel_groups.items():
         executable_members = [
             task
             for task in members
@@ -559,6 +559,7 @@ def validate_task_dependencies(tasks: list[dict[str, Any]]) -> list[dict[str, An
                 continue
             if (
                 str(task.get("execution_mode") or "sequential") == "parallel"
+                and task.get("spec_id") == dependency.get("spec_id")
                 and str(task.get("parallel_group") or "").strip()
                 == str(dependency.get("parallel_group") or "").strip()
                 and str(task.get("parallel_group") or "").strip()
@@ -572,11 +573,10 @@ def validate_task_dependencies(tasks: list[dict[str, Any]]) -> list[dict[str, An
                         stable_id=label,
                     )
                 )
-            if task_status(dependency) != "Completed" and task_status(task) in EXECUTABLE_STATUSES:
-                severity = "error" if task_status(task) == "In Progress" else "warning"
+            if task_status(dependency) != "Completed" and task_status(task) in ("In Progress", "Completed"):
                 issues.append(
                     issue(
-                        severity,
+                        "error",
                         "unmet_task_dependency",
                         f"{label} is {task_status(task)} but dependency {dependency_id} is {task_status(dependency)}.",
                         tapl_prompt.unmet_task_dependency_remediation(),
@@ -603,7 +603,7 @@ def validate_owned_path_exclusivity(
     tasks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     conflicts: set[str] = set()
-    parallel_groups: dict[str, list[dict[str, Any]]] = {}
+    parallel_groups: dict[tuple[str | None, str], list[dict[str, Any]]] = {}
     for task in tasks:
         if (
             str(task.get("execution_mode") or "sequential") == "parallel"
@@ -611,9 +611,9 @@ def validate_owned_path_exclusivity(
         ):
             group = str(task.get("parallel_group") or "").strip()
             if group:
-                parallel_groups.setdefault(group, []).append(task)
+                parallel_groups.setdefault((task.get("spec_id"), group), []).append(task)
 
-    for group, members in parallel_groups.items():
+    for (_, group), members in parallel_groups.items():
         for index, left in enumerate(members):
             for right in members[index + 1 :]:
                 for left_path in task_owned_paths(left):
@@ -819,7 +819,7 @@ def validate_task_execution_order(
         labels = ", ".join(task_label(task) for _, task in in_progress)
         issues.append(
             issue(
-                "warning",
+                "error",
                 "multiple_tasks_in_progress",
                 f"Multiple tasks are In Progress: {labels}.",
                 tapl_prompt.multiple_tasks_in_progress_remediation(),
@@ -837,16 +837,12 @@ def validate_task_execution_order(
     if not sequential_in_progress:
         return issues
     first_index, first_task = sequential_in_progress[0]
-    earlier_incomplete = [
-        task
-        for task in tasks[:first_index]
-        if task_status(task) in {"Pending", "Blocked"}
-    ]
+    earlier_incomplete = workflow_rules.earlier_unfinished(tasks, first_task)
     if earlier_incomplete:
         labels = ", ".join(task_label(task) for task in earlier_incomplete)
         issues.append(
             issue(
-                "warning",
+                "error",
                 "task_started_out_of_order",
                 f"{task_label(first_task)} is In Progress while earlier task(s) remain incomplete: {labels}.",
                 tapl_prompt.task_started_out_of_order_remediation(),
@@ -906,7 +902,7 @@ def validate_execution_approval(
     state: dict[str, Any],
     tasks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    if not executable_tasks(tasks):
+    if not executable_tasks(tasks) and not any(task_status(t) == "Completed" for t in tasks):
         return []
 
     approval = (state.get("approvals") or {}).get(db.DEFAULT_APPROVAL_KIND) or {}

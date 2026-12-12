@@ -199,17 +199,25 @@ def test_discard_rolls_back_settlement_archive_timing_and_audit_on_failure(app):
         assert "discarded" not in conn.execute("SELECT body FROM items_fts WHERE rowid=?", (item_id,)).fetchone()[0]
 
 
-def test_concurrent_settle_and_discard_have_one_serialized_outcome(app):
+def test_concurrent_settle_and_discard_have_one_serialized_outcome(app, dispatch_options):
     run_id = make_run(app)
     item_id = make_task(app)
+    app.apply_plan("PLAN-001", status="Finalized")
+    app.record_approval(decision="approved", prompt="Run the pair", source="explicit_user")
     with app._connection() as conn:
-        execution(conn, run_id, item_id)
+        db.upsert_task(conn, task_id="TASK-001", title="First", status="Pending", spec_id="PLAN-001",
+                       execution_mode="parallel", executor_kind="subagent", parallel_group="group", owned_paths=["a"])
+        db.upsert_task(conn, task_id="TASK-002", title="Second", status="Pending", spec_id="PLAN-001",
+                       execution_mode="parallel", executor_kind="subagent", parallel_group="group", owned_paths=["b"])
+        manifest = db.dispatch_tasks(conn, ["TASK-001", "TASK-002"],
+            **dispatch_options("TASK-001", "TASK-002"))
+        execution_id = manifest["executions"][0]["execution_id"]
     barrier = threading.Barrier(2)
 
     def settle():
         barrier.wait(timeout=10)
         try:
-            app.settle_task("TASK-001", status="Completed", execution_id="execution", result="won race")
+            app.settle_task("TASK-001", status="Completed", execution_id=execution_id, result="won race", verification="verified")
             return True
         except ValueError as exc:
             assert "active workflow run" in str(exc)
@@ -224,7 +232,7 @@ def test_concurrent_settle_and_discard_have_one_serialized_outcome(app):
         settled = settlement.result(timeout=20)
         assert discarded.result(timeout=20)["ok"]
     with app._connection() as conn:
-        row = conn.execute("SELECT state,result FROM task_executions").fetchone()
+        row = conn.execute("SELECT state,result FROM task_executions WHERE id=?", (execution_id,)).fetchone()
         assert row["state"] == ("completed" if settled else "cancelled")
         assert conn.execute("SELECT archived FROM items WHERE id=?", (item_id,)).fetchone()[0] == 1
         assert conn.execute("SELECT running_since FROM task_timing").fetchone()[0] is None

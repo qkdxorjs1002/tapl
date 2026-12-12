@@ -12,6 +12,7 @@ from threading import RLock
 from typing import Any
 
 from . import auto_reindex, clients, config, config_editor
+from .config_lock import config_write_lock
 
 
 class SettingsConflict(ValueError):
@@ -174,9 +175,13 @@ class SettingsService:
             document = self._document(path, candidate, exists or candidate != original)
             changed = candidate != original
             if changed:
-                if self._path() != path or self._revision(path, config_editor._read(path), path.exists()) != expected_revision:
-                    raise SettingsConflict("Settings changed while saving. Reload settings before saving.")
-                config_editor._atomic_write(path, candidate)
+                # Stage without creating directories for rejected or no-op saves.
+                # Only this final comparison and replacement must be indivisible
+                # with respect to other TAPL processes editing the same file.
+                with config_write_lock(path):
+                    if self._path() != path or self._revision(path, config_editor._read(path), path.exists()) != expected_revision:
+                        raise SettingsConflict("Settings changed while saving. Reload settings before saving.")
+                    config_editor._atomic_write(path, candidate)
         result: dict[str, Any] = {"ok": True, "settings": document, "changed": changed}
         if changed:
             reindex = auto_reindex.schedule(self.workspace, config_path=self.config_path)

@@ -59,7 +59,9 @@ TAPL은 기존 DB를 확인하고 커밋된 WAL 데이터를 반영한 뒤, 독�
 
 ## 훅 이벤트 정리
 
-TAPL은 일반 Codex 및 Claude Code 훅의 이벤트 행, 세션과 RUN ID, 도구명, 시각, 진단 메시지를 저장합니다. `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Stop`, `UserPromptSubmit`, `PostCompact`의 JSON은 빈 객체로 저장합니다. `SessionStart`는 컨텍스트 압축 후 시작을 판별할 수 있도록 제공된 `source`도 보존합니다. 훅 실행 중에는 입력 전체를 사용합니다.
+승인, 압축 복구, 루트 요청, 보관처럼 실행 판단에 쓰이는 기록은 워크플로 DB에 남습니다. `UserPromptSubmit`은 턴 ID가 있을 때 SHA-256 해시만, `SessionStart`는 제공된 `source`만 JSON에 남깁니다. `PostCompact`와 `Stop`은 빈 JSON 객체를 사용합니다. 진단 메시지와 보관 요약은 별도로 저장될 수 있습니다.
+
+`PreToolUse`, `PostToolUse`, `PermissionRequest`와 귀속되지 않은 Stop은 개인 로그 `~/.tapl/observations.sqlite3`에 기록합니다. 전체 최근 2,048건을 유지하고 도구 입력과 출력은 저장하지 않습니다. Viewer와 MCP의 최근 이벤트는 같은 DB 경로, 세션, 선택한 RUN에 해당하는 기록만 합칩니다. 진단 로그에 접근할 수 없어도 승인 판단은 유지됩니다. 기존 DB의 과거 이벤트는 자동 이전하지 않습니다.
 
 로컬 설치의 DB가 있는 작업 영역에서 기존 아카이브 훅의 정리 대상을 미리 보고 적용할 수 있습니다.
 
@@ -80,7 +82,7 @@ JSON 변경 대상이 있으면 존재하는 백업 디렉터리와 새 백업 �
 
 탐색은 로컬 파일을 읽으며 Git 추적은 저장소 설정에 따릅니다. 이력을 전달하려면 쓰기 프로세스를 종료하거나 WAL에 남은 커밋 기록까지 포함하는 일관된 SQLite 백업을 만드세요. 여러 clone에서 같은 설치 식별자를 사용하면 동일한 DB 파일에 변경이 생겨 바이너리 병합 충돌이 발생할 수 있습니다.
 
-작업물 커밋이 승인되면 Agent는 작업물을 먼저 커밋합니다. `tapl_finish_run`으로 RUN 결과를 기록하고 `tapl_finish_archive`가 성공할 때까지 기다립니다. `git check-ignore --quiet --no-index -- <db-path>`로 로컬 DB 경로를 확인하고 Git 무시 규칙에 해당하지 않을 때만(종료 코드 1) 진행합니다. Git이 이미 추적 중인 DB에도 같은 검사를 적용합니다. 해당 아카이브가 담긴 새 SQLite 스냅샷을 스테이징하고 변경된 DB 경로만 별도 커밋한 뒤 커밋을 검증합니다. 다른 스테이징 항목은 보존합니다. DB만 커밋하도록 명시적으로 요청한 경우에도 같은 아카이브 확인과 Git 무시 검사를 적용합니다. `enforce` 훅은 RUN이 종료된 뒤 [Git 쓰기를 차단](../concepts/workflow.ko.md#검증과-종료)할 수 있습니다.
+작업물 커밋에서 DB와 내보낸 파일을 제외합니다. 보관 후 [`taplctl export-archive`](../reference/cli.ko.md#export-archive)로 지정한 RUN의 보관 기록을 포함한 로컬 DB 전체를 내보낼 수 있습니다. 개인 진단 로그는 포함되지 않습니다. 공유 전에 다른 RUN과 기억 등 민감한 내용을 검토하세요. Git 스테이징과 커밋은 사용자가 직접 합니다. 일반 Git 쓰기에는 기존 승인 조건이 유지됩니다.
 
 ## 관련 문서
 

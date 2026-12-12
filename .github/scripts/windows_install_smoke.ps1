@@ -11,7 +11,7 @@ $Wheel = (Resolve-Path -LiteralPath $Wheel).Path
 $Python = (Resolve-Path -LiteralPath $Python).Path
 $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ('tapl Windows smoke ' + [guid]::NewGuid().ToString('N'))
 $originalUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-$environmentNames = @('PATH', 'HOME', 'USERPROFILE', 'CODEX_HOME', 'TAPL_INSTALL_ROOT', 'TAPL_BIN_DIR', 'TAPL_INSTALL_MANIFEST_URL', 'TAPL_INSTALL_METADATA', 'TAPL_PYTHON')
+$environmentNames = @('PATH', 'HOME', 'USERPROFILE', 'CODEX_HOME', 'TAPL_INSTALL_ROOT', 'TAPL_BIN_DIR', 'TAPL_INSTALL_MANIFEST_URL', 'TAPL_INSTALL_METADATA', 'TAPL_PYTHON', 'PIP_CONSTRAINT')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $server = $null
@@ -91,6 +91,10 @@ server.serve_forever()
     Assert-Smoke (Test-Path -LiteralPath $portFile) 'Local wheel HTTP server did not start.'
     $baseUrl = 'http://127.0.0.1:' + (Get-Content -Raw -LiteralPath $portFile).Trim()
     $env:TAPL_INSTALL_MANIFEST_URL = "$baseUrl/taplctl-install-manifest.json"
+    # Simulate unsupported native wheels throughout this lifecycle without
+    # fetching model files. The separate CPU smoke covers real encoders.
+    'numpy<2' | Set-Content -Encoding ASCII -LiteralPath (Join-Path $fixtures 'constraints.txt')
+    $env:PIP_CONSTRAINT = "$baseUrl/constraints.txt"
     $firstVersion = Write-Manifest $firstWheel
     # A published payload must reject a manifest belonging to a different release.
     $pinnedRoot = Join-Path $temporaryRoot 'pinned release installer'
@@ -103,6 +107,7 @@ server.serve_forever()
     Invoke-Installer
     $first = Get-InstallMetadata
     Assert-Smoke ($first.version -eq $firstVersion) 'Initial actual wheel was not activated.'
+    Assert-Smoke ($first.semantic -eq $false) 'Unavailable semantic dependencies were recorded as installed.'
     $installedPython = Join-Path $first.venv 'Scripts\python.exe'
     $requestedVersion = & $Python -c 'import sys; print(sys.version_info[:2])'
     $installedVersion = & $installedPython -c 'import sys; print(sys.version_info[:2])'
@@ -136,6 +141,7 @@ project.write_text(text)
     Assert-Smoke ($LASTEXITCODE -eq 0) 'Actual wheel update failed.'
     $updated = Get-InstallMetadata
     Assert-Smoke ($updated.version -eq $nextVersion -and $updated.venv -ne $first.venv) 'Updater did not activate the next actual wheel.'
+    Assert-Smoke ($updated.semantic -eq $false) 'Updater did not preserve text search fallback.'
     & (Join-Path $updated.venv 'Scripts\python.exe') (Join-Path $PSScriptRoot 'windows_runtime_smoke.py')
     Assert-Smoke ($LASTEXITCODE -eq 0) 'Updated wheel CLI/MCP/hook smoke failed.'
 
@@ -144,6 +150,7 @@ project.write_text(text)
     Invoke-Installer -InstallerArguments @('-Reinstall')
     $reinstalled = Get-InstallMetadata
     Assert-Smoke ($reinstalled.version -eq $nextVersion -and $reinstalled.venv -ne $updated.venv) 'Reinstall did not rebuild the selected release.'
+    Assert-Smoke ($reinstalled.semantic -eq $false) 'Reinstall did not preserve text search fallback.'
     & $launcher --version
     Assert-Smoke ($LASTEXITCODE -eq 0) 'Reinstalled launcher failed.'
     Invoke-Installer -InstallerArguments @('-Uninstall')

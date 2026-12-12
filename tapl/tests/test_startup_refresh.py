@@ -195,7 +195,8 @@ def test_codex_child_hooks_share_selected_workspace_database_config_and_refresh(
     assert install.call_count == 5
     conn = db.connect(db.local_db_path(selected), session_id="selected-session")
     try:
-        assert conn.execute("SELECT count(*) FROM events WHERE session_id = ?", ("selected-session",)).fetchone()[0] == 5
+        assert len(db.recent_events(conn)) == 5
+        assert [row[0] for row in conn.execute("SELECT event_type FROM events")] == ["SessionStart"]
     finally:
         conn.close()
     assert len(list((selected / ".tapl").glob("tapl-*.db"))) == 1

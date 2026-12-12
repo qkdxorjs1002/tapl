@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import os
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -50,7 +51,14 @@ MODELS = {
 
 def cache_root() -> Path:
     override = os.environ.get(CACHE_ENV)
-    return Path(override).expanduser() if override else Path.home() / ".cache" / "tapl" / "models"
+    if override:
+        return Path(override).expanduser()
+    # Homebrew runs post_install with a temporary HOME. The formula links
+    # its Python environment to a persistent cache shared with the service.
+    formula_cache = Path(sys.prefix) / "tapl-models"
+    if formula_cache.is_symlink():
+        return formula_cache
+    return Path.home() / ".cache" / "tapl" / "models"
 
 
 def _matches_sha256(path: Path, expected: str) -> bool:
@@ -106,21 +114,30 @@ def _download_file(path: Path, url: str, expected_sha256: str) -> Path:
     return path
 
 
-def model_files(model: str, root: Path) -> tuple[Path, Path]:
+def model_paths(model: str, root: Path) -> tuple[Path, Path]:
+    directory = root / model / MODELS[model].revision
+    return directory / "model.onnx", directory / "tokenizer.json"
+
+
+def model_files(model: str, root: Path, *, allow_download: bool = True) -> tuple[Path, Path]:
     spec = MODELS[model]
-    directory = root / model / spec.revision
+    graph, tokenizer = model_paths(model, root)
+    if not allow_download:
+        if not _matches_sha256(tokenizer, spec.tokenizer_sha256) or not _matches_sha256(graph, spec.onnx_sha256):
+            raise ValueError(f"No verified local files for {model}. Run taplctl reindex.")
+        return graph, tokenizer
     base = f"https://huggingface.co/{spec.repository}/resolve/{spec.revision}/"
-    tokenizer = _verified_file(directory / "tokenizer.json", base + "tokenizer.json", spec.tokenizer_sha256)
-    graph = _verified_file(directory / "model.onnx", base + spec.onnx_path + "?download=true", spec.onnx_sha256)
+    _verified_file(tokenizer, base + "tokenizer.json", spec.tokenizer_sha256)
+    _verified_file(graph, base + spec.onnx_path + "?download=true", spec.onnx_sha256)
     return graph, tokenizer
 
 
 class Encoder:
-    def __init__(self, model: str, root: Path) -> None:
+    def __init__(self, model: str, root: Path, *, allow_download: bool = True) -> None:
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
-        graph, tokenizer = model_files(model, root)
+        graph, tokenizer = model_files(model, root, allow_download=allow_download)
         self.tokenizer = Tokenizer.from_file(str(tokenizer))
         pad_id = self.tokenizer.token_to_id("<pad>")
         if pad_id is None:

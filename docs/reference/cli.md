@@ -24,7 +24,7 @@ Put global options before the command. Use `taplctl --help`, `taplctl COMMAND --
 
 Without an explicit database, database-using commands select the working folder's `.tapl/tapl-{UUID}.db`, never a parent database. Config selection prefers the exact working folder's `.tapl/config.toml`, then `~/.tapl/config.toml`. See [configuration](../guides/configuration.md). Codex hooks separately resolve the workspace selected in Codex from validated session metadata; this leaves management command folder selection unchanged. Hook `--db` must identify the resolved workspace's database. See [workspace resolution and storage](../guides/storage.md).
 
-`init`, `doctor`, `compact-events`, `update`, both `install`/`uninstall` scopes, all `config` subcommands, `reindex`, and public `searchd` subcommands accept **one** of `--json` (structured JSON) or `--agent` (compact XML-like agent output). `viewer` has neither output flag. `--dry-run` previews the changes managed by `compact-events`, `install`, `uninstall`, or `reindex`.
+`init`, `doctor`, `compact-events`, `export-archive`, `update`, both `install`/`uninstall` scopes, all `config` subcommands, `reindex`, and public `searchd` subcommands accept **one** of `--json` (structured JSON) or `--agent` (compact XML-like agent output). `viewer` has neither output flag. `--dry-run` previews the changes managed by `compact-events`, `install`, `uninstall`, or `reindex`.
 
 Some database/service commands can refresh existing installations before running unless an explicit `--db` or `--config` is supplied. Help and version exit before handler execution. `doctor` can initialize database state; `config get` does not write files.
 
@@ -36,10 +36,12 @@ Some database/service commands can refresh existing installations before running
 | `doctor` | Report runtime, configuration, database, and dependency information |
 | `install user` / `install repo` | Connect or refresh the selected client integration |
 | `uninstall user` / `uninstall repo` | Disconnect; preserve config and data by default |
+| `behavior review` / `approve` / `revoke` | Review, personally approve or revoke working-folder instructions |
 | `config get` / `set` / `unset` | Read or edit supported configuration |
 | `viewer` | Serve the browser Viewer on loopback |
 | `update` | Check or update an official standalone installation |
 | `reindex` | Build the optional semantic index |
+| `export-archive` | Copy the full local database containing a specific archive to a new file |
 | `compact-events` | Compact archived hook payloads in the local database |
 | `searchd start` / `status` / `stop` | Manage the optional Unix-socket semantic daemon |
 
@@ -141,6 +143,7 @@ Supported keys follow. The delegation rows show Codex's `subagents.*` keys; use 
 | Key | Value |
 | --- | --- |
 | `workflow.authoring_detail` | `auto` (Fast → `minimal`, Standard → `normal`, Strict → `precise`), `precise`, `normal`, `minimal` |
+| `behavior.delivery` | `adaptive` (default) or `full` |
 | `behavior.profiles` | Unique feature-ID array; all ten selected by default, `[]` disables additions; [behavior profiles](../guides/configuration.md#behavior-instruction-profiles) |
 | `recall.enabled` | Boolean |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` |
@@ -156,6 +159,10 @@ Supported keys follow. The delegation rows show Codex's `subagents.*` keys; use 
 | `subagents.profiles` | TOML array of profile inline tables; candidate model/effort pairs must be allowlisted |
 
 Do not copy guessed model IDs into configuration. Use the host's actual delegation-tool catalog and [SubAgent setup](../guides/subagents.md). See [configuration](../guides/configuration.md) for file scope, defaults, and examples.
+
+## behavior
+
+Manage `.tapl/behavior.toml` in the current working folder. `review` displays escaped file contents and a digest. `approve` requires direct confirmation in an interactive terminal. `revoke` removes the folder's approval even after the file is gone. These commands skip automatic installation and reject `--config`, `--db`, `--agent` and `--json`. See [file format and approval](../guides/configuration.md#personal-and-workspace-instructions).
 
 ## viewer
 
@@ -190,7 +197,15 @@ taplctl reindex --dry-run --json
 taplctl reindex --json
 ```
 
-Builds the optional semantic index for the workspace's records, with the usual support for `--db`. Use it for the first index or a manual rebuild. `--dry-run` previews indexing work without downloading a model. Semantic indexing requires optional dependencies; full-text search does not. See [Search indexing](../guides/search.md#semantic-dependencies-and-index) for automatic rebuilds and BM25 fallback.
+Updates the workspace's semantic index or the database selected by `--db`. `--dry-run` reports `needs_reindex`, `reusable`, `pending` and `stale` without downloading a model. A real run reports `encoded` and `removed`. See [Search indexing](../guides/search.md#semantic-dependencies-and-index) for automatic first indexing, incremental updates and BM25 fallback.
+
+## export-archive
+
+```sh
+taplctl export-archive --run-id "RUN_ID" --output /path/to/private-backups/history.bak --json
+```
+
+The command verifies the archive for `--run-id` in this installation's database and copies the **entire DB**, including committed WAL changes. Other sessions and memories are included, so use a private location. An explicit `--db` must identify the same local DB. Choose a new `--output` file in an existing directory that supports hard links. Existing files, paths conflicting with SQLite sidecars and `.tapl/*.db` are rejected. The command skips installation refresh and runs no Git commands. See [storage scope](../guides/storage.md).
 
 ## compact-events
 

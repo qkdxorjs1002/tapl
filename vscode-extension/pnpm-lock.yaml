@@ -39,6 +39,12 @@ importers:
       '@vscode/vsce':
         specifier: ^4.1.0
         version: 4.1.0
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1(ajv@8.20.0)
       daisyui:
         specifier: 5.7.50
         version: 5.7.50

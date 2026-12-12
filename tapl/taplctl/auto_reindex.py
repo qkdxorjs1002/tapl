@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -12,7 +13,7 @@ from threading import Thread
 import time
 from typing import Any
 
-from . import config, db, embeddings
+from . import config, db, embedding_model, embeddings
 from .command_runtime import background_process_options
 
 
@@ -38,16 +39,36 @@ def _selected_model(workspace: Path, config_path: Path | None) -> str | None:
     return search.model if search.mode in {"hybrid", "semantic"} else None
 
 
-def _needs_update(path: Path, model: str) -> bool:
+def _needs_update(path: Path, model: str, *, cached_only: bool = False) -> bool:
+    # Cheap preflight only. Verify both SHA-256 hashes in the worker.
+    cached = all(p.is_file() for p in embedding_model.model_paths(model, embedding_model.cache_root()))
+    if cached_only and not cached:
+        return False
     with closing(db.connect_readonly(path)) as conn:
-        return embeddings.index_model_mismatch(conn, model)
+        if embeddings.index_model_mismatch(conn, model):
+            return True
+        if not cached or not conn.execute("SELECT 1 FROM items LIMIT 1").fetchone():
+            return False
+        # Older clients did not invalidate the stamp. Notice records appended
+        # by them without rescanning the whole history on the caller's thread.
+        return not db.get_meta(conn).get("onnx_embedding_source_hash") or bool(conn.execute(
+            "SELECT max(id) > coalesce((SELECT max(item_id) FROM embedding_jobs), 0) FROM items"
+        ).fetchone()[0])
+
+
+def after_archive(workspace: Path, database: Path, *, config_path: Path | None = None) -> None:
+    """An optional worker must never turn a committed archive into an error."""
+    try:
+        schedule(workspace, database=database, config_path=config_path, cached_only=True)
+    except Exception:
+        return
 
 
 def schedule(
     workspace: Path | None = None, *, config_path: Path | None = None,
-    database: Path | None = None, python: Path | None = None,
+    database: Path | None = None, python: Path | None = None, cached_only: bool = False,
 ) -> dict[str, str] | None:
-    """Start a detached worker for an existing local mismatch, if any.
+    """Start a detached worker when the local index needs attention.
 
     After an updater switches installations, the new runtime checks its own
     model fingerprints and dependencies in the worker instead.
@@ -59,15 +80,19 @@ def schedule(
             return None
         if python is None:
             model = _selected_model(root, config_path)
-            if model is None or not _needs_update(path, model) or not all(embeddings.dependency_status().values()):
+            if (model is None or not _needs_update(path, model, cached_only=cached_only)
+                    or not all(embeddings.dependency_status().values())):
                 return None
         command = [str(python or sys.executable)]
         if python is not None:
             command.append("-I")
         command.extend(["-m", "taplctl.auto_reindex", str(path)])
+        if cached_only:
+            command.append("--cached-only")
         if config_path is not None:
             command.extend(["--config", str(config_path.expanduser().resolve())])
-        process = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        process = subprocess.Popen(command, cwd=root, env={**os.environ, "PYTHONSAFEPATH": "1"},
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, **background_process_options())
     except (OSError, ValueError, sqlite3.Error) as exc:
         return {"status": "failed", "error": str(exc)}
@@ -80,11 +105,12 @@ def schedule(
     return {"status": "scheduled"}
 
 
-def _rebuild(path: Path, workspace: Path, config_path: Path | None) -> bool:
+def _rebuild(path: Path, workspace: Path, config_path: Path | None, *, cached_only: bool = False) -> bool:
     if _existing_database(workspace, path) is None:
         return True
     model = _selected_model(workspace, config_path)
-    if model is None or not _needs_update(path, model) or not all(embeddings.dependency_status().values()):
+    if (model is None or not _needs_update(path, model, cached_only=cached_only)
+            or not all(embeddings.dependency_status().values())):
         return True
     lock_path = path.with_name(f".{path.name}.reindex-lock")
     if lock_path.is_symlink():
@@ -95,13 +121,17 @@ def _rebuild(path: Path, workspace: Path, config_path: Path | None) -> bool:
         lock.execute("BEGIN EXCLUSIVE")
         for attempt in range(3):
             model = _selected_model(workspace, config_path)
-            if model is None or not _needs_update(path, model):
+            if (model is None or _existing_database(workspace, path) is None
+                    or not _needs_update(path, model, cached_only=cached_only)):
                 return True
             with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True,
                                          timeout=db.SQLITE_BUSY_TIMEOUT_MS / 1_000)) as conn:
                 conn.row_factory = sqlite3.Row
                 conn.execute("PRAGMA foreign_keys = ON")
-                result = embeddings.reindex(conn, model=model,
+                # Only an existing index switching models can trigger the
+                # historical download path. New indexes always require a cache.
+                offline = cached_only or not embeddings.index_model_mismatch(conn, model)
+                result = embeddings.reindex(conn, model=model, cached_only=offline,
                                              should_publish=lambda: _selected_model(workspace, config_path) == model)
             if result["ok"] and _selected_model(workspace, config_path) == model:
                 return True
@@ -116,9 +146,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("database", type=Path)
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--cached-only", action="store_true")
     args = parser.parse_args()
     try:
-        return 0 if _rebuild(args.database, Path.cwd(), args.config) else 1
+        return 0 if _rebuild(args.database, Path.cwd(), args.config, cached_only=args.cached_only) else 1
     except (OSError, ValueError, sqlite3.Error):
         return 1
 

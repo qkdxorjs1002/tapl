@@ -88,7 +88,7 @@ def test_all_native_reads_bypass_writable_connection(tmp_path):
     workflow.apply_plan("PLAN-001", title="Evidence")
     path = db.local_db_path(tmp_path, create_identity=False)
     plan = viewer.run_native_json(path, ["status", "--full"])["plans"][0]
-    archive = workflow.finish_archive("readonly-evidence")["archive"]
+    archive = workflow.finish_archive("readonly-evidence", expected_run_id=workflow.get_status()['active_run']['id'])["archive"]
     commands = [
         ["status", "--full", "--include-events"],
         ["archive", "list"], ["archive", "show", "--id", archive["id"]],
@@ -144,7 +144,11 @@ def test_protected_directory_with_and_without_wal_sidecars(tmp_path, journal_mod
             p.chmod(0o444)
         tmp_path.chmod(0o555)
         with pytest.raises(sqlite3.OperationalError):
-            db.connect(path)
+            # Current WAL databases open without writes. A protected file
+            # must still reject an actual mutation (or the WAL mode change).
+            with closing(db.connect(path)) as connection:
+                db.set_meta(connection, "probe", "must fail")
+                connection.commit()
         result = viewer.ViewerApplication(default_db=path).handle_message({"command": "ready"})
         assert result["type"] == "hydrate", result
         if journal_mode == "wal":

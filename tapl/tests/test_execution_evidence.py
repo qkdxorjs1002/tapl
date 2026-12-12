@@ -104,7 +104,7 @@ def test_unapproved_investigation_does_not_hold_new_run_or_transfer_scope(tmp_pa
     previous_scope = question_scope(app)
     app.finish_run("Investigation delivered", expected_run_id=run["id"],
                    memory_review={"decision": "skip", "reason": "Fixture."})
-    app.finish_archive("findings")
+    app.finish_archive("findings", expected_run_id=run['id'])
     observe_turn(app, "explicitly-requested-fix")
     app.split_run([dict(key=k, summary=k, work_type="implementation", workflow_mode="standard")
                    for k in ("one", "two")])
@@ -137,7 +137,7 @@ def test_recording_again_binds_an_older_unscoped_approval_to_the_plan(tmp_path):
     assert app.get_next()["state_summary"]["execution_approval"]["state"] == "stale"
 
 
-def test_dispatch_idempotent_retry_revalidates_approval(tmp_path):
+def test_dispatch_idempotent_retry_revalidates_approval(tmp_path, dispatch_options):
     app = application(tmp_path)
     prepare(app)
     with app._connection() as conn:
@@ -147,12 +147,14 @@ def test_dispatch_idempotent_retry_revalidates_approval(tmp_path):
                            owned_paths=[task + ".py"])
     approve_from_question(app)
     with app._connection() as conn:
-        db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id="pair-1")
+        db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id="pair-1",
+            **dispatch_options("TASK-001", "TASK-002"))
     app.apply_plan("PLAN-001", selected_approach="Changed")
     with app._connection() as conn:
         for batch_id in ("pair-1", "new"):
             with pytest.raises(ValueError):
-                db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id=batch_id)
+                db.dispatch_tasks(conn, ["TASK-001", "TASK-002"], batch_id=batch_id,
+                    **dispatch_options("TASK-001", "TASK-002"))
 
 
 def test_postcompact_invalidates_older_policy_even_when_event_scrolls_off(tmp_path):
@@ -233,7 +235,7 @@ def test_completed_non_durable_answer_and_confirmed_planning_allow_next_direct_r
         app.apply_plan("PLAN-001", title="Proceed", status="Finalized")
         approve_from_question(app)
     app.finish_run("Done", expected_run_id=run["id"], memory_review={"decision": "skip", "reason": "Fixture."})
-    app.finish_archive("done")
+    app.finish_archive("done", expected_run_id=run['id'])
     prepare(app, "implementation", "Implement unrelated task B")
     approve(app, "Implement unrelated task B")
 

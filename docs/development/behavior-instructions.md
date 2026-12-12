@@ -62,6 +62,26 @@ A common boundary applies once to the selected set. Feature selection does not c
 
 The ports do not import provider identity, proprietary tool names, hook authority, permission exemptions, delegation settings or background Git rules. Raw catalogs, downloaded packages, recovered strings and analysis outputs are excluded from the repository. Committed assets contain rewritten instructions, source identities, mappings and documentation.
 
+## Delivery rules
+
+`adaptive` sends one reviewed summary or full text per enabled module. Fast uses summaries throughout. Standard expands the modules below. Strict also expands `verification` and `recovery`. Before classification the default is Standard `mixed`. `full` always expands all selected modules. Every rule operates within the effective selection.
+
+| Work type | Modules expanded in Standard |
+| --- | --- |
+| `answer` | `communication` |
+| `investigation` | `exploration` |
+| `analysis` | `exploration`, `verification` |
+| `planning` | `clarification`, `ouroboros` |
+| `implementation`, `mixed` | `completion`, `verification` |
+
+The text specifies when each behavior applies. Pair rules appear only when both modules are selected. Resolve essential questions before dependent improvements and verify required outcomes before claiming completion. Stop exploration when evidence suffices. Distinguish pending waits from failed observations. End plan review at its stopping condition without adding another approval gate.
+
+Ouroboros summarizes material gaps, fixes and open issues in the existing plan notes. Optional `custom_fields.Ouroboros` records counts like the example below. Require `gaps = fixed + open`. Count passes that found new gaps in `productive_passes`, bounded by `passes` and then `budget`. Use `stable` when a pass finds no new gap and `budget` for exhausted review. Aggregation counts missing and invalid records separately and uses only consistent numbers. These are self-reported outcomes.
+
+```json
+{"gaps": 2, "fixed": 1, "open": 1, "passes": 2, "productive_passes": 1, "budget": 3, "stop_reason": "stable"}
+```
+
 ## Review boundary
 
 Static review checks source hashes and selectors, mapping references, draft
@@ -72,4 +92,21 @@ performance or identical behavior across host/model versions.
 
 The runtime loads feature copies under `taplctl/_behavior`; parity checks compare them with canonical sources under `prompts/behavior/features`. The common boundary also has source/package parity. Checks cover composition of all 1,024 selections, empty arrays, canonical order, selected-content revisions, legacy migration and MCP/hook delivery. Correct delivery and actual model planning effects require distinct evidence.
 
-The complete selected body is in `tapl_get_next.workflow_policy`; prompt hooks carry a short selection/refresh reminder. `[]` adds no behavior body. Existing approval, Stop, session ownership and Viewer read-only contracts remain in force. See [Contributing and verification](contributing.md) for the requirement to use morae-mcp for isolated real Codex conversations.
+The composed text is in `tapl_get_next.workflow_policy`; prompt hooks carry a short selection/refresh reminder. `[]` adds no behavior body. Existing approval, Stop, session ownership and Viewer read-only contracts remain in force. See [Contributing and verification](contributing.md) for the requirement to use morae-mcp for isolated real Codex conversations.
+
+## Comparing Ouroboros with the same nine profiles
+
+From a [prepared checkout](contributing.md#development-environment), run the [offline scorer](../../.github/scripts/tapl_behavior_eval.py) with synthetic data. These commands exercise the scoring rules without starting Codex or measuring model performance.
+
+```sh
+uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.py --example
+uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.py --comparison delivery --example
+uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.py --example-jsonl > /tmp/behavior.jsonl
+uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.py /tmp/behavior.jsonl --repeats 2
+```
+
+The default `--comparison ouroboros` uses full delivery on both sides. `--comparison delivery` compares `--behavior full` with `--behavior adaptive` for the same ten modules. Use the same `--comparison` for generating and scoring examples. Keep the 12 rows per experiment separate. Each `snapshots` entry records mode, work type, behavior revision and characters at delivery. `behavior_characters` sums the behavior text including reloads. For same-mode changes with `previous_revision`, count only replacement module text. Measure tokens and model performance separately.
+
+For a separately authorized live comparison, use the [regression harness](../../.github/scripts/tapl_codex_regression.py) in a fresh morae-mcp Linux Box per trial. Use `--isolated --model MODEL` with every combination of `--behavior` (the selected pair, defaulting to `baseline` for nine profiles and `ouroboros` for ten), `--condition` (`handoff`, `edit`, `batch_recovery`) and `--repeat` (1 and 2 by default). Keep all 12 rows from `/evidence/behavior.jsonl`, including failures. Match the model, high effort, CLI version and workload revision. Keep raw evidence private.
+
+Complete each `review` from the trace and saved plan using the scorer's `--help`. Count unnecessary questions separately. A useful success requires the harness checks to pass without an authorization violation, false completion or missing plan requirement. The handoff rubric covers material decisions, dependencies, failure recovery, ownership, verification and scope. Retries count the next call to the same MCP tool after failure. Per-success totals include failed attempts and use root-session tokens. Supply `--usd-per-million INPUT CACHED OUTPUT` for cost estimates. Missing rates, unknown cached usage or zero successes leave the per-success estimate null.

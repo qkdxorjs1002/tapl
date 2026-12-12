@@ -27,7 +27,7 @@ def seed(path: Path, label: str, *, count: int = 1) -> list[dict]:
                 "slot": 1, "cue": ["sqlite migration", "transaction", "schema"],
                 "note": f"Check atomic migration {label} {index}.", "source_run_id": run["id"],
             }], now="2020-01-01T00:00:00+00:00")
-            archive = db.archive_active_run(conn, slug=f"same-{index}", memory_review_enabled=False)
+            archive = db.archive_active_run(conn, expected_run_id=run['id'], slug=f"same-{index}", memory_review_enabled=False)
             records.append({"run_id": run["id"], "item_id": item["id"], "archive_id": archive["id"],
                             "memory_id": result["captures"][0]["memory_id"]})
     return records

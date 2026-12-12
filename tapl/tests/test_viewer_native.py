@@ -46,7 +46,7 @@ def test_native_runner_maps_viewer_reads_to_database_operations() -> None:
         )
         assert runner(db_path, ["search", "Native", "--json"])["query"] == "Native"
 
-        archive = workflow.finish_archive("native-viewer", summary="Archived for viewer test")["archive"]
+        archive = workflow.finish_archive("native-viewer", summary="Archived for viewer test", expected_run_id=full_status["active_run"]["id"])["archive"]
         archives = runner(db_path, ["archive", "list", "--json", "--limit", "8"])
         detail = runner(db_path, ["archive", "show", "--id", archive["id"], "--json"])
 

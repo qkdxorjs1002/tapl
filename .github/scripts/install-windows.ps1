@@ -5,7 +5,7 @@ param(
     [string]$Version,
     [switch]$Reinstall,
     [switch]$Uninstall,
-    [switch]$Semantic,
+    [switch]$Semantic, # Retained for callers of earlier installers. Setup is automatic.
     [ValidateSet('stable', 'pre', 'pinned')][string]$Channel = 'pinned'
 )
 
@@ -506,6 +506,22 @@ function Invoke-TaplVersion {
     }
 }
 
+function Invoke-SemanticSetup {
+    param([Parameter(Mandatory = $true)][string]$PythonCommand, [switch]$CheckDeps)
+    # Read the helper's exit code even if PowerShell 7 native errors are enabled.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $arguments = @("-I", "-B", "-m", "taplctl.semantic_setup")
+    if ($CheckDeps) { $arguments += "--check-deps" }
+    try {
+        & $PythonCommand @arguments | Out-Host
+        return $LASTEXITCODE
+    }
+    catch {
+        # Older wheels may have no setup helper.
+        return 1
+    }
+}
+
 function New-TemporaryFileWithBytes {
     param(
         [Parameter(Mandatory = $true)][string]$Directory,
@@ -765,16 +781,6 @@ try {
         return
     }
 
-    $selectedSemantic = [bool]$Semantic
-    if ($null -ne $managed -and -not $PSBoundParameters.ContainsKey('Semantic')) {
-        $semanticProperty = $managed.Metadata.PSObject.Properties['semantic']
-        if ($null -ne $semanticProperty) { $selectedSemantic = $semanticProperty.Value }
-    }
-    $managedSemantic = $false
-    if ($null -ne $managed) {
-        $semanticProperty = $managed.Metadata.PSObject.Properties['semantic']
-        if ($null -ne $semanticProperty) { $managedSemantic = $semanticProperty.Value }
-    }
     if (-not $ReleaseBound -and $Reinstall -and $null -ne $managed -and [string]::IsNullOrEmpty($Version) -and [string]::IsNullOrEmpty($env:TAPL_INSTALL_MANIFEST_URL)) {
         $manifestUrl = $managed.Metadata.manifest_url
     }
@@ -848,11 +854,16 @@ try {
         $null -ne $managed -and
         -not $Reinstall -and
         $managed.Version -eq $manifestVersion -and
-        $managed.WheelSha256 -eq $wheelSha256 -and
-        $managedSemantic -eq $selectedSemantic
+        $managed.WheelSha256 -eq $wheelSha256
     ) {
-        $currentVenv = $managed.Venv
-        Write-InstallerNote "version $manifestVersion is already installed"
+        # Never run pip in the active environment or rewrite its inventory.
+        if ((Invoke-SemanticSetup $managed.Python -CheckDeps) -eq 2) {
+            Write-InstallerNote "preparing a new environment for missing semantic dependencies"
+        }
+        else {
+            $currentVenv = $managed.Venv
+            Write-InstallerNote "version $manifestVersion is already installed"
+        }
     }
 
     if ($null -eq $currentVenv) {
@@ -901,17 +912,35 @@ try {
             Stop-Installer "the virtual environment did not create Scripts\python.exe."
         }
         Write-InstallerNote "installing taplctl $manifestVersion"
-        $wheelRequirement = $wheelPath
-        if ($selectedSemantic) { $wheelRequirement += '[semantic]' }
-        & $candidatePython -m pip install --disable-pip-version-check --upgrade $wheelRequirement
+        & $candidatePython -m pip install --disable-pip-version-check --upgrade $wheelPath
         if ($LASTEXITCODE -ne 0) {
             Stop-Installer "pip could not install taplctl; the previous installation was left unchanged."
         }
+        if ((Invoke-SemanticSetup $candidatePython -CheckDeps) -eq 2) {
+            Write-InstallerNote "installing optional semantic search dependencies"
+            try {
+                & $candidatePython -m pip install --disable-pip-version-check --only-binary=:all: "${wheelPath}[semantic]"
+                if ($LASTEXITCODE -ne 0) { throw "pip exited with code $LASTEXITCODE" }
+            }
+            catch {
+                Write-Warning "taplctl installer: optional semantic dependencies could not be installed. $($_.Exception.Message)"
+            }
+        }
+        $currentVenv = $CandidateVenv
+    }
+
+    # Check the selected model on reuse too. A model failure (3) leaves the
+    # installed dependencies usable for a retry without rebuilding the venv.
+    $setupExit = Invoke-SemanticSetup (Join-Path $currentVenv "Scripts\python.exe")
+    $semanticInstalled = $setupExit -in @(0, 3)
+    if ($setupExit -ne 0) {
+        Write-Warning "taplctl installer: semantic search setup failed. Text search remains available."
+    }
+    if ($CandidateIncomplete) {
         if (-not (Test-RegularFile $candidateCommand) -or (Invoke-TaplVersion $candidateCommand) -ne "taplctl $manifestVersion") {
             Stop-Installer "the installed taplctl executable failed validation."
         }
         Write-VenvInventory $CandidateVenv
-        $currentVenv = $CandidateVenv
     }
 
     if ($null -ne $managed) {
@@ -936,7 +965,7 @@ try {
     $metadataObject = [ordered]@{
         schema_version = 1
         method = "powershell"
-        semantic = [bool]$selectedSemantic
+        semantic = $semanticInstalled
         channel = $Channel.ToLowerInvariant()
         manifest_url = $manifestUrl
         version = $manifestVersion

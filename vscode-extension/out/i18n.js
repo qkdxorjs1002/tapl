@@ -959,6 +959,7 @@ function settingsFieldText(locale, key, description) {
     const logical = key.replace(/^clients\.claude-code\./, '');
     const copy = {
         'behavior.profiles': ['Behavior instruction profiles', 'Select independent behavior instructions. All ten, including Ouroboros, are selected by default. Clear all to disable additions. This selection is separate from SubAgent routing.', '행동 지시 프로필', '적용할 행동 지시를 각각 선택합니다. 기본값은 우로보로스를 포함한 10개 전체 선택이며, 모두 해제하면 추가 지시를 적용하지 않습니다. SubAgent 라우팅과 별개입니다.'],
+        'behavior.delivery': ['Instruction detail', 'Adaptive chooses a summary or the full text for each selected profile based on the work type and workflow mode. Full always sends the complete text of selected profiles.', '행동 지시 상세 수준', '자동 조절을 선택하면 작업 유형과 워크플로 모드에 따라 프로필별로 요약 또는 전문을 전달합니다. 전문을 선택하면 항상 선택한 프로필의 전체 내용을 전달합니다.'],
         'behavior.profile': ['Behavior instruction profile', 'Choose additional behavior instructions. Combined is the default; Off disables the additions. This selection is separate from SubAgent routing.', '행동 지시 프로필', '추가할 행동 지시를 선택합니다. 기본값은 통합이며 미적용은 추가 지시를 해제합니다. SubAgent 라우팅과 별개입니다.'],
         'workflow.authoring_detail': ['Writing detail', 'Plan and task writing detail and task decomposition granularity.', '작성 상세 수준', '계획과 작업의 작성 상세 수준 및 작업 분해 단위를 설정합니다.'],
         'recall.enabled': ['Automatic memory recall', 'Enable automatic memory capture, recall, and reinforcement.', '자동 메모리 회상', '메모리 자동 수집, 회상 및 강화를 활성화합니다.'],
@@ -985,6 +986,7 @@ function settingsFieldText(locale, key, description) {
 function settingsOptionText(locale, value) {
     const options = {
         combined: ['Combined', '통합'], codex61: ['Codex 6.1', 'Codex 6.1'], 'claude-code': ['Claude Code', 'Claude Code'], off: ['Off', '미적용'],
+        adaptive: ['Adaptive', '자동 조절'], full: ['Full', '전문'],
         auto: ['Automatic', '자동'], precise: ['Precise', '정밀'], normal: ['Normal', '보통'], minimal: ['Minimal', '최소'],
         conservative: ['Conservative', '보수적'], balanced: ['Balanced', '균형'], aggressive: ['Aggressive', '적극적'],
         semantic: ['Semantic', '의미 검색'], bm25: ['BM25', 'BM25'], word: ['Word', '단어 검색'], hybrid: ['Hybrid', '하이브리드'],

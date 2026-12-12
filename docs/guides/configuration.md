@@ -53,6 +53,8 @@ Open **Management → Settings** in the browser Viewer or VS Code extension. The
 
 Check the displayed file path: selection follows the precedence above for the current workspace. A browser Viewer started with explicit `--config PATH` stays pinned to that file. Selecting an archived RUN or another source database does not change the configuration target. **Save changes** validates the complete candidate and writes all changed values atomically, retaining comments and unrelated settings. Concurrent external changes invalidate the document revision; reload before saving again. Failed saves preserve the draft. Returning to Settings retains edits until the workspace changes or the Viewer reloads.
 
+TAPL processes serialize writes in the same settings directory. If two clients save different changes from one revision, the first write wins and the second receives a conflict. Reload and reapply the remaining change. External editors do not share this lock.
+
 **Reset all to defaults** requires confirmation and removes every editable override for both clients from that file, including legacy aliases. Built-in defaults apply; comments, unrelated keys and saved model catalogs remain. A field's **Use default** control changes its draft value; save to apply it. Reset returns display language and layout to `auto`. Origin changes require restarting the browser Viewer service. A backend without settings support shows an update notice; update TAPL and restart its MCP/Viewer process. The CLI commands above remain available.
 
 A save or reset that changes settings can trigger a background rebuild of the current workspace's existing semantic index. The same applies to CLI `config set` and `config unset`. See [Search indexing](search.md#semantic-dependencies-and-index) for conditions and manual indexing.
@@ -78,6 +80,7 @@ The extension reads these bootstrap fields directly before starting MCP; setting
 
 ```toml
 [behavior]
+delivery = "adaptive"
 profiles = [
   "intent-continuity", "clarification", "completion", "verification",
   "exploration", "initiative", "recovery", "monitoring", "communication", "ouroboros",
@@ -87,6 +90,9 @@ profiles = [
 Use an explicit subset, disable additions, or restore all defaults:
 
 ```sh
+taplctl config get behavior.delivery
+taplctl config set behavior.delivery full
+taplctl config unset behavior.delivery
 taplctl config get behavior.profiles
 taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
 taplctl config set behavior.profiles '[]'
@@ -97,15 +103,45 @@ The CLI value uses TOML array syntax. Unknown IDs, duplicate IDs and non-string 
 
 In **Administration → Settings → Behavior instruction profiles**, toggle individual checkboxes or use **Select all** / **Clear all**, then save. **Use default** restores all ten in the draft; save to apply it. These checkboxes are distinct from the structured `subagents.profiles` routing editor.
 
+**Instruction detail** defaults to **Adaptive** (`adaptive`), which delivers a summary or the full text of each selected module according to work type and workflow mode. **Full** (`full`) delivers every selected module in full. Both preserve the common permission boundary and respect disabled features. See [delivery rules](../development/behavior-instructions.md#delivery-rules).
+
+### Personal and workspace instructions
+
+Put personal preferences in `~/.tapl/behavior.toml` and repository preferences in `.tapl/behavior.toml` in the selected working folder. Both files use the same format. Switch saved combinations by changing `active`.
+
+```toml
+active = "review"
+
+[profiles.review]
+modules = ["verification", "communication"]
+instructions = "Group findings by severity and cite file paths."
+
+[profiles.daily]
+instructions = "Keep the summary under five lines."
+```
+
+Names contain 1–64 ASCII letters, digits, `_` or `-`. Each profile needs `modules` or `instructions` or both. The UTF-8 file limit is 65,536 bytes. Instructions must be nonblank and at most 4,096 UTF-8 bytes. Omitting `modules` inherits the preceding selection. Only the intersection of `behavior.profiles`, personal modules and approved workspace modules applies. An empty intersection also disables custom text. Personal instructions precede approved workspace instructions. Identical texts appear once. Keep secrets out of these files because instructions enter the model context.
+
+Workspace files have no effect before approval. Review the file in the working folder. Approve it in a terminal only if you trust its contents.
+
+```sh
+taplctl behavior review
+taplctl behavior approve
+```
+
+Check the path and contents shown again by `approve` and enter the first 12 characters of the SHA-256 digest. The personal record in `~/.tapl/behavior-approvals/` covers the canonical working folder and the entire file byte for byte. Changes including comments, inactive profiles or a move to another folder require fresh approval. Run `taplctl behavior revoke` in the folder to revoke approval. Viewer reset and `config unset` leave these separate files and approvals intact.
+
+Invalid files and symlinks are ignored. On POSIX the personal file and `~/.tapl` must belong to you and disallow group and other writes. Only you may access the approval directory and files. A workspace containing your home or inside `~/.tapl` cannot supply personal trust. Approving instructions grants no execution or delegation rights.
+
 ### Existing single-profile settings
 
-The old `behavior.profile` remains a compatibility input. `combined`, `codex61` and `claude-code` resolve to the first nine feature profiles without automatically enabling the new Ouroboros loop; `off` resolves to `[]`. Reading or saving unrelated fields leaves the legacy file unchanged. Explicitly saving `behavior.profiles`, or using the legacy `config set behavior.profile VALUE`, writes the canonical array and removes the old key atomically. `config unset` with either key removes both aliases and restores all ten defaults. A file containing both keys is rejected; setting the canonical array through the CLI also removes the conflicting old key.
+The old `behavior.profile` remains a compatibility input. `combined`, `codex61` and `claude-code` resolve to the fixed nine legacy feature profiles without automatically enabling the new Ouroboros loop; `off` resolves to `[]`. Reading or saving unrelated fields leaves the legacy file unchanged. Explicitly saving `behavior.profiles`, or using the legacy `config set behavior.profile VALUE`, writes the canonical array and removes the old key atomically. `config unset` with either key removes both aliases and restores all ten defaults. A file containing both keys is rejected; setting the canonical array through the CLI also removes the conflicting old key.
 
 `config get behavior.profile` returns the raw scalar only while that key is actually stored. Once migrated, use `config get behavior.profiles`; arbitrary subsets are never assigned a fictitious legacy name.
 
 ### Delivery and scope
 
-The complete selected body appears in `tapl_get_next.workflow_policy`; the prompt hook carries a short selection/revision reminder. Selection, selected-body, common-boundary or version changes invalidate the policy revision; editing only an unselected feature does not. Compaction also requires a full reload. Empty selection preserves the base policy and supersedes prior TAPL behavior additions, but cannot erase earlier conversation messages. A new conversation starts with fresh context.
+The composed text appears in `tapl_get_next.workflow_policy`; the prompt hook carries a short selection/revision reminder. Selection, selected-body, common-boundary or version changes invalidate the policy revision; editing only an unselected feature does not. Compaction also requires a full reload. Empty selection preserves the base policy and supersedes prior TAPL behavior additions, but cannot erase earlier conversation messages. A new conversation starts with fresh context.
 
 Ouroboros traces concrete planning scenarios, repairs material omissions, and checks the changed plan for further effects. It stops when no new material gap appears or a finite, productive review budget is reached, and records unresolved items. It does not change execution approval or host permissions. See [behavior sources and review limits](../development/behavior-instructions.md).
 
@@ -116,6 +152,7 @@ These canonical keys are accepted by `config set` and `config unset`. Runtime de
 | Key | Type / allowed values | Built-in default |
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
+| `behavior.delivery` | `adaptive` or `full` | `adaptive` |
 | `behavior.profiles` | Unique TOML array of feature IDs; `[]` disables additions | All ten profiles |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |

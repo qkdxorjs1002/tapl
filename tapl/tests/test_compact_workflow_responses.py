@@ -115,6 +115,42 @@ def test_pending_and_disabled_omit_inactive_routing_settings(application, monkey
         assert result["recommendations"][0]["name"] == "configure-subagents"
 
 
+@pytest.mark.parametrize("host", ["codex", "claude-code"])
+def test_pending_setup_guidance_is_delivered_once_per_full_entry(application, host):
+    async def exercise():
+        with clients.client_scope(host):
+            args = {"session_id": clients.session_key("pending-setup")}
+            setup = prompt.subagent_setup_guidance()
+        server = mcp_server.create_server(workspace_root=application.workspace_root, client=host)
+        async with Client(server) as client:
+            entry = (await client.call_tool("tapl_get_next", args)).structured_content
+            assert entry["subagent_guidance"].count(setup) == 1
+            assert setup not in entry["workflow_policy"]
+            if host == "claude-code":
+                assert "Keep inherit out of available_models" in setup
+                assert "Agent.effort must be omitted" in setup
+            else:
+                assert "If unavailable, defer setup and continue on the root agent" in setup
+            action = entry["recommendations"][0]
+            assert action["name"] == "configure-subagents"
+            assert "tool" not in action
+            assert "subagent_guidance" in action["reason"]
+            assert len(action["reason"]) < 200
+
+            cached = (await client.call_tool("tapl_get_next", {
+                **args, "known_policy_revision": entry["policy_revision"],
+            })).structured_content
+            assert cached["policy_unchanged"]
+            receipt = (await client.call_tool("tapl_summarize_run", {
+                **args, "summary": "Inspect onboarding", "work_type": "analysis", "workflow_mode": "standard",
+            })).structured_content
+            assert receipt["operation"] == "run_summarize"
+            for response in (cached, receipt):
+                assert "subagent_guidance" not in response
+                assert action in response["recommendations"]
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("enabled,complete", [(True, False), (False, True)])
 def test_inactive_routing_changes_do_not_invalidate_execution_policy(application, monkeypatch, enabled, complete):
     settings = selected_settings(application)

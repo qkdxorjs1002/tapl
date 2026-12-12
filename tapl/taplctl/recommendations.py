@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import db
+from . import db, workflow_rules
 
 
 def next_recommendations(
@@ -43,12 +43,14 @@ def next_recommendations(
             )
         ]
 
-    review = state.get("memory_review") or {}
-    if review.get("status") in ("review_required", "failed", "partial"):
-        return [recommendation(
-            "review-memory",
-            "Before archiving inspect the memory block. Submit eligible verified memory_candidates, retry a failed candidate once in the same run and slot, or call tapl_finish_run with expected_run_id and memory_review={decision:'skip',reason:'concise reason'} to acknowledge pending failures."
-        )] + advisory_recommendations
+    if workflow_rules.review_pending(state):
+        return [recommendation("review-memory", workflow_rules.REVIEW_GUIDANCE)] + advisory_recommendations
+    if workflow_rules.rejected(state):
+        return [recommendation("await-user-confirmation",
+                               "Execution was rejected. Wait for new explicit authorization before executing.")]
+    if (run.get("work_type") != "planning" and str(run.get("result_summary") or "").strip()
+            and not state.get("incomplete_tasks") and not state.get("active_batches")):
+        return [recommendation("archive-run", "The result is recorded and ready to archive.")]
 
     plans = state.get("plans") if isinstance(state.get("plans"), list) else []
     tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
@@ -57,13 +59,6 @@ def next_recommendations(
         if str(run.get("record_mode") or db.DEFAULT_RECORD_MODE) == "lightweight":
             if is_planning_scope:
                 return [planning_confirmation_recommendation()]
-            if str(run.get("result_summary") or "").strip():
-                return [
-                    recommendation(
-                        "archive-run",
-                        "The lightweight result is recorded and ready to archive.",
-                    )
-                ]
             return [
                 recommendation(
                     "finish-run",
@@ -94,6 +89,10 @@ def next_recommendations(
 
     approval = (state.get("approvals") or {}).get(db.DEFAULT_APPROVAL_KIND) or {}
     if state.get("incomplete_tasks", 0) and approval.get("state") != "approved":
+        if state.get("active_batches"):
+            return [recommendation("recover-parallel-batch", "Recover the batch before restarting under a new approval.")]
+        if any(str(plan.get("status")).lower() != "finalized" for plan in plans):
+            return [recommendation("apply-plan", "Finalize the current plans before recording execution approval.")]
         return [
             recommendation(
                 "approve-execution",
@@ -103,6 +102,10 @@ def next_recommendations(
 
     in_progress = first_task_with_status(tasks, ("In Progress",))
     if in_progress:
+        if state.get("restart_required"):
+            if state.get("active_batches"):
+                return [recommendation("recover-parallel-batch", "Recover executions from the earlier approval.")]
+            return [recommendation("start-task", f"Restart {workflow_rules.label(in_progress)} under the current approval.")]
         parallel_in_progress = [
             task
             for task in tasks
@@ -135,51 +138,24 @@ def next_recommendations(
             ),
         ] + advisory_recommendations
 
-    pending = first_task_with_status(tasks, ("Pending",))
-    if pending:
-        parallel_groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        for task in tasks:
-            if (
-                task.get("status") == "Pending"
-                and task.get("execution_mode") == "parallel"
-                and task.get("executor_kind") == "subagent"
-                and str(task.get("parallel_group") or "").strip()
-            ):
-                key = (
-                    str(task.get("spec_id") or ""),
-                    str(task.get("parallel_group") or ""),
-                )
-                parallel_groups.setdefault(key, []).append(task)
-        dispatchable = next(
-            (group for group in parallel_groups.values() if len(group) >= 2),
-            None,
-        )
-        if dispatchable:
-            return [
-                recommendation(
-                    "dispatch-parallel-tasks",
-                    (
-                        "At least two Pending subagent tasks share a parallel group; "
-                        "dispatch validates dependencies and owned paths atomically."
-                    ),
-                )
-            ] + advisory_recommendations
-        return [
-            recommendation(
-                "start-task",
-                "Start the next pending task with the high-level lifecycle command.",
-            )
-        ] + advisory_recommendations
+    action, selected = workflow_rules.next_pending(state)
+    if action:
+        ids = ", ".join(map(workflow_rules.label, selected))
+        reasons = {
+            "start-task": f"Start {ids} immediately before execution.",
+            "dispatch-parallel-tasks": f"Dispatch {ids} with a current, allowed model selection for each task.",
+            "resolve-blocker": f"Resolve the blocker for {ids}, then resume, replan or skip it.",
+            "revise-task": f"Check the plan, dependencies, delegation setup and owned paths for {ids} before execution.",
+        }
+        return [recommendation(action, reasons[action])] + advisory_recommendations
+    if any(issue.get("code") == "execution_approval_missing" for issue in plan_task_execute.get("errors", [])):
+        return [recommendation("inspect-status", "Review completed tasks with missing execution approval.")]
 
     if int(state.get("incomplete_tasks") or 0) == 0:
         return [
             recommendation(
                 "finish-run",
                 "All tasks are complete; record the final result before archiving.",
-            ),
-            recommendation(
-                "archive-run",
-                "Archive when no actionable tasks remain.",
             ),
         ] + advisory_recommendations
 

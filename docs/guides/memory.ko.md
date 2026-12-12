@@ -131,7 +131,7 @@ await call("tapl_merge_memory_cues", {
 검증한 함정이나 재사용할 결정처럼 원본 근거가 있는 교훈만 저장하고, 일반 완료 요약,
 비밀값, 원문 덤프, 추측은 제외합니다. 사용 기록에는 memory ID와 revision,
 `source_checked=true`, 구체적인 `usage`가 필요합니다. 단순 노출은 사용이 아닙니다.
-기억 인자를 하나라도 전달할 때 `expected_run_id`를 반드시 지정합니다.
+기억 인자를 생략해도 완료와 보관에 원래 RUN의 `expected_run_id`를 지정합니다.
 
 회상이 활성화된 run은 완료할 때 기억을 검토합니다. 후보를 전달하면 `capture` 결정으로
 간주합니다. 남길 교훈이 없다면 `memory_review={"decision":"skip",

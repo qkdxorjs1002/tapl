@@ -205,9 +205,10 @@ def test_claude_two_task_dispatch_exact_owner_and_execution_settlement(tmp_path:
 def test_claude_recovery_requires_new_execution_ids(tmp_path: Path) -> None:
     with clients.client_scope('claude-code'):
         app = _parallel_app(tmp_path)
-        first = app.dispatch_tasks(['TASK-001', 'TASK-002'])
+        selection = {key: {'model': 'sonnet'} for key in ('TASK-001', 'TASK-002')}
+        first = app.dispatch_tasks(list(selection), execution_metadata=selection)
         app.recover_batch(first['batch']['batch_id'], reason='Agent spawn failed before work began')
-        second = app.dispatch_tasks(['TASK-001', 'TASK-002'])
+        second = app.dispatch_tasks(list(selection), execution_metadata=selection)
         assert {entry['execution_id'] for entry in first['executions']}.isdisjoint(
             entry['execution_id'] for entry in second['executions'])
         stale = first['executions'][0]

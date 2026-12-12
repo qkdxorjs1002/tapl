@@ -2,6 +2,12 @@
 
 All notable changes to TAPL Workflow Viewer are documented in this file.
 
+## 2.28.0 - 2026-12-13
+
+- Show localized labels for Adaptive and Full behavior instructions when the connected taplctl supports them.
+- Keep the most recent 20 navigation entries in the bundled Viewer and restore at most 20 entries from browser storage.
+- Include the runtime validation modules used by the VS Code host in the packaged extension.
+
 ## 2.25.2 - 2026-11-23
 
 - Choose KoEn-E5-Tiny INT8 or multilingual-e5-small INT8 in Search settings. KoEn-E5-Tiny INT8 is the default.

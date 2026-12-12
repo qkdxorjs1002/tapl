@@ -140,7 +140,7 @@ Installation guide: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-
 Connection guide: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-started/integrations.md
 
 Read the guides, identify the current host, detect my OS and shell, and check prerequisites and any existing installation. Ask which host to connect only if it cannot be identified.
-Use the official installation method for my OS. Unless I specify another channel, use the latest stable release for Codex or the latest published release for Claude Code (Homebrew: taplctl-pre; Windows: -Pre; Linux: the release manifest from the installation guide).
+Use the official installation method for my OS. Unless I specify another channel, use the latest stable release for both clients with the standalone Linux installer. On Homebrew or Windows, use stable for Codex and the newest published release for Claude Code (taplctl-pre or -Pre, respectively).
 Before connecting, confirm my preferred scope unless I already specified it: user (all projects for this host) or repo (only the target repository).
 Run taplctl install user or taplctl install repo for the chosen scope. For Claude Code, add --client claude-code and follow the linked Claude Code guide; Codex is the command default. Use the guide's platform-specific executable path when needed.
 Preserve existing TAPL settings, hook mode, workflow databases, and unrelated settings for both hosts.
@@ -217,15 +217,15 @@ confirms the scope before connecting. See the [platform-specific commands](docs/
 | --- | --- | --- |
 | Homebrew · stable | `taplctl` | [Full-text and semantic search on supported platforms](docs/getting-started/installation.md) |
 | Homebrew · newest published release | `taplctl-pre` | [Channel selection](docs/getting-started/installation.md) |
-| Linux | Standalone shell installer | [Setup and paths](docs/getting-started/installation.md) |
+| Linux · stable by default | Standalone shell installer | [Setup and paths](docs/getting-started/installation.md#linux) |
 | Windows 10 / 11 | PowerShell / CMD scripts | [Setup and paths](docs/getting-started/installation.md) |
 
-Windows supports `-Pre`, `-Semantic`, and `-Version TAG`; see the
+On supported systems, the installer prepares local search dependencies and verifies the selected model. If setup fails, full-text search remains available. See the
 [channel and semantic options](docs/getting-started/installation.md).
 
 Install only one Homebrew formula at a time; they share the same executables.
-Standalone installers default to the latest stable release; for Claude Code, use
-`-Pre` (Windows) or select the release manifest on Linux as described in the installation guide. See the guide for
+The Linux standalone installer defaults to the latest stable release for both clients.
+On Windows, use `-Pre` for Claude Code. See the guide for
 [requirements](docs/getting-started/installation.md), [updates](docs/getting-started/installation.md), and
 [troubleshooting](docs/guides/troubleshooting.md).
 

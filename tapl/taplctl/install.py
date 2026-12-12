@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 import hashlib
 import json
 import re
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, config, config_editor, db
+from .config_lock import config_write_lock
 from .command_runtime import windows_hook_command, windows_hook_tokens
 
 
@@ -619,40 +621,41 @@ def write_tapl_config(
     previous_version: str | None,
     tapl_config_policy: str,
 ) -> dict[str, str]:
-    if force:
-        result = write_text_if_needed(path, template, force=True, dry_run=dry_run)
-        result["policy"] = TAPL_CONFIG_POLICY_OVERWRITE
-        return result
-
-    if not path.exists():
-        return write_text_if_needed(path, template, force=False, dry_run=dry_run)
-
-    existing_text = path.read_text(encoding="utf-8")
-    if existing_text == template:
-        return {"path": str(path), "action": "unchanged"}
-
-    if previous_version == __version__ and tapl_config_policy == TAPL_CONFIG_POLICY_PROMPT:
-        try:
-            tomllib.loads(existing_text)
-        except tomllib.TOMLDecodeError:
-            return {"path": str(path), "action": "skipped", "reason": "invalid_toml"}
-        if remove_toml_assignments(existing_text, DEPRECATED_TAPL_CONFIG_PATHS) != existing_text:
-            result = merge_tapl_config(path, template, dry_run=dry_run)
-            result["policy"] = TAPL_CONFIG_POLICY_MERGE
+    with nullcontext() if dry_run else config_write_lock(path):
+        if force:
+            result = write_text_if_needed(path, template, force=True, dry_run=dry_run)
+            result["policy"] = TAPL_CONFIG_POLICY_OVERWRITE
             return result
-        return write_text_if_needed(path, template, force=False, dry_run=dry_run)
 
-    policy = resolve_tapl_config_policy(
-        path,
-        requested=tapl_config_policy,
-        previous_version=previous_version,
-    )
-    if policy == TAPL_CONFIG_POLICY_OVERWRITE:
-        result = write_text_if_needed(path, template, force=True, dry_run=dry_run)
-    else:
-        result = merge_tapl_config(path, template, dry_run=dry_run)
-    result["policy"] = policy
-    return result
+        if not path.exists():
+            return write_text_if_needed(path, template, force=False, dry_run=dry_run)
+
+        existing_text = path.read_text(encoding="utf-8")
+        if existing_text == template:
+            return {"path": str(path), "action": "unchanged"}
+
+        if previous_version == __version__ and tapl_config_policy == TAPL_CONFIG_POLICY_PROMPT:
+            try:
+                tomllib.loads(existing_text)
+            except tomllib.TOMLDecodeError:
+                return {"path": str(path), "action": "skipped", "reason": "invalid_toml"}
+            if remove_toml_assignments(existing_text, DEPRECATED_TAPL_CONFIG_PATHS) != existing_text:
+                result = merge_tapl_config(path, template, dry_run=dry_run)
+                result["policy"] = TAPL_CONFIG_POLICY_MERGE
+                return result
+            return write_text_if_needed(path, template, force=False, dry_run=dry_run)
+
+        policy = resolve_tapl_config_policy(
+            path,
+            requested=tapl_config_policy,
+            previous_version=previous_version,
+        )
+        if policy == TAPL_CONFIG_POLICY_OVERWRITE:
+            result = write_text_if_needed(path, template, force=True, dry_run=dry_run)
+        else:
+            result = merge_tapl_config(path, template, dry_run=dry_run)
+        result["policy"] = policy
+        return result
 
 
 def resolve_tapl_config_policy(path: Path, *, requested: str, previous_version: str | None) -> str:

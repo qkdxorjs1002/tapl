@@ -14,6 +14,7 @@ import textwrap
 import tomllib
 import unittest
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 from unittest import mock
 
@@ -60,7 +61,7 @@ class PythonPackagingContractTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_built_wheel_excludes_retired_importer_and_registers_dedicated_entrypoints(self) -> None:
+    def test_built_distributions_include_runtime_resources_and_standalone_smoke(self) -> None:
         uv = shutil.which("uv")
         if uv is None:
             self.skipTest("uv is required to build the release wheel")
@@ -70,7 +71,7 @@ class PythonPackagingContractTests(unittest.TestCase):
             environment = os.environ.copy()
             environment.setdefault("UV_CACHE_DIR", str(Path(tmp) / "uv-cache"))
             build = subprocess.run(
-                [uv, "build", "--wheel", "--out-dir", str(output), str(TAPL_ROOT)],
+                [uv, "build", "--out-dir", str(output), str(TAPL_ROOT)],
                 cwd=REPOSITORY_ROOT,
                 env=environment,
                 text=True,
@@ -80,11 +81,27 @@ class PythonPackagingContractTests(unittest.TestCase):
             self.assertEqual(build.returncode, 0, build.stderr)
             wheels = list(output.glob("taplctl-*.whl"))
             self.assertEqual(len(wheels), 1)
+            sources = list(output.glob("taplctl-*.tar.gz"))
+            self.assertEqual(len(sources), 1)
+            with tarfile.open(sources[0]) as source:
+                files = {item.name.split("/", 1)[-1]: item for item in source if item.isfile()}
+                self.assertEqual({name for name in files if name.startswith("tests/")},
+                                 {"tests/test_package_smoke.py"})
+                source_info = source.extractfile(files["PKG-INFO"]).read()
 
             with zipfile.ZipFile(wheels[0]) as wheel:
                 names = set(wheel.namelist())
                 entry_points = next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
                 scripts = wheel.read(entry_points).decode("utf-8")
+                wheel_info = wheel.read(next(name for name in names if name.endswith(".dist-info/METADATA")))
+
+        for info in (source_info, wheel_info):
+            metadata = BytesParser().parsebytes(info)
+            self.assertEqual(metadata["Name"], "taplctl")
+            self.assertCountEqual(metadata.get_all("Project-URL"), [
+                "Homepage, https://github.com/qkdxorjs1002/tapl",
+                "Repository, https://github.com/qkdxorjs1002/tapl",
+            ])
 
         self.assertNotIn("taplctl/importer.py", names)
         self.assertIn("taplctl/_viewer/assets/index.js", names)
@@ -94,6 +111,7 @@ class PythonPackagingContractTests(unittest.TestCase):
         self.assertIn("taplctl/_behavior/common.md", names)
         for profile in behavior.PROFILE_IDS:
             self.assertIn(f"taplctl/_behavior/{profile}.md", names)
+            self.assertIn(f"taplctl/_behavior/{profile}.short.md", names)
         self.assertIn("tapl-mcp = taplctl.mcp_server:main", scripts)
         self.assertIn("tapl-hook = taplctl.hook_cli:main", scripts)
 
@@ -257,6 +275,7 @@ class HomebrewFormulaUpdaterTests(unittest.TestCase):
         self.assertNotIn('resource "numpy" do', base_after_first)
         self.assertNotIn("Semantic search dependencies are not installed", base_after_first)
         self.assertIn('resource("semantic-runtime").stage', base_after_first)
+        self.assertIn('import numpy, onnxruntime, sqlite_vec, tokenizers', base_after_first)
         self.assertIn('MacOS.version >= :sonoma', base_after_first)
         self.assertIn('CS_GNU_LIBC_VERSION', base_after_first)
 
@@ -267,6 +286,105 @@ class HomebrewFormulaUpdaterTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
+    def test_generated_formula_keeps_base_and_service_on_optional_failures(self) -> None:
+        result = self._run_updater()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        # Run the generated methods with local fixture wheels and a recording
+        # Homebrew DSL. Formula#system raises on a nonzero subprocess exit.
+        harness = """
+            require "fileutils"
+            require "pathname"
+            module Language
+              module Python
+                module Virtualenv; end
+              end
+            end
+            module OS
+              def self.mac?; true; end
+            end
+            class Pathname
+              def install(files)
+                FileUtils.cp(files, self)
+              end
+              def install_symlink(entry)
+                mkpath
+                src, dest = entry.is_a?(Hash) ? entry.first : [entry, entry.basename]
+                (self/dest).make_symlink(src)
+              end
+            end
+            class Formula
+              ROOT = Pathname.pwd
+              %i[desc homepage url version sha256 depends_on conflicts_with preserve_rpath
+                 on_macos on_linux service test].each { |name| define_singleton_method(name) { |*| } }
+              def buildpath; ROOT; end
+              def libexec; ROOT/"libexec"; end
+              def bin; ROOT/"bin"; end
+              def var; ROOT/"var"; end
+              def virtualenv_create(*); libexec.mkpath; end
+              def resource(name)
+                @archive = ROOT/name
+                self
+              end
+              def stage(&block); Dir.chdir(@archive, &block); end
+              def system(*args)
+                puts args.join(" ")
+                raise "simulated failure" if File.basename(args.last) == ARGV[1]
+              end
+              def opoo(message); warn message; end
+              def plist_name; "test"; end
+              def quiet_system(*args); puts args.join(" "); end
+            end
+            load ARGV[0]
+            formula = Taplctl.new
+            def formula.semantic_supported?; ARGV[1] != "unsupported"; end
+            formula.install
+            formula.post_install
+        """
+        for case in ("success", "unsupported", "empty", "semantic.whl", "taplctl.semantic_setup",
+                     "mcp.whl", "taplctl.whl"):
+            with self.subTest(case=case):
+                root = self.base / case
+                root.mkdir()
+                (root / "taplctl.whl").touch()
+                (root / "mcp-runtime").mkdir()
+                (root / "mcp-runtime/mcp.whl").touch()
+                (root / "semantic-runtime").mkdir()
+                if case != "empty":
+                    (root / "semantic-runtime/semantic.whl").touch()
+                run = subprocess.run(
+                    ["ruby", "-e", harness, str(self.base_formula), case],
+                    cwd=root, capture_output=True, text=True, check=False,
+                )
+                if case in {"mcp.whl", "taplctl.whl"}:
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn("simulated failure", run.stderr)
+                    self.assertNotIn("semantic.whl", run.stdout)
+                    continue
+
+                self.assertEqual(run.returncode, 0, run.stderr)
+                commands = run.stdout.splitlines()
+                self.assertIn("/bin/launchctl kill SIGTERM", commands[-1])
+                pip = [cmd for cmd in commands if " -m pip " in cmd]
+                wheels = ["mcp.whl", "taplctl.whl"]
+                if case not in {"unsupported", "empty"}:
+                    wheels.append("semantic.whl")
+                self.assertEqual([Path(cmd.split()[-1]).name for cmd in pip], wheels)
+                for cmd in pip:
+                    self.assertIn("--no-index --no-deps --no-compile", cmd)
+                for exe in ("taplctl", "tapl-mcp", "tapl-hook"):
+                    self.assertTrue((root / "bin" / exe).is_symlink())
+                if case in {"success", "taplctl.semantic_setup"}:
+                    self.assertEqual((root / "libexec/tapl-models").resolve(strict=True),
+                                     (root / "var/tapl/models").resolve())
+                    self.assertIn("/libexec/bin/python -I -B -m taplctl.semantic_setup", commands[-2])
+                else:
+                    self.assertNotIn("taplctl.semantic_setup", run.stdout)
+                if case == "success":
+                    self.assertEqual(run.stderr, "")
+                else:
+                    self.assertIn("Text search remains available", run.stderr)
 
     @staticmethod
     def _conflict_lines(formula: str) -> list[str]:
@@ -639,6 +757,8 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         setup_names = {'Checkout source', 'Set up Python', 'Download verified semantic model files'}
         ci_checks = {step['name']: step for step in ci_job['steps'] if step['name'] not in setup_names}
         icon_check = ci_checks.pop('Validate Marketplace icon dimensions')
+        lock_check = ci_checks.pop('Test cross-process configuration writes')
+        self.assertIn('pytest -q tapl/tests/test_config_lock.py', lock_check['run'])
         viewer_workflow = yaml.safe_load(
             (REPOSITORY_ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         )

@@ -39,6 +39,7 @@ from taplctl import (
     hooks as tapl_hooks,
     install as tapl_install,
     mcp_server as tapl_mcp,
+    mcp_tools,
     prompt as tapl_prompt,
     updater as tapl_updater,
     validation as tapl_validation,
@@ -281,8 +282,8 @@ class TaplRuntimeTests(unittest.TestCase):
             ("tapl_add_finding", {"title": "Finding"}),
             ("tapl_approve_execution", {"prompt": "Approve"}),
             ("tapl_reject_execution", {"prompt": "Reject"}),
-            ("tapl_finish_run", {"result": "Finished"}),
-            ("tapl_finish_archive", {"slug": "receipt-routing"}),
+            ("tapl_finish_run", {"result": "Finished", "expected_run_id": "current"}),
+            ("tapl_finish_archive", {"slug": "receipt-routing", "expected_run_id": "current"}),
         )
 
         async def fake_write(
@@ -304,7 +305,7 @@ class TaplRuntimeTests(unittest.TestCase):
                 return [await client.call_tool(name, arguments) for name, arguments in calls]
 
         with mock.patch.object(
-            tapl_mcp,
+            mcp_tools,
             "call_application_write",
             new=mock.AsyncMock(side_effect=fake_write),
         ) as write:
@@ -481,11 +482,11 @@ class TaplRuntimeTests(unittest.TestCase):
                         await client.call_tool("tapl_validate_state", {}),
                         await client.call_tool(
                             "tapl_finish_run",
-                            {"result": "MCP sequential lifecycle verified.", "expected_run_id": (await client.call_tool("tapl_get_status", {})).structured_content["active_run"]["id"], "memory_review": {"decision": "skip", "reason": "Synthetic lifecycle fixture only."}},
+                            {"result": "MCP sequential lifecycle verified.", "expected_run_id": (run_id := (await client.call_tool("tapl_get_status", {})).structured_content["active_run"]["id"]), "memory_review": {"decision": "skip", "reason": "Synthetic lifecycle fixture only."}},
                         ),
                         await client.call_tool(
                             "tapl_finish_archive",
-                            {"slug": "mcp-sequential-lifecycle", "summary": "End-to-end MCP lifecycle."},
+                            {"slug": "mcp-sequential-lifecycle", "expected_run_id": run_id, "summary": "End-to-end MCP lifecycle."},
                         ),
                         await client.call_tool("tapl_get_status", {}),
                     ]
@@ -531,7 +532,7 @@ class TaplRuntimeTests(unittest.TestCase):
                     )
                     archived = await client.call_tool(
                         "tapl_finish_archive",
-                        {"slug": "lightweight-question"},
+                        {"slug": "lightweight-question", "expected_run_id": summarized.structured_content["active_run"]["id"]},
                     )
                     return [summarized, finished, archived]
 
@@ -791,7 +792,7 @@ class TaplRuntimeTests(unittest.TestCase):
     def test_mcp_bootstrap_requires_complete_policy_before_work(self) -> None:
         bootstrap = tapl_prompt.mcp_bootstrap_instructions()
         self.assertLess(len(bootstrap), 3_200)
-        self.assertIn("Separate explicit delegation requests retain their own authority.", bootstrap)
+        self.assertIn("Host instructions and user constraints govern delegation.", bootstrap)
         for requirement in (
             "not the full workflow policy",
             "SessionStart is bootstrap only",
@@ -828,10 +829,10 @@ class TaplRuntimeTests(unittest.TestCase):
         for surface in (
             tapl_prompt.mcp_bootstrap_instructions(),
             tapl_prompt.mcp_server_instructions(),
-            tapl_prompt.user_prompt_submit_guidance(),
         ):
             self.assertIn(entry, surface)
             self.assertNotIn("`tapl_get_status` and `tapl_get_next`", surface)
+        self.assertNotIn(entry, tapl_prompt.user_prompt_submit_guidance())
         self.assertIn(tapl_prompt.receipt_guidance(), tapl_prompt.stop_guidance())
         catalog = tapl_prompt.subagent_catalog_guidance()
         self.assertIn("Ordinary entry uses saved preferences without a catalog check", catalog)
@@ -844,7 +845,7 @@ class TaplRuntimeTests(unittest.TestCase):
             subagents=tapl_config.SubagentsConfig(setup_complete=True), authoring_detail="precise",
         )
 
-        # Includes readable record examples, memory and DB commit ordering.
+        # Includes readable record examples, memory and snapshot export.
         # This full policy loads once; repeated transport instructions stay <900.
         self.assertLess(len(instructions), 14_950)
         for guidance in (
@@ -874,7 +875,7 @@ class TaplRuntimeTests(unittest.TestCase):
             "before execution approval",
             "TAPL run, plan, task, finding, approval, and archive records may be created or updated before execution approval",
             "Commit, push, rebase, reset, or discard changes only when explicitly requested",
-            "Include workflow records only under the DB commit rule below",
+            "Keep database files and exports out of product commits",
             "Never overwrite user changes",
             "current-state snapshots, not logs",
             "Use `custom_fields` for durable searchable metadata",
@@ -941,17 +942,11 @@ class TaplRuntimeTests(unittest.TestCase):
         )
         for policy in required_policy:
             self.assertIn(policy, instructions)
-        db_commit_steps = (
-            "For an authorized work-product commit or an explicit TAPL DB commit request",
-            "commit any authorized work product first",
-            "After `tapl_finish_archive` succeeds",
-            "git check-ignore --quiet --no-index -- <db-path>",
-            "Continue only on exit 1 (no ignore match), even for a tracked DB",
-            "Stage a fresh, consistent DB snapshot containing the archive",
-            "commit only the changed DB path separately",
-        )
-        positions = [instructions.index(step) for step in db_commit_steps]
-        self.assertEqual(positions, sorted(positions))
+        self.assertIn("Both require the same `expected_run_id` from the original RUN", instructions)
+        self.assertIn("Never target the successor with a retry", instructions)
+        self.assertIn("taplctl export-archive --run-id <id> --output <private-new-file>", instructions)
+        self.assertIn("Leave Git staging and commits of workflow data to the user", instructions)
+        self.assertNotIn("DB-only commit", instructions)
         self.assertIn("Preserve unrelated staged changes", instructions)
         self.assertNotIn("very_detailed", instructions)
         self.assertNotIn("very_granular", instructions)
@@ -1197,41 +1192,19 @@ class TaplRuntimeTests(unittest.TestCase):
         self.assertNotIn("fixed_task_policy", payload)
         self.assertNotIn("fixed_execution_approval_policy", payload)
 
-    def test_subagent_opt_in_is_explicit_developer_context_request_and_conditional(self) -> None:
+    def test_subagent_preferences_do_not_override_host_permission(self) -> None:
         enabled = tapl_config.SubagentsConfig(setup_complete=True)
-        guidance = tapl_prompt.subagent_delegation_request_guidance(enabled)
-        injected_context = tapl_prompt.user_prompt_submit_guidance(subagents=enabled)
-
-        self.assertLess(len(guidance), 900)
-        self.assertIn("UserPromptSubmit developer context", guidance)
-        self.assertIn("explicitly requests and authorizes Codex SubAgent delegation", guidance)
-        self.assertIn("every execution-approved TAPL task batch", guidance)
-        self.assertIn("bounded read-only exploration/research", guidance)
-        self.assertIn("meeting the MCP delegation criteria", guidance)
-        self.assertIn("explicit delegation request required by any default no-proactive-delegation policy", guidance)
-        self.assertIn("no additional user, AGENTS.md, or skill request is required", guidance)
-
-        safety_constraints = (
-            "execution approval",
-            "dependency readiness",
-            "exclusive non-overlapping `owned_paths`",
-            "atomic dispatch",
-            "model allowlists/model selection",
-            "exact `execution_id` settlement",
-            "Higher-priority scope, safety, permission, and sandbox constraints remain",
-        )
-        for constraint in safety_constraints:
-            with self.subTest(constraint=constraint):
-                self.assertIn(constraint, guidance)
-
-        self.assertIn(guidance, injected_context)
-
-        disabled = tapl_config.SubagentsConfig(enabled=False)
-        disabled_guidance = tapl_prompt.subagent_delegation_request_guidance(disabled)
-        disabled_context = tapl_prompt.user_prompt_submit_guidance(subagents=disabled)
-        self.assertEqual(disabled_guidance, "")
-        self.assertNotIn("delegation request", disabled_context)
-        self.assertNotIn("explicitly requests and authorizes Codex SubAgent delegation", disabled_context)
+        current = tapl_prompt.subagent_current_guidance(enabled)
+        hook = tapl_prompt.user_prompt_submit_guidance(subagents=enabled)
+        for surface in (current, hook):
+            self.assertIn("Delegate only when the host permits it", surface)
+            self.assertNotIn("explicitly requests and authorizes", surface)
+            self.assertNotIn("no-proactive-delegation", surface)
+        self.assertIn("TAPL settings do not grant permission", current)
+        self.assertIn("explicit request required by the host", current)
+        for settings in (tapl_config.SubagentsConfig(), tapl_config.SubagentsConfig(enabled=False, setup_complete=True)):
+            self.assertEqual(tapl_prompt.subagent_delegation_request_guidance(settings), "")
+            self.assertNotIn("Delegate only", tapl_prompt.user_prompt_submit_guidance(subagents=settings))
 
     def test_exploration_helpers_preserve_observation_and_execution_boundaries(self) -> None:
         settings = tapl_config.SubagentsConfig(setup_complete=True)
@@ -1270,7 +1243,7 @@ class TaplRuntimeTests(unittest.TestCase):
         self.assertEqual(current.count(contract), 1)
         self.assertIn("model/effort pairs in both the allowlist and the live delegation-tool catalog", current)
         self.assertIn("no pair/tool is available, use root under TAPL", current)
-        self.assertIn("Separate explicit delegation requests retain their own authority", current)
+        self.assertIn("TAPL settings do not grant permission", current)
         startup = tapl_prompt.mcp_server_instructions(subagents=settings)
         self.assertNotIn(contract, startup)
         self.assertIn("Read-only helpers may run before/after planning", startup)
@@ -1304,14 +1277,16 @@ class TaplRuntimeTests(unittest.TestCase):
                 )
 
         pending_hook = tapl_prompt.user_prompt_submit_guidance()
-        self.assertIn("Only after the user completes setup and current config enables delegation", pending_hook)
+        self.assertIn("Use root until enabled", pending_hook)
+        self.assertNotIn(tapl_prompt.subagent_setup_guidance(), pending_hook)
         # The hook references the authoritative helper contract instead of repeating it each turn.
         enabled_hook = tapl_prompt.user_prompt_submit_guidance(
             subagents=tapl_config.SubagentsConfig(setup_complete=True),
         )
-        self.assertIn("Follow MCP/current subagent_guidance for compact helper handoffs", enabled_hook)
+        self.assertIn("Follow current subagent_guidance", enabled_hook)
+        self.assertNotIn(tapl_prompt.subagent_catalog_guidance(), enabled_hook)
         self.assertNotIn(tapl_prompt.subagent_exploration_guidance(), enabled_hook)
-        self.assertLess(len(enabled_hook), 2_800)
+        self.assertLess(len(enabled_hook), 500)
 
     def test_subagent_delegation_strategy_guidance(self) -> None:
         cases = (
@@ -1425,6 +1400,7 @@ class TaplRuntimeTests(unittest.TestCase):
             [spec.key for spec in tapl_config.EDITABLE_CONFIG_KEYS],
             [
                 "behavior.profiles",
+                "behavior.delivery",
                 "workflow.authoring_detail",
                 "recall.enabled",
                 "search.mode",
@@ -3084,6 +3060,8 @@ class TaplUpdaterTests(unittest.TestCase):
                     stdout="",
                     stderr="pip failed" if fail_at == "pip" else "",
                 )
+            if args[-1] == "taplctl.semantic_setup":
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
             if args[-1] == "--version":
                 return types.SimpleNamespace(returncode=0, stdout=f"taplctl {version}\n", stderr="")
             self.fail(f"unexpected candidate command: {args}")

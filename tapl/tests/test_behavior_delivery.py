@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 
 from mcp import Client
 import pytest
 
-from taplctl import behavior, clients, config, config_editor, context, db, hooks, mcp_server, prompt
+from taplctl import behavior, clients, config, config_editor, context, custom_behavior, db, hooks, mcp_server, prompt
 from taplctl.application import WorkflowApplication
 
 
@@ -21,27 +23,32 @@ def workspace(tmp_path):
     return tmp_path
 
 
-def select(root, profiles):
+def select(root, profiles, delivery="adaptive"):
     value = config_editor._render_value(list(profiles))
-    (root / ".tapl/config.toml").write_text(f'[behavior]\nprofiles = {value}\n')
+    (root / ".tapl/config.toml").write_text(f'[behavior]\nprofiles = {value}\ndelivery = "{delivery}"\n')
 
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
 @pytest.mark.parametrize("profiles", SELECTIONS)
-def test_native_mcp_delivers_selected_policy_and_retains_bundle(workspace, host, profiles):
-    select(workspace, profiles)
+@pytest.mark.parametrize("delivery", behavior.DELIVERIES)
+def test_native_mcp_delivers_selected_policy_and_retains_bundle(workspace, host, profiles, delivery):
+    select(workspace, profiles, delivery)
     expected = behavior.normalize_profiles(profiles)
 
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=workspace, client=host)) as client:
             args = {"session_id": "claude-code:behavior-delivery" if host == "claude-code" else "behavior-delivery"}
             full = (await client.call_tool("tapl_get_next", args)).structured_content
-            assert full["config"]["behavior"] == {"profiles": list(expected)}
+            snapshot = behavior.compose(expected, delivery=delivery)
+            assert full["config"]["behavior"] == {
+                "profiles": list(expected), "delivery": delivery, "revision": snapshot.revision,
+                "versions": snapshot.versions, "expanded": list(snapshot.expanded),
+            }
             with clients.client_scope(host):
                 base = prompt.mcp_server_instructions()
-                addition = prompt._host_policy(behavior.instructions(expected))
+                addition = snapshot.text
             assert full["workflow_policy"] == (base + "\n\n" + addition if expected else base)
-            for profile in expected:
+            for profile in snapshot.expanded:
                 assert behavior.profile_text(profile).strip() in full["workflow_policy"]
             assert "TAPL behavior profile" not in full["subagent_guidance"]
             assert "catalog" not in full["config"]["behavior"]
@@ -60,8 +67,8 @@ def test_default_and_live_selection_changes_reload_native_policy(workspace):
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=workspace)) as client:
             previous = (await client.call_tool("tapl_get_next", {})).structured_content
-            assert previous["config"]["behavior"] == {"profiles": list(behavior.DEFAULT_PROFILES)}
-            assert behavior.profile_text("ouroboros").strip() in previous["workflow_policy"]
+            assert previous["config"]["behavior"]["profiles"] == list(behavior.DEFAULT_PROFILES)
+            assert behavior._resource_text("ouroboros.short").strip() in previous["workflow_policy"]
             for profiles in (("completion",), ("clarification", "verification"), (), behavior.DEFAULT_PROFILES):
                 select(workspace, profiles)
                 current = (await client.call_tool("tapl_get_next", {
@@ -69,7 +76,7 @@ def test_default_and_live_selection_changes_reload_native_policy(workspace):
                 })).structured_content
                 assert not current["policy_unchanged"]
                 assert current["policy_revision"] != previous["policy_revision"]
-                assert current["config"]["behavior"] == {"profiles": list(behavior.normalize_profiles(profiles))}
+                assert current["config"]["behavior"]["profiles"] == list(behavior.normalize_profiles(profiles))
                 previous = current
     asyncio.run(exercise())
 
@@ -77,7 +84,7 @@ def test_default_and_live_selection_changes_reload_native_policy(workspace):
 def test_legacy_config_delivers_nine_profiles_without_ouroboros(workspace):
     (workspace / ".tapl/config.toml").write_text('[behavior]\nprofile = "combined"\n')
     result = WorkflowApplication(workspace).get_next()
-    assert result["config"]["behavior"] == {"profiles": list(behavior.legacy_profiles("combined"))}
+    assert result["config"]["behavior"]["profiles"] == list(behavior.legacy_profiles("combined"))
     assert behavior.profile_text("completion").strip() in result["workflow_policy"]
     assert behavior.profile_text("ouroboros").strip() not in result["workflow_policy"]
 
@@ -120,7 +127,7 @@ def test_custom_policy_is_preserved_as_base_in_native_mcp(workspace, profiles):
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=workspace, instructions=custom)) as client:
             result = (await client.call_tool("tapl_get_next", {})).structured_content
-            expected = custom + "\n\n" + behavior.instructions(profiles) if profiles else custom
+            expected = custom + "\n\n" + behavior.compose(profiles).text if profiles else custom
             assert result["workflow_policy"] == expected
     asyncio.run(exercise())
 
@@ -140,10 +147,10 @@ def test_prompt_hook_delivers_short_current_selection_and_manual_context(workspa
         )
         with clients.client_scope(host):
             manual = context.format_context(context.build_context(conn, event="Manual", settings=settings))
-    reminder = behavior.hook_guidance(profiles)
+    reminder = behavior.compose(profiles).guidance
     assert len(reminder.split()) < 180
     assert reminder in result["message"] and reminder in manual
-    assert behavior.profile_info(profiles)["revision"] in result["message"]
+    assert behavior.compose(profiles).revision in result["message"]
     assert "supersedes earlier TAPL behavior-profile additions only" in result["message"]
     assert "without `known_policy_revision`" in result["message"]
     if not profiles:
@@ -187,7 +194,7 @@ def test_compaction_invalidates_full_policy_and_delivers_reload_only(workspace, 
             )
         after = app.get_next(known_policy_revision=before["policy_revision"])
     assert "without `known_policy_revision`" in result["message"]
-    assert behavior.instructions().strip() not in result["message"]
+    assert behavior.compose().text.strip() not in result["message"]
     assert "TAPL behavior profile" not in result["message"]
     assert not after["policy_unchanged"]
     assert after["policy_revision"] != before["policy_revision"]
@@ -212,3 +219,164 @@ def test_viewer_and_transport_do_not_receive_behavior_additions(workspace, monke
             names = {tool.name for tool in (await client.list_tools()).tools}
             assert "tapl_get_next" not in names
     asyncio.run(exercise())
+
+@pytest.mark.parametrize("host", ["codex", "claude-code"])
+def test_trusted_profiles_follow_live_content_without_hook_or_metadata_leaks(workspace, monkeypatch, host):
+    monkeypatch.chdir(workspace)
+    personal = Path.home() / ".tapl/behavior.toml"
+    personal.parent.mkdir(mode=0o700, exist_ok=True)
+    personal.write_text('active="a"\n[profiles.a]\nmodules=["completion","monitoring"]\ninstructions="personal_note"')
+    repo = workspace / ".tapl/behavior.toml"
+    repo.write_text('active="b"\n[profiles.b]\nmodules=["monitoring","initiative"]\ninstructions="repo_note"')
+    owner = "claude-code:local" if host == "claude-code" else "local"
+    app = WorkflowApplication(workspace, session_id=owner)
+
+    async def exercise():
+        async with Client(mcp_server.create_server(workspace_root=workspace, client=host)) as client:
+            async def fetch(previous="", *, cached=False):
+                result = await client.call_tool("tapl_get_next", {"session_id": owner, "known_policy_revision": previous})
+                assert not result.is_error
+                entry = result.structured_content
+                assert entry["policy_unchanged"] is cached
+                if cached:
+                    assert "workflow_policy" not in entry
+                    return
+                metadata = entry["config"]["behavior"]
+                with app._connection() as conn:
+                    packet = hooks.handle_event(
+                        conn, event="UserPromptSubmit", mode="observe", tool=None,
+                        payload={"session_id": "local", "prompt": "Continue"},
+                        tapl_settings=app._settings(), client=host,
+                    )
+                assert metadata["revision"] in packet["message"]
+                policy = entry.pop("workflow_policy")
+                for raw in ("personal_note", "repo_note"):
+                    assert raw not in json.dumps([packet, entry, app.get_status(full=True)])
+                return entry["policy_revision"], policy, metadata
+
+            # Bind the same RUN before comparing the first hook and MCP snapshots.
+            app.summarize_run("Inspect", work_type="analysis", workflow_mode="standard")
+            first, policy, info = await fetch()
+            assert info["custom"] == {"personal": "active", "repository": "unapproved"}
+            assert info["profiles"] == ["completion", "monitoring"]
+            assert "personal_note" in policy and "repo_note" not in policy
+            repo.write_text(repo.read_text() + "\n# still pending")
+            await fetch(first, cached=True)
+            custom_behavior.approve(custom_behavior.review(workspace))
+            approved, policy, info = await fetch(first)
+            assert info["profiles"] == ["monitoring"] and info["custom"]["repository"] == "approved"
+            assert policy.count("personal_note") == policy.count("repo_note") == 1
+            repo.write_text(repo.read_text().replace("repo_note", "new_repo_note"))
+            changed, policy, info = await fetch(approved)
+            assert changed == first and "repo_note" not in policy
+            custom_behavior.approve(custom_behavior.review(workspace))
+            accepted, policy, _ = await fetch(changed)
+            assert accepted != approved and "new_repo_note" in policy
+            custom_behavior.revoke(workspace)
+            revoked, policy, _ = await fetch(accepted)
+            assert revoked == first and "repo_note" not in policy
+            select(workspace, ())
+            _, policy, info = await fetch(revoked)
+            assert "personal_note" not in policy and "TAPL behavior profiles" not in policy
+            assert info["profiles"] == [] and "custom" not in info
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("delivery,profiles,refresh", [
+    ("adaptive", behavior.DEFAULT_PROFILES, True),
+    ("adaptive", ("monitoring",), False),
+    ("full", behavior.DEFAULT_PROFILES, False),
+    ("adaptive", (), False),
+])
+def test_same_mode_work_type_transition_refreshes_only_changed_variants(workspace, delivery, profiles, refresh):
+    select(workspace, profiles, delivery)
+    app = WorkflowApplication(workspace)
+    app.summarize_run("Analyze", work_type="analysis")
+    before = app.get_next()
+    update = app.summarize_run("Plan", work_type="planning")
+    assert "policy_refresh_required" not in update
+    assert bool(update.get("behavior_update")) == refresh
+    after = app.get_next(known_policy_revision=before["policy_revision"])
+    assert after["policy_unchanged"] is not refresh
+    if refresh:
+        assert after["config"]["behavior"]["expanded"] == ["clarification", "ouroboros"]
+        delta = update["behavior_update"]
+        assert delta["previous_revision"] == before["config"]["behavior"]["revision"]
+        assert delta["revision"] == after["config"]["behavior"]["revision"]
+        assert delta["expanded"] == after["config"]["behavior"]["expanded"]
+        assert set(delta["modules"]) == {"clarification", "verification", "exploration", "ouroboros"}
+        assert all(body in after["workflow_policy"] for body in delta["modules"].values())
+    assert "policy_refresh_required" not in app.summarize_run("Same type", work_type="planning")
+
+
+def test_split_then_same_mode_queue_activation_reloads_selected_variants(workspace):
+    app = WorkflowApplication(workspace)
+    app.summarize_run("Split", work_type="mixed")
+    update = app.split_run([
+        {"key": "first", "summary": "Investigate", "work_type": "investigation", "workflow_mode": "standard"},
+        {"key": "next", "summary": "Plan", "work_type": "planning", "workflow_mode": "standard"},
+    ])
+    assert update["behavior_update"]["expanded"] == ["exploration"]
+    before = app.get_next()
+    assert before["config"]["behavior"]["expanded"] == ["exploration"]
+    with (workspace / ".tapl/config.toml").open("w") as target:
+        target.write("[recall]\nenabled=false\n")
+    first_id = update["active_run"]["id"]
+    app.finish_run("Done", expected_run_id=first_id)
+    archived = app.finish_archive("first", expected_run_id=first_id)
+    assert archived["policy_refresh_required"]
+    assert app.get_next()["config"]["behavior"]["expanded"] == ["clarification", "ouroboros"]
+
+@pytest.mark.parametrize("host", ["codex", "claude-code"])
+def test_type_change_receipt_replaces_modules_only_and_preserves_private_instructions(workspace, host):
+    personal = Path.home() / ".tapl/behavior.toml"
+    personal.parent.mkdir(mode=0o700, exist_ok=True)
+    personal.write_text('active="daily"\n[profiles.daily]\ninstructions="private_only_in_full_entry"')
+    owner = "claude-code:mode" if host == "claude-code" else "mode"
+
+    async def exercise():
+        async with Client(mcp_server.create_server(workspace_root=workspace, client=host)) as client:
+            async def call(tool, **kwargs):
+                result = await client.call_tool(tool, {"session_id": owner, **kwargs})
+                assert not result.is_error
+                return result.structured_content
+            await call("tapl_summarize_run", summary="Initial", work_type="mixed", workflow_mode="standard")
+            before = await call("tapl_get_next")
+            receipt = await call("tapl_summarize_run", summary="Now plan", work_type="planning", workflow_mode="standard")
+            assert "private_only_in_full_entry" not in json.dumps(receipt)
+            assert "policy_refresh_required" not in receipt
+            delta = receipt["behavior_update"]
+            after = await call("tapl_get_next", known_policy_revision=before["policy_revision"])
+            assert delta["previous_revision"] == before["config"]["behavior"]["revision"]
+            assert delta["revision"] == after["config"]["behavior"]["revision"]
+            assert "without known_policy_revision" in delta["guidance"]
+            modules = dict(behavior.compose().modules)
+            modules.update(delta["modules"])
+            assert modules == dict(behavior.compose(work_type="planning").modules)
+            assert "private_only_in_full_entry" in after["workflow_policy"]
+            assert len(json.dumps(receipt)) < len(json.dumps(after)) // 2
+            strict = await call("tapl_summarize_run", summary="Strict", work_type="analysis", workflow_mode="strict")
+            assert strict["policy_refresh_required"] and "behavior_update" not in strict
+    asyncio.run(exercise())
+
+@pytest.mark.parametrize("kind", ["answer", "analysis", "investigation", "planning", "implementation", "mixed"])
+@pytest.mark.parametrize("mode", ["fast", "standard", "strict"])
+def test_adaptive_entry_including_classification_and_refresh_is_smaller(tmp_path, mode, kind):
+    def measure(delivery):
+        root = tmp_path / delivery
+        db.initialize_workspace(root)
+        select(root, behavior.DEFAULT_PROFILES, delivery)
+        with (root / ".tapl/config.toml").open("a") as handle:
+            handle.write("[recall]\nenabled=false\n[subagents]\nsetup_complete=true\nenabled=false\n")
+        app = WorkflowApplication(root, session_id="owner")
+        with app._connection() as conn:
+            db.ensure_active_run(conn)
+        first = app.get_next()
+        receipt = app.summarize_run("Classify", workflow_mode=mode, work_type=kind)
+        responses = [first, receipt]
+        if receipt.get("policy_refresh_required"):
+            responses.append(app.get_next())
+        return len(json.dumps(responses, ensure_ascii=False, separators=(",", ":")))
+
+    assert measure("adaptive") < measure("full")

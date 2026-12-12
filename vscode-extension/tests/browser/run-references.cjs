@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const { mkdtempSync, realpathSync, rmSync, mkdirSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -8,7 +8,7 @@ const { chromium } = require('@playwright/test');
 
 const root = path.resolve(__dirname, '../../..');
 const python = process.env.TAPL_PYTHON || path.join(root, 'tapl/.venv/bin/python');
-const fixture = path.join(root, 'vscode-extension/tests/fixtures/workbench.py');
+const { fixture, startViewer } = require('../fixtures/viewer.cjs');
 const workspace = realpathSync(mkdtempSync(path.join(tmpdir(), 'tapl-run-refs-')));
 let browser, server, origin, evidence;
 
@@ -37,17 +37,9 @@ app.get_item(item_memory['source']['item_id'],source_db=item_memory['source_db']
 with sqlite3.connect(app._db_path) as conn:
  events=conn.execute("SELECT count(*) FROM events WHERE event_type='run_references_updated'").fetchone()[0]
 print(json.dumps({'item_memory':item_memory,'run_memory':run_memory,'run':app.get_status()['active_run'],'events':events}))`);
-  server = spawn(python, [fixture, '--workspace', workspace, '--port', '0'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-  origin = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Viewer startup timed out')), 15000);
-    server.once('error', error => { clearTimeout(timer); reject(error); });
-    server.once('exit', code => { clearTimeout(timer); reject(new Error(`Viewer exited: ${code}`)); });
-    server.stdout.on('data', chunk => {
-      const match = String(chunk).match(/tapl viewer: (http:\/\/\S+)/);
-      if (match) { clearTimeout(timer); resolve(match[1]); }
-    });
-    server.stderr.on('data', chunk => process.stderr.write(chunk));
-  });
+  const started = await startViewer(python, workspace, [], root);
+  server = started.process;
+  origin = started.url;
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
 });
 

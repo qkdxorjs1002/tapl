@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import re
 import shlex
 import sqlite3
 from typing import Any
 
 from . import config as tapl_config, context as tapl_context, db, prompt as tapl_prompt, validation
-from . import execution_evidence
+from . import observations, workflow_engine, workflow_rules
 from .clients import client_scope, current_client, resolve_client, session_key, validate_session_key
 from .event_payloads import hook_event_payload
 
@@ -89,10 +90,14 @@ def _handle_scoped_event(
     if "session_id" in payload:
         db.bind_session(conn, validate_session_key(session_key(payload["session_id"])))
     try:
-        return _handle_event(
-            conn, event=event, mode=mode, tool=tool, payload=payload,
-            tapl_settings=tapl_settings,
-        )
+        # Keep the prompt binding or Stop decision, optional archive and
+        # durable event in a single writer transaction.
+        lifecycle = event in {"UserPromptSubmit", "Stop"}
+        with db.write_transaction(conn) if lifecycle else nullcontext():
+            return _handle_event(
+                conn, event=event, mode=mode, tool=tool, payload=payload,
+                tapl_settings=tapl_settings,
+            )
     finally:
         if isinstance(conn, db.WorkflowConnection):
             conn.tapl_session_id = previous_session_id
@@ -138,47 +143,32 @@ def _handle_event(
         message = combine_messages(message, tapl_context.format_context(context_packet))
 
     if event == "PreToolUse" and is_durable_tool(tool_name, payload):
-        state = db.status_payload(conn)
-        active = state.get("active_run")
-        authoring_policy = tapl_config.authoring_policy(authoring_detail, (active or {}).get("workflow_mode"))
-        planned = bool(active and state.get("tasks"))
-        try:
-            execution_evidence.require_active_execution(conn)
-        except ValueError as exc:
-            message = str(exc) if planned else tapl_prompt.durable_edit_requires_plan_message()
-            block = mode == "enforce"
-        if planned:
-            check = validation.validate_workflow_state(state, authoring_detail=authoring_detail)
-            issue_message = validation.format_issues(check)
-            if issue_message:
-                message = combine_messages(message, issue_message)
-            if mode == "enforce" and (check["errors"] or has_execution_approval_issue(check)):
-                block = True
+        decision = workflow_engine.decide(conn, resolved_settings, for_edit=True)
+        authoring_policy = decision.state["authoring_policy"]
+        record_run_id = (decision.state["active_run"] or {}).get("id")
+        message = decision.execution_error or ""
+        if decision.state["tasks"]:
+            message = combine_messages(message, validation.format_issues(decision.check))
+        block = mode == "enforce" and not decision.edit_allowed
 
     if event == "PostToolUse" and is_external_research_tool(tool_name, payload):
         message = combine_messages(message, tapl_context.external_findings_guidance())
 
-    if event == "Stop" and not (claude and helper) and not repeated_stop:
-        state = db.status_payload(conn)
-        active = state.get("active_run")
-        authoring_policy = tapl_config.authoring_policy(authoring_detail, (active or {}).get("workflow_mode"))
-        if active:
-            record_run_id = active["id"]
-        active_batches = (
-            state.get("active_batches") if isinstance(state.get("active_batches"), list) else []
-        )
-        active_executions = (
-            state.get("active_executions")
-            if isinstance(state.get("active_executions"), list)
-            else []
-        )
-        confirmation = execution_evidence.confirmation_state(conn) or {}
-        awaiting_user = (
-            confirmation.get("state") in {"finalize_plan", "awaiting_user"}
-            and not active_batches
-            and not active_executions
-            and not any(task["status"] == "In Progress" for task in state["tasks"])
-        )
+    target = workflow_engine.StopTarget.STALE
+    if event == "Stop" and not helper and not repeated_stop:
+        target = workflow_engine.stop_target(conn, payload)
+    ignore_event = (helper and event == "UserPromptSubmit") or (
+        event == "Stop" and target == workflow_engine.StopTarget.STALE
+    )
+    if event == "Stop" and not ignore_event:
+        decision = workflow_engine.decide(conn, resolved_settings, for_stop=True)
+        state = decision.state
+        active = state["active_run"]
+        authoring_policy = state["authoring_policy"]
+        record_run_id = active["id"]
+        active_batches = state["active_batches"]
+        active_executions = state["active_executions"]
+        awaiting_user = decision.awaiting_user
         remaining = state.get("incomplete_tasks", 0)
         if remaining and not awaiting_user:
             message = tapl_prompt.stop_remaining_tasks_message(remaining)
@@ -189,16 +179,20 @@ def _handle_event(
                 tapl_prompt.stop_active_executions_message(len(active_executions)),
             )
             block = mode == "enforce"
-        check = validation.validate_workflow_state(state, authoring_detail=authoring_detail)
+        check = decision.check
         issue_message = validation.format_issues(check)
         if issue_message:
             message = combine_messages(message, issue_message)
         if check["errors"] and mode == "enforce" and not awaiting_user:
             block = True
-        if should_auto_archive_on_stop(state, check, block, payload):
+        if workflow_rules.review_pending(state):
+            message = combine_messages(message, workflow_rules.REVIEW_GUIDANCE)
+            block = mode == "enforce"
+        if target == workflow_engine.StopTarget.CURRENT and should_auto_archive_on_stop(state, check, block, payload):
             archive = db.archive_active_run(
                 conn,
-                slug=auto_archive_slug(active),
+                expected_run_id=active["id"], slug=auto_archive_slug(active),
+                memory_review_enabled=resolved_settings.recall.enabled,
                 summary=auto_archive_summary(state, final_result=stop_result_summary(payload)),
             )
             message = combine_messages(
@@ -206,28 +200,28 @@ def _handle_event(
                 tapl_prompt.archived_completed_run_message(str(archive["slug"])),
             )
             next_run = db.active_run(conn)
-            next_policy = tapl_config.authoring_policy(
-                authoring_detail, next_run["workflow_mode"] if next_run is not None else None,
+            policy_update = tapl_prompt.run_policy_update(
+                resolved_settings, active, db.workflow_run_to_dict(next_run),
             )
-            policy_update = tapl_prompt.authoring_policy_update(authoring_policy, next_policy)
-            authoring_policy = next_policy
+            authoring_policy = policy_update["authoring_policy"]
             if policy_update.get("policy_refresh_required"):
                 message = combine_messages(message, policy_update["recommendations"][0]["reason"])
 
     if authoring_policy is None:
         active = db.active_run(conn)
+        if active and not ignore_event:
+            record_run_id = active["id"]
         authoring_policy = tapl_config.authoring_policy(
             authoring_detail, active["workflow_mode"] if active is not None else None,
         )
-    db.record_event(
-        conn,
-        event_type=event,
-        tool_name=tool_name,
-        mode=mode,
-        payload=hook_event_payload(event, payload),
-        message=message,
-        run_id=record_run_id,
-    )
+    if event in observations.TOOL_EVENTS or (event == "Stop" and ignore_event):
+        observations.record(conn, run_id=record_run_id, event=event, tool=tool_name, mode=mode, message=message)
+    elif not ignore_event:
+        db.record_event(
+            conn, event_type=event, tool_name=tool_name, mode=mode,
+            payload=hook_event_payload(event, payload), message=message, run_id=record_run_id,
+            commit=event not in {"UserPromptSubmit", "Stop"},
+        )
     outcome = {
         "ok": not block,
         "block": block,
@@ -276,44 +270,11 @@ def compact_resume_message(conn: sqlite3.Connection) -> str:
     return "\n".join(lines)
 
 
-def has_execution_approval_issue(check: dict[str, Any]) -> bool:
-    return any(
-        item.get("code") in {"execution_approval_missing", "execution_approval_rejected"}
-        for item in check.get("issues") or []
-    )
-
-
 def should_auto_archive_on_stop(
-    state: dict[str, Any],
-    check: dict[str, Any],
-    block: bool,
-    payload: dict[str, Any] | None = None,
+    state: dict[str, Any], check: dict[str, Any], block: bool, payload: dict[str, Any] | None = None,
 ) -> bool:
-    run = state.get("active_run")
-    if not isinstance(run, dict):
-        return False
-    if str(run.get("work_type") or "") == "planning":
-        return False
-    if state.get("active_batches") or state.get("active_executions"):
-        return False
-
-    has_recorded_items = bool(state.get("plans") or state.get("tasks") or state.get("findings"))
-    if not has_recorded_items:
-        has_recorded_result = bool(str(run.get("result_summary") or "").strip())
-        request = str(run.get("request_summary") or "").strip()
-        # A final reply alone must not turn an unused prompt-hook placeholder into history.
-        if request in {"", db.DEFAULT_REQUEST_SUMMARY} and not (has_recorded_result or state.get("references")):
-            return False
-        if has_recorded_result or stop_result_summary(payload or {}):
-            return bool(not state.get("incomplete_tasks", 0) and not block)
-
-    tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
-    has_completed_task = any(task.get("status") == "Completed" for task in tasks)
-    return bool(
-        not state.get("incomplete_tasks", 0)
-        and not check.get("errors")
-        and not block
-        and has_completed_task
+    return workflow_engine.can_auto_archive(
+        state, check, blocked=block, has_reply=bool(stop_result_summary(payload or {})),
     )
 
 
@@ -329,7 +290,7 @@ def auto_archive_summary(state: dict[str, Any], *, final_result: str = "") -> st
     active_run = state.get("active_run") if isinstance(state.get("active_run"), dict) else None
     request = str(active_run.get("request_summary") or "").strip() if active_run else ""
     run_result = str(active_run.get("result_summary") or "").strip() if active_run else ""
-    result = final_result.strip() or run_result
+    result = run_result or final_result.strip()
     plans = state.get("plans") if isinstance(state.get("plans"), list) else []
     tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
     completed_tasks = [task for task in tasks if task.get("status") == "Completed"]

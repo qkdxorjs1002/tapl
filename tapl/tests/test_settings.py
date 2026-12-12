@@ -49,7 +49,7 @@ def test_registry_defaults_and_read_never_create_files(workspace: Path) -> None:
             expected.add("clients.claude-code." + key)
     assert set(document["values"]) == expected == {field["key"] for field in document["fields"]}
     assert document["values"] == document["defaults"]
-    assert len(document["fields"]) == 25
+    assert len(document["fields"]) == 26
     model = next(field for field in document["fields"] if field["key"] == "search.model")
     assert model["type"] == "select"
     assert model["allowed"] == ["koen-e5-tiny-int8", "multilingual-e5-small-int8"]
@@ -58,6 +58,11 @@ def test_registry_defaults_and_read_never_create_files(workspace: Path) -> None:
     assert selection["type"] == "multi-select"
     assert selection["allowed"] == list(behavior.PROFILE_IDS)
     assert document["defaults"]["behavior.profiles"] == list(behavior.DEFAULT_PROFILES)
+    delivery = next(field for field in document["fields"] if field["key"] == "behavior.delivery")
+    assert delivery["section"] == "behavior"
+    assert delivery["type"] == "select"
+    assert delivery["allowed"] == ["adaptive", "full"]
+    assert document["defaults"]["behavior.delivery"] == "adaptive"
     assert next(field for field in document["fields"] if field["key"] == "subagents.profiles")["type"] == "profiles"
     assert {key: document["values"]["viewer." + key] for key in ("language", "layout", "mcp_path")} == {
         "language": "auto", "layout": "auto", "mcp_path": "",
@@ -69,6 +74,20 @@ def test_registry_defaults_and_read_never_create_files(workspace: Path) -> None:
     result = service.save(document["values"], document["revision"])
     assert result["changed"] is False
     assert not Path(document["path"]).exists()
+
+
+def test_delivery_save_preserves_legacy_selection_and_reset_clears_both(workspace: Path) -> None:
+    path = write_config(workspace, '[behavior]\nprofile = "off"\ncustom = "keep"\n')
+    service = settings.SettingsService(workspace)
+    saved = service.save({"behavior.delivery": "full"}, service.get()["revision"])["settings"]
+    assert saved["values"]["behavior.profiles"] == []
+    assert saved["values"]["behavior.delivery"] == "full"
+    assert "behavior.delivery" in saved["overrides"]
+    assert tomllib.loads(path.read_text())["behavior"] == {"profile": "off", "delivery": "full", "custom": "keep"}
+    reset = service.save({}, saved["revision"], reset_all=True)["settings"]
+    assert reset["values"]["behavior.delivery"] == "adaptive"
+    assert "behavior.delivery" not in reset["overrides"]
+    assert tomllib.loads(path.read_text())["behavior"] == {"custom": "keep"}
 
 
 def test_cli_precedence_and_workspace_revision_scope(workspace: Path, tmp_path: Path) -> None:
@@ -125,6 +144,7 @@ def test_atomic_model_profile_change_and_independent_client_scopes(workspace: Pa
     {"behavior.profiles": "completion"}, {"behavior.profiles": ["unknown"]},
     {"behavior.profiles": ["completion", "completion"]}, {"behavior.profiles": [1]},
     {"behavior.profile": "combined"},
+    {"behavior.delivery": "summary"}, {"behavior.delivery": ["full"]},
 ])
 def test_rejects_invalid_values_without_writing(workspace: Path, values: dict) -> None:
     path = write_config(workspace, "# retain\n[search]\nmax_results = 22\n")

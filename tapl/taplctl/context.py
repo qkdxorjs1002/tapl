@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from . import behavior, config as tapl_config, db, execution_evidence, prompt as tapl_prompt, validation
+from . import behavior, config as tapl_config, db, prompt as tapl_prompt, workflow_engine, workflow_rules
 
 
 def external_findings_guidance() -> str:
@@ -19,20 +19,12 @@ def build_context(
     settings: tapl_config.TaplConfig,
     payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    state = db.status_payload(conn)
-    state["session_id"] = db.connection_session_id(conn)
-    authoring_policy = tapl_config.authoring_policy(
-        settings.workflow.authoring_detail, (state.get("active_run") or {}).get("workflow_mode"),
-    )
-    plan_task = validation.validate_workflow_state(
-        state, authoring_detail=settings.workflow.authoring_detail,
-    )
+    decision = workflow_engine.decide(conn, settings)
+    state, plan_task = decision.state, decision.check
+    authoring_policy = state["authoring_policy"]
     prompt = prompt_summary(payload or {})
     helper = bool((payload or {}).get("agent_id"))
-    confirmation = (
-        execution_evidence.confirmation_state(conn)
-        if not helper and event in {"UserPromptSubmit", "Manual"} else None
-    )
+    confirmation = state["execution_confirmation"] if not helper and event in {"UserPromptSubmit", "Manual"} else None
     covered_issue_codes = covered_validation_issue_codes(state, plan_task)
     return {
         "ok": True,
@@ -62,7 +54,7 @@ def build_context(
             state=state,
             subagents=settings.subagents,
             authoring_detail=settings.workflow.authoring_detail,
-            behavior_profiles=settings.behavior.profiles,
+            settings=settings,
         ),
         "next_actions": [] if helper else (
             ["Call `tapl_get_next` and ask the first-use SubAgent preference question before delegating."]
@@ -184,6 +176,7 @@ def workflow_guidance(
     subagents: tapl_config.SubagentsConfig | None = None,
     authoring_detail: str = tapl_config.DEFAULT_AUTHORING_DETAIL,
     behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES,
+    settings: tapl_config.TaplConfig | None = None,
 ) -> list[str]:
     return tapl_prompt.context_workflow_guidance(
         event=event,
@@ -191,6 +184,7 @@ def workflow_guidance(
         subagents=subagents,
         authoring_detail=authoring_detail,
         behavior_profiles=behavior_profiles,
+        settings=settings,
     )
 
 
@@ -222,24 +216,33 @@ def next_actions(
 
     run = state.get("active_run") if isinstance(state.get("active_run"), dict) else {}
     if run.get("request_summary") == db.DEFAULT_REQUEST_SUMMARY:
-        actions.append(tapl_prompt.summarize_request_next_action())
+        return [tapl_prompt.summarize_request_next_action()]
+    primary = workflow_engine.Decision(state, plan_task).actions()[0]
+    action = primary["name"]
+    if action == "review-memory":
+        return [workflow_rules.REVIEW_GUIDANCE]
+    if action == "await-user-confirmation":
+        return [tapl_prompt.approval_rejected_next_action()]
+    if run.get("work_type") == "planning" and not state.get("tasks"):
+        confirmation = None
     if event == "UserPromptSubmit":
         direction_action = active_run_direction_next_action(state)
         if direction_action:
             actions.append(direction_action)
-    if confirmation:
+    if action == "archive-run":
+        return actions + [primary["reason"] + " Use `tapl_finish_archive` with the recorded RUN's `expected_run_id`."]
+    if action == "confirm-after-plan":
+        return actions + [primary["reason"]]
+    if action == "finish-run":
+        return actions + [tapl_prompt.lightweight_run_next_action() if run.get("record_mode") == "lightweight"
+                          else primary["reason"]]
+    if action in {"recover-parallel-batch", "inspect-status"}:
+        return actions + [primary["reason"]]
+    if confirmation and (state.get("tasks") or state.get("plans")):
         actions.append(tapl_prompt.execution_confirmation_next_action(confirmation))
-    has_plans = bool(state.get("plans"))
-    has_tasks = bool(state.get("tasks"))
-    if not has_plans:
-        if str(run.get("record_mode") or db.DEFAULT_RECORD_MODE) == "lightweight":
-            if str(run.get("result_summary") or "").strip():
-                actions.append(tapl_prompt.archive_lightweight_run_next_action())
-            else:
-                actions.append(tapl_prompt.lightweight_run_next_action())
-        else:
-            actions.append(tapl_prompt.create_plan_next_action())
-    elif not has_tasks:
+    if action == "apply-plan" and not state.get("plans"):
+        actions.append(tapl_prompt.create_plan_next_action())
+    elif action == "decide-after-plan":
         actions.append(tapl_prompt.decide_after_plan_next_action())
     if state.get("incomplete_tasks", 0) and not confirmation:
         approval_action = approval_next_action(plan_task)
@@ -329,6 +332,14 @@ def task_execution_next_action(
     tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
     if not tasks:
         return ""
+    if workflow_rules.rejected(state):
+        return tapl_prompt.approval_rejected_next_action()
+    if not execution_approved(state):
+        return ""
+    if state.get("restart_required"):
+        if state.get("active_batches"):
+            return "Recover the previous batch with tapl_recover_batch before a new dispatch."
+        return "Restart the current task with tapl_start_task under the new approval."
 
     active_batches = state.get("active_batches")
     if isinstance(active_batches, list) and active_batches:
@@ -368,12 +379,6 @@ def task_execution_next_action(
         labels = ", ".join(task_label(task) for task in missing_parallel_execution)
         return tapl_prompt.repair_missing_parallel_execution_next_action(labels)
 
-    if execution_approved(state):
-        dispatchable_sets = dispatchable_parallel_task_sets(state)
-        if dispatchable_sets:
-            labels = " ".join(task_label(task) for task in dispatchable_sets[0])
-            return tapl_prompt.dispatch_parallel_tasks_next_action(labels)
-
     in_progress = [task for task in tasks if str(task.get("status") or "") == "In Progress"]
     if len(in_progress) > 1:
         labels = ", ".join(task_label(task) for task in in_progress)
@@ -383,80 +388,17 @@ def task_execution_next_action(
         label = task_label(task)
         return tapl_prompt.continue_task_next_action(label)
 
-    for task in tasks:
-        status = str(task.get("status") or "")
-        label = task_label(task)
-        if status == "Pending":
-            return tapl_prompt.start_task_next_action(label)
-        if status == "Blocked":
-            return tapl_prompt.resolve_blocked_task_next_action(label)
-    return ""
-
-
-def dispatchable_parallel_task_sets(state: dict[str, Any]) -> list[list[dict[str, Any]]]:
-    tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
-    tasks_by_id = {task_label(task): task for task in tasks}
-    active_executions = (
-        state.get("active_executions")
-        if isinstance(state.get("active_executions"), list)
-        else []
-    )
-    active_paths = [
-        path
-        for execution in active_executions
-        if isinstance(execution, dict)
-        for path in owned_paths(execution)
-    ]
-    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for task in tasks:
-        if (
-            str(task.get("status") or "") != "Pending"
-            or str(task.get("execution_mode") or "sequential") != "parallel"
-            or str(task.get("executor_kind") or "main") != "subagent"
-        ):
-            continue
-        group = str(task.get("parallel_group") or "").strip()
-        spec_id = str(task.get("spec_id") or "").strip()
-        paths = owned_paths(task)
-        dependencies = task.get("depends_on") if isinstance(task.get("depends_on"), list) else []
-        if (
-            not group
-            or not paths
-            or any(
-                str(tasks_by_id.get(str(dependency), {}).get("status") or "") != "Completed"
-                for dependency in dependencies
-            )
-            or any(db._owned_paths_overlap(path, active_path) for path in paths for active_path in active_paths)
-        ):
-            continue
-        grouped.setdefault((spec_id, group), []).append(task)
-
-    dispatchable: list[list[dict[str, Any]]] = []
-    for members in grouped.values():
-        if len(members) < 2 or group_has_owned_path_overlap(members):
-            continue
-        dispatchable.append(members)
-    dispatchable.sort(key=lambda members: task_label(members[0]))
-    return dispatchable
-
-
-def group_has_owned_path_overlap(tasks: list[dict[str, Any]]) -> bool:
-    for index, left in enumerate(tasks):
-        for right in tasks[index + 1 :]:
-            if any(
-                db._owned_paths_overlap(left_path, right_path)
-                for left_path in owned_paths(left)
-                for right_path in owned_paths(right)
-            ):
-                return True
-    return False
-
-
-def owned_paths(task: dict[str, Any]) -> list[str]:
-    try:
-        return db.parse_owned_paths(task.get("owned_paths"))
-    except ValueError:
-        return []
+    action, selected = workflow_rules.next_pending(state)
+    if not selected:
+        return ""
+    label = task_label(selected[0])
+    if action == "dispatch-parallel-tasks":
+        return tapl_prompt.dispatch_parallel_tasks_next_action(" ".join(map(task_label, selected)))
+    if action == "start-task":
+        return tapl_prompt.start_task_next_action(label)
+    if action == "resolve-blocker":
+        return tapl_prompt.resolve_blocked_task_next_action(label)
+    return f"Review {label} dependencies, plan, delegation setup and owned paths before executing."
 
 
 def execution_approved(state: dict[str, Any]) -> bool:

@@ -22,8 +22,8 @@ test = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/qkdxorjs1002/REPLTA.MD"
-Repository = "https://github.com/qkdxorjs1002/REPLTA.MD"
+Homepage = "https://github.com/qkdxorjs1002/tapl"
+Repository = "https://github.com/qkdxorjs1002/tapl"
 
 [project.scripts]
 taplctl = "taplctl.cli:main"
@@ -44,7 +44,7 @@ include = [
   "/.codex",
   "/.claude",
   "/.tapl/config.toml",
-  "/tests",
+  "/tests/test_package_smoke.py",
   "/pyproject.toml",
   "/uv.lock",
 ]

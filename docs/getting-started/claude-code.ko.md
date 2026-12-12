@@ -6,7 +6,7 @@ Claude Code는 TAPL의 공통 워크플로 MCP 도구, 수명주기 검사, 이�
 
 ## 연결과 제거
 
-[설치 안내](installation.ko.md)에서 Claude Code용 채널을 선택한 뒤 연결 범위 하나를 선택합니다.
+설치 후 연결 범위 하나를 선택합니다.
 
 ```sh
 taplctl install user --client claude-code

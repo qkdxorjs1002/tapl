@@ -5,7 +5,9 @@ selector is an exact discovered filename; omission always selects local history.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+import heapq
+from itertools import islice
 from pathlib import Path
 import sqlite3
 from typing import Any, Iterator
@@ -148,12 +150,12 @@ class HistoryReader:
         return {**record, "source_db": path.name,
                 "writable": path == self.local_db_path and record.get("status") == "active"}
 
-    def active_run_inventory(self) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    def active_run_inventory(self, *, brief: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         runs, errors = [], []
         for path in self.discover_sources():
             try:
                 with self._connection(path) as conn:
-                    runs.extend(self._run(run, path) for run in db.active_runs(conn))
+                    runs.extend(self._run(run, path) for run in db.active_runs(conn, brief=brief))
             except (sqlite3.Error, OSError, ValueError) as exc:
                 errors.append(self._error(path, exc))
         return runs, errors
@@ -172,8 +174,48 @@ class HistoryReader:
         result["active_runs"], errors = self.active_run_inventory()
         return {"ok": True, **result, "source_db": path.name, "source_errors": errors}
 
+    def _record_pages(self, sources: dict[Path, sqlite3.Connection], query: str, run_id: str | None,
+                      offset: int, limit: int, compact: bool, viewer_groups: bool,
+                      errors: list[dict[str, str]]) -> dict[Path, dict[str, Any]]:
+        # SQLite orders each stream by descending update time, then RUN and item
+        # IDs. Stable merge breaks timestamp ties by the sorted source filename.
+        def keys(path: Path) -> Iterator[tuple[str, Path, int]]:
+            try:
+                for row in db.record_keys(sources[path], query, offset + limit):
+                    yield row["updated_at"], path, row["id"]
+            except (sqlite3.Error, OSError, ValueError) as exc:
+                errors.append(self._error(path, exc))
+                del sources[path]
+
+        while sources:
+            ids: dict[Path, list[int]] = {}
+            if len(sources) > 1:
+                ids = {path: [] for path in sources}
+                merged = heapq.merge(*(keys(path) for path in sorted(sources)), key=lambda row: row[0], reverse=True)
+                for _, path, item_id in islice(merged, offset, offset + limit):
+                    ids[path].append(item_id)
+                if len(ids) != len(sources):
+                    continue  # Recompute offsets if a source failed mid-stream.
+            pages = {}
+            for path, conn in list(sources.items()):
+                try:
+                    pages[path] = db.record_library(conn, query=query, run_id=run_id, limit=limit, offset=offset,
+                                                    compact=compact, viewer_groups=viewer_groups, page_ids=ids.get(path))
+                except (sqlite3.Error, OSError, ValueError) as exc:
+                    if run_id is not None:
+                        raise HistoryError(f"Cannot read {path.name}: {exc}") from exc
+                    errors.append(self._error(path, exc))
+                    del sources[path]
+                    break
+            else:
+                return pages
+        return {}
+
     def list_records(self, query: str = "", *, scope: str = "all", run_id: str | None = None,
-                     source_db: str | None = None, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+                     source_db: str | None = None, offset: int = 0, limit: int = 50,
+                     compact: bool = False, viewer_groups: bool = False) -> dict[str, Any]:
+        if type(compact) is not bool:
+            raise HistoryError("compact must be a boolean")
         if not isinstance(query, str) or len(query) > 500:
             raise HistoryError("query must be a string of at most 500 characters")
         if scope not in ("all", "run"):
@@ -188,30 +230,40 @@ class HistoryReader:
         # includes every discovered source rather than silently narrowing it.
         selected = self.select_source(source_db) if source_db is not None or scope == "run" else None
         paths = [selected] if scope == "run" else self.discover_sources()
-        records, runs, errors, total = [], [], [], 0
-        for path in paths:
-            try:
-                with self._connection(path) as conn:
+        records, runs, errors, active_runs, total = [], [], [], [], 0
+        with ExitStack() as stack:
+            sources = {}
+            for path in paths:
+                try:
+                    conn = stack.enter_context(self._connection(path))
                     if scope == "run" and conn.execute("SELECT 1 FROM workflow_runs WHERE id=?", (run_id,)).fetchone() is None:
                         raise HistoryError(f"run not found: {run_id}")
-                    payload = db.record_library(conn, query=query, run_id=run_id if scope == "run" else None,
-                                                limit=offset + limit)
+                    sources[path] = conn
+                except (sqlite3.Error, OSError, ValueError) as exc:
+                    if scope == "run":
+                        raise HistoryError(f"Cannot read {path.name}: {exc}") from exc
+                    errors.append(self._error(path, exc))
+            pages = self._record_pages(sources, query, run_id if scope == "run" else None,
+                                       offset, limit, compact, viewer_groups, errors)
+            for path, payload in pages.items():
                 total += payload["total"]
                 records.extend(_annotate(record, path.name) for record in payload["records"])
                 runs.extend(self._run(run, path) for run in payload["runs"])
-            except (sqlite3.Error, OSError, ValueError) as exc:
-                if scope == "run":
-                    raise HistoryError(f"Cannot read {path.name}: {exc}") from exc
-                errors.append(self._error(path, exc))
+                if not compact and scope == "all":
+                    try:
+                        inventory = db.active_runs(sources[path], brief=viewer_groups)
+                        active_runs.extend(self._run(run, path) for run in inventory)
+                    except (sqlite3.Error, OSError, ValueError) as exc:
+                        errors.append(self._error(path, exc))
         records.sort(key=lambda row: (row["source_db"], row["run_id"], row["id"]))
         records.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
         runs.sort(key=lambda row: (row["source_db"], row["id"]))
         runs.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
-        active_runs, inventory_errors = self.active_run_inventory()
-        known_errors = {error["source_db"] for error in errors}
-        errors.extend(error for error in inventory_errors if error["source_db"] not in known_errors)
+        if not compact and scope == "run":
+            active_runs, inventory_errors = self.active_run_inventory(brief=viewer_groups)
+            errors.extend(inventory_errors)
         return {"ok": True, "query": query, "scope": scope, "offset": offset, "limit": limit, "total": total,
-                "records": records[offset:offset + limit], "runs": runs, "active_runs": active_runs,
+                "records": records, "runs": runs, **({"compact": True} if compact else {"active_runs": active_runs}),
                 "source_errors": errors,
                 **({"run_id": run_id, "source_db": selected.name} if scope == "run" else {})}
 

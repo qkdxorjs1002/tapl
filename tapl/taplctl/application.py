@@ -14,7 +14,11 @@ from pathlib import Path
 import sqlite3
 from typing import Any, Iterator
 
-from . import behavior, clients, config, config_editor, context as tapl_context, db, execution_evidence, history, prompt, recall as memory_store, recommendations, run_references, sessions, validation
+from . import (
+    auto_reindex, behavior_runtime, clients, config, config_editor, context as tapl_context, db, execution_evidence,
+    history, prompt, recall as memory_store, run_references, sessions, validation, workflow_engine,
+    workflow_rules,
+)
 from .prompt import authoring_policy_update
 
 
@@ -98,7 +102,7 @@ class WorkflowApplication:
         selected = reader.select_source(source_db) if source_db is not None else self.db_path
         connection = self._connection() if selected == self.db_path else reader._connection(selected)
         with connection as conn:
-            state = db.status_payload(conn)
+            state = db.status_payload(conn, events_limit=events_limit if include_events else 0)
             state["session_id"] = db.connection_session_id(conn)
         source_errors = []
         runs = []
@@ -176,37 +180,16 @@ class WorkflowApplication:
                                 for record in payload[key]]
         return payload
 
-    def _next_context(self) -> tuple[dict[str, Any], config.TaplConfig, list[dict[str, str]]]:
-        with self._connection() as conn:
-            conn.execute("BEGIN")
-            state = db.status_payload(conn)
-            state["session_id"] = db.connection_session_id(conn)
-            state["execution_confirmation"] = execution_evidence.confirmation_state(conn)
-            state["compaction_epoch"] = conn.execute(
-                "SELECT max(id) FROM events WHERE session_id=? AND (event_type='PostCompact' "
-                "OR (event_type='SessionStart' AND json_extract(payload_json,'$.source')='compact'))",
-                (state["session_id"],),
-            ).fetchone()[0]
+    def _next_context(self, *, include_epoch: bool = False) -> tuple[dict[str, Any], config.TaplConfig, list[dict[str, str]]]:
         settings = self._settings()
-        authoring_policy = self._authoring_policy(settings, state)
-        state["authoring_policy"] = authoring_policy
-        check = validation.validate_workflow_state(
-            state, authoring_detail=settings.workflow.authoring_detail,
-        )
-        if not settings.recall.enabled:
-            state["memory_review"] = {"status": "disabled"}
-        actions = recommendations.next_recommendations(state, check)
-        confirmation = state["execution_confirmation"] or {}
-        if actions and actions[0]["name"] == "approve-execution":
-            if confirmation.get("state") == "awaiting_user":
-                actions[0]["reason"] = prompt.execution_confirmation_next_action(confirmation)
-            elif confirmation.get("state") == "finalize_plan":
-                actions[0] = {"name": "apply-plan",
-                              "reason": "Finalize the requested plans before recording execution approval."}
+        with self._connection() as conn:
+            decision = workflow_engine.decide(conn, settings, include_epoch=include_epoch)
+        state = decision.state
+        actions = decision.actions()
         if not settings.subagents.setup_complete and not state.get("active_batches"):
             actions.insert(0, {
                 "name": "configure-subagents",
-                "reason": prompt.subagent_setup_guidance(),
+                "reason": prompt.subagent_setup_reminder(),
             })
         return state, settings, actions
 
@@ -242,7 +225,7 @@ class WorkflowApplication:
         }
 
     @staticmethod
-    def _execution_config(settings: config.TaplConfig) -> dict[str, Any]:
+    def _execution_config(settings: config.TaplConfig, behavior_info: dict[str, Any]) -> dict[str, Any]:
         """Deliver only settings that govern the current workflow execution."""
         subagents = settings.subagents
         active = subagents.setup_complete and subagents.enabled
@@ -263,7 +246,7 @@ class WorkflowApplication:
             **({"client": settings.client, "subagents_config_key": config.subagents_config_key(settings.client)}
                if settings.client == "claude-code" else {}),
             "workflow": settings.workflow.as_dict(),
-            "behavior": settings.behavior.as_dict(),
+            "behavior": behavior_info,
             "recall": settings.recall.as_dict(),
             "subagents": runtime_subagents,
         }
@@ -278,8 +261,9 @@ class WorkflowApplication:
     ) -> dict[str, Any]:
         if catalog_complete and available_models is None:
             raise WorkflowApplicationError("catalog_complete=true requires an explicit available_models catalog")
-        state, settings, actions = self._next_context()
+        state, settings, actions = self._next_context(include_epoch=True)
         authoring_policy = state["authoring_policy"]
+        composition, behavior_info = behavior_runtime.render(settings, state.get("active_run"))
         policy = {
             "authoring_policy": authoring_policy,
             "workflow_policy": prompt.workflow_policy(
@@ -287,16 +271,15 @@ class WorkflowApplication:
                     subagents=settings.subagents, authoring_detail=authoring_policy["effective"],
                 )
                 if workflow_policy is None else workflow_policy,
-                behavior_profiles=settings.behavior.profiles,
+                composition=composition,
             ),
-            "config": self._execution_config(settings),
+            "config": self._execution_config(settings, behavior_info),
             "subagent_guidance": prompt.subagent_current_guidance(
                 settings.subagents, authoring_detail=authoring_policy["effective"],
             ),
         }
         revision = hashlib.sha256(
-            json.dumps([policy, behavior.profile_info(settings.behavior.profiles),
-                        state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
+            json.dumps([policy, state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False).encode("utf-8")
         ).hexdigest()
         payload = {
@@ -390,7 +373,7 @@ class WorkflowApplication:
             available_models=available_models,
         )
         with self._connection() as conn:
-            state = db.status_payload(conn)
+            state = db.status_payload(conn, decision_only=True)
         authoring_policy = self._authoring_policy(settings, state)
         return {
             "ok": True,
@@ -410,7 +393,7 @@ class WorkflowApplication:
         settings = self._settings()
         with self._connection() as conn:
             meta = db.get_meta(conn)
-            state = db.status_payload(conn)
+            state = db.status_payload(conn, decision_only=True)
             authoring_policy = self._authoring_policy(settings, state)
             check = validation.validate_workflow_state(
                 state, authoring_detail=settings.workflow.authoring_detail,
@@ -552,10 +535,11 @@ class WorkflowApplication:
             raise WorkflowApplicationError(str(exc)) from exc
 
     def list_records(self, query: str = "", *, scope: str = "all", run_id: str | None = None,
-                     source_db: str | None = None, offset: int = 0, limit: int = 50) -> dict[str, Any]:
+                     source_db: str | None = None, offset: int = 0, limit: int = 50,
+                     compact: bool = False) -> dict[str, Any]:
         try:
             return self._reference_read("list_records", lambda: self._history().list_records(
-                query, scope=scope, run_id=run_id, source_db=source_db, offset=offset, limit=limit))
+                query, scope=scope, run_id=run_id, source_db=source_db, offset=offset, limit=limit, compact=compact))
         except history.HistoryError as exc:
             raise WorkflowApplicationError(str(exc)) from exc
 
@@ -587,10 +571,6 @@ class WorkflowApplication:
         settings = self._settings()
         with self._connection() as conn:
             previous_run = db.active_run(conn)
-            previous_policy = config.authoring_policy(
-                settings.workflow.authoring_detail,
-                previous_run["workflow_mode"] if previous_run is not None else None,
-            )
             if previous_run is None:
                 db.ensure_active_run(
                     conn,
@@ -610,9 +590,9 @@ class WorkflowApplication:
                 workflow_mode=workflow_mode,
             )
             run = conn.execute("SELECT * FROM workflow_runs WHERE id = ?", (bound_run_id,)).fetchone()
-            authoring_policy = config.authoring_policy(settings.workflow.authoring_detail, run["workflow_mode"])
-            payload = {"ok": True, "active_run": db.workflow_run_to_dict(run),
-                       **authoring_policy_update(previous_policy, authoring_policy)}
+            current = db.workflow_run_to_dict(run)
+            payload = {"ok": True, "active_run": current,
+                       **prompt.run_policy_update(settings, db.workflow_run_to_dict(previous_run), current)}
             try:
                 if settings.recall.enabled:
                     has_explicit_query = bool(recall_query)
@@ -633,15 +613,14 @@ class WorkflowApplication:
         settings = self._settings()
         with self._connection() as conn:
             previous_run = db.active_run(conn)
-            previous_policy = self._authoring_policy(settings, {"active_run": db.workflow_run_to_dict(previous_run)})
             if previous_run is None:
                 db.ensure_active_run(conn)
             payload = db.split_active_run(conn, requests)
-        current_policy = self._authoring_policy(settings, payload)
-        return {"ok": True, **payload, **authoring_policy_update(previous_policy, current_policy)}
+        update = prompt.run_policy_update(settings, db.workflow_run_to_dict(previous_run), payload["active_run"])
+        return {"ok": True, **payload, **update}
 
     def finish_run(
-        self, result: str, *, expected_run_id: str | None = None,
+        self, result: str, *, expected_run_id: str,
         memory_candidates: list[dict[str, Any]] | None = None,
         memory_uses: list[dict[str, Any]] | None = None,
         memory_review: dict[str, Any] | None = None,
@@ -649,18 +628,16 @@ class WorkflowApplication:
         if not result.strip():
             raise WorkflowApplicationError("result must not be empty")
         memory_review = memory_store.validate_review(memory_review, memory_candidates)
-        has_memory = memory_candidates is not None or memory_uses is not None or memory_review is not None
-        if has_memory and not expected_run_id:
-            raise WorkflowApplicationError("expected_run_id is required with memory arguments")
         with self._connection() as conn:
-            # Bind the result write before checking identity; an archived retry
-            # must never write to the next run activated by the archive.
             conn.execute("BEGIN IMMEDIATE")
-            run = db.active_run(conn)
-            if run is None or (expected_run_id is not None and str(run["id"]) != expected_run_id):
-                raise WorkflowApplicationError("stale_run: expected_run_id must match the active run")
+            try:
+                run = db.require_expected_run(conn, expected_run_id)
+            except db.StaleRunError as exc:
+                raise WorkflowApplicationError(str(exc)) from exc
             run_id = str(run["id"])
             enabled = self._settings().recall.enabled
+            if db.incomplete_task_count(conn):
+                raise WorkflowApplicationError("Cannot finish with incomplete tasks. Settle active work or recover the batch first.")
             db.update_active_run_summary(conn, result_summary=result, commit=False)
             if enabled:
                 checkpoint = memory_store.require_review(conn, run_id, candidates=memory_candidates, uses=memory_uses)
@@ -691,7 +668,7 @@ class WorkflowApplication:
     def apply_plan(self, plan_id: str = "PLAN-001", **values: Any) -> dict[str, Any]:
         settings = self._settings()
         with self._connection() as conn:
-            authoring_policy = self._authoring_policy(settings, db.status_payload(conn))
+            authoring_policy = self._authoring_policy(settings, {"active_run": db.workflow_run_to_dict(db.active_run(conn))})
             previous_policy = authoring_policy
             input_check = validation.validate_plan_input(
                 plan_id=plan_id, authoring_detail=authoring_policy["effective"],
@@ -716,7 +693,7 @@ class WorkflowApplication:
                 notes=self._field(existing, "notes", values.get("notes", UNSET)),
                 custom_fields=None if values.get("custom_fields", UNSET) is UNSET else values["custom_fields"],
             )
-            state = db.status_payload(conn)
+            state = db.status_payload(conn, decision_only=True)
             authoring_policy = self._authoring_policy(settings, state)
             check = validation.validate_workflow_state(
                 state, authoring_detail=settings.workflow.authoring_detail,
@@ -741,14 +718,9 @@ class WorkflowApplication:
 
     def _write_task(self, task_id: str, **values: Any) -> dict[str, Any]:
         settings = self._settings()
-        with self._connection() as conn:
-            if values.get("status") == "In Progress":
-                conn.execute("BEGIN IMMEDIATE")
-                run = db.active_run(conn)
-                if run is None:
-                    raise WorkflowApplicationError("No active RUN for task start.")
-                execution_evidence.bind_task_start(conn, run, task_id)
-            authoring_policy = self._authoring_policy(settings, db.status_payload(conn))
+        with self._connection() as conn, db.write_transaction(conn):
+            snapshot = db.status_payload(conn, decision_only=True)
+            authoring_policy = self._authoring_policy(settings, snapshot)
             previous_policy = authoring_policy
             existing = db.get_active_task(conn, task_id)
             if existing is None and (values.get("title") is None or values.get("status") is None):
@@ -756,6 +728,39 @@ class WorkflowApplication:
                     f"{task_id} does not exist and requires title and status"
                 )
             status = self._field(existing, "status", values.get("status", UNSET))
+            if status == "Pending" and existing is not None:
+                if existing["status"] not in ("Pending", "Blocked") or self._active_execution_id(conn, task_id):
+                    raise WorkflowApplicationError(
+                        f"Cannot recreate {task_id} while {existing['status']}; settle or recover active work first."
+                    )
+                if existing["execution_mode"] == "parallel" and values.get("execution_mode") == "sequential":
+                    values.update(parallel_group="", owned_paths=[])
+                values.update(result="", blocker="", next_action="")
+            if status != "Pending":
+                if self._active_execution_id(conn, task_id) is not None:
+                    raise WorkflowApplicationError(
+                        f"{task_id} has an active parallel execution; pass the exact execution_id"
+                    )
+                if status in db.TERMINAL_TASK_STATUSES:
+                    workflow_rules.require_settlement(
+                        status, verification=values.get("verification"), result=values.get("result"),
+                        blocker=values.get("blocker"), next_action=values.get("next_action"),
+                    )
+                if existing["status"] in ("Completed", "Skipped"):
+                    raise WorkflowApplicationError(f"{task_id} is already settled.")
+                if status == "In Progress":
+                    run = db.active_run(conn)
+                    execution_evidence.bind_task_start(conn, run, task_id)
+                    task = next(t for t in snapshot["tasks"] if t["stable_id"] == task_id)
+                    issue = workflow_rules.sequential_issue(snapshot, task)
+                    if issue:
+                        raise ValueError(issue)
+                    values.update(blocker="", next_action="")
+                elif status == "Completed":
+                    if existing["status"] != "In Progress" or existing["execution_mode"] != "sequential":
+                        raise WorkflowApplicationError("Completion requires an In Progress sequential task or exact execution_id.")
+                    execution_evidence.require_active_execution(conn, task_id=task_id)
+                    values.update(blocker="", next_action="")
             spec_id = self._field(existing, "spec_id", values.get("spec_id", UNSET))
             input_check = validation.validate_task_input(
                 task_id=task_id, status=status, spec_id=spec_id,
@@ -782,7 +787,7 @@ class WorkflowApplication:
                 owned_paths=None if values.get("owned_paths", UNSET) is UNSET else values["owned_paths"],
                 depends_on=None if values.get("depends_on", UNSET) is UNSET else values["depends_on"],
             )
-            state = db.status_payload(conn)
+            state = db.status_payload(conn, decision_only=True)
             authoring_policy = self._authoring_policy(settings, state)
             check = validation.validate_workflow_state(
                 state, authoring_detail=settings.workflow.authoring_detail,
@@ -800,18 +805,15 @@ class WorkflowApplication:
         with self._connection() as conn:
             manifest = db.dispatch_tasks(
                 conn, task_ids, batch_id=batch_id, failure_policy=failure_policy,
-                execution_metadata=execution_metadata,
+                execution_metadata=execution_metadata, allowed_models=subagents.as_dict()["models"],
             )
         return {"ok": True, **manifest}
 
     def settle_task(self, task_id: str, *, status: str, execution_id: str | None = None, **values: Any) -> dict[str, Any]:
-        with self._connection() as conn:
-            active_id = self._active_execution_id(conn, task_id)
-            if active_id is not None and execution_id is None:
-                raise WorkflowApplicationError(
-                    f"{task_id} has an active parallel execution; pass the exact execution_id"
-                )
-            if execution_id is not None:
+        if status not in db.TERMINAL_TASK_STATUSES:
+            raise WorkflowApplicationError("Invalid task settlement status.")
+        if execution_id is not None:
+            with self._connection() as conn:
                 receipt = db.settle_task_execution(
                     conn, execution_id, task_status=status, task_id=task_id,
                     verification=values.get("verification"), result=values.get("result"),
@@ -860,25 +862,31 @@ class WorkflowApplication:
             raise WorkflowApplicationError("foreign history is read-only; only local runs may be discarded")
         settings = self._settings()
         with self._connection() as conn:
-            previous_policy = self._authoring_policy(settings, {"active_run": db.workflow_run_to_dict(db.active_run(conn))})
+            previous = db.workflow_run_to_dict(db.active_run(conn))
             payload = db.discard_run(conn, run_id=run_id, confirmed=confirmed, confirmation_run_id=confirmation_run_id)
-            current_policy = self._authoring_policy(settings, {"active_run": db.workflow_run_to_dict(db.active_run(conn))})
-        return {**payload, **authoring_policy_update(previous_policy, current_policy)}
+            next_run = db.workflow_run_to_dict(db.active_run(conn))
+        return {**payload, **prompt.run_policy_update(settings, previous, next_run)}
 
-    def finish_archive(self, slug: str, *, summary: str = "") -> dict[str, Any]:
+    def finish_archive(self, slug: str, *, expected_run_id: str, summary: str = "") -> dict[str, Any]:
         settings = self._settings()
-        with self._connection() as conn:
-            previous_policy = self._authoring_policy(settings, {"active_run": db.workflow_run_to_dict(db.active_run(conn))})
-            row = db.archive_active_run(conn, slug=slug, summary=summary, memory_review_enabled=settings.recall.enabled)
+        with self._connection() as conn, db.write_transaction(conn):
+            previous = db.workflow_run_to_dict(db.active_run(conn))
+            try:
+                row = db.archive_active_run(
+                    conn, expected_run_id=expected_run_id, slug=slug, summary=summary,
+                    memory_review_enabled=settings.recall.enabled,
+                )
+            except db.StaleRunError as exc:
+                raise WorkflowApplicationError(str(exc)) from exc
             next_run = db.workflow_run_to_dict(db.active_run(conn))
             queued = db.queued_runs(conn)
-        current_policy = self._authoring_policy(settings, {"active_run": next_run})
+        auto_reindex.after_archive(self.workspace_root, self.db_path)
         return {
             "ok": True,
             "archive": db.row_to_dict(row),
             "next_active_run": next_run,
             "queued_runs": queued,
-            **authoring_policy_update(previous_policy, current_policy),
+            **prompt.run_policy_update(settings, previous, next_run),
         }
 
 

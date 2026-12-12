@@ -24,7 +24,7 @@ taplctl [--session-id ID] [--db PATH] [--config PATH] COMMAND ...
 
 DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/tapl-{UUID}.db`를 선택하며 상위 DB를 찾지 않습니다. 설정은 정확한 작업 폴더의 `.tapl/config.toml`, 다음으로 `~/.tapl/config.toml`을 선택합니다. [설정](../guides/configuration.ko.md)을 참고하세요. Codex hook은 별도로 검증한 세션 메타데이터에서 Codex가 선택한 작업 영역을 정하며 관리 명령의 폴더 선택은 바뀌지 않습니다. Hook의 `--db`는 해석한 작업 영역의 DB를 가리켜야 합니다. [작업 영역 해석과 저장](../guides/storage.ko.md)을 참고하세요.
 
-`init`, `doctor`, `compact-events`, `update`, 두 `install`·`uninstall` 범위, 모든 `config` 하위 명령, `reindex`, 공개 `searchd` 하위 명령은 `--json`(구조화 JSON)과 `--agent`(간결한 XML 유사 Agent 출력) 중 **하나**를 받습니다. `viewer`에는 두 출력 옵션이 없습니다. `--dry-run`은 `compact-events`, `install`, `uninstall`, `reindex`가 수행할 변경을 미리 보여 줍니다.
+`init`, `doctor`, `compact-events`, `export-archive`, `update`, 두 `install`·`uninstall` 범위, 모든 `config` 하위 명령, `reindex`, 공개 `searchd` 하위 명령은 `--json`(구조화 JSON)과 `--agent`(간결한 XML 유사 Agent 출력) 중 **하나**를 받습니다. `viewer`에는 두 출력 옵션이 없습니다. `--dry-run`은 `compact-events`, `install`, `uninstall`, `reindex`가 수행할 변경을 미리 보여 줍니다.
 
 일부 DB·서비스 명령은 명시적 `--db`나 `--config`가 없으면 실행 전에 기존 설치를 갱신할 수 있습니다. 도움말과 버전은 handler 실행 전에 종료합니다. `doctor`는 DB 상태를 초기화할 수 있고 `config get`은 파일을 쓰지 않습니다.
 
@@ -36,10 +36,12 @@ DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/
 | `doctor` | 런타임·설정·DB·의존성 정보 출력 |
 | `install user` / `install repo` | 선택한 클라이언트 연결·갱신 |
 | `uninstall user` / `uninstall repo` | 연결 해제. 기본적으로 설정·데이터 보존 |
+| `behavior review` / `approve` / `revoke` | 현재 폴더의 행동 지침 검토·개인 승인·철회 |
 | `config get` / `set` / `unset` | 지원 설정 읽기·수정 |
 | `viewer` | Loopback에서 브라우저 Viewer 제공 |
 | `update` | 공식 독립 설치의 업데이트 확인·실행 |
 | `reindex` | 선택적 시맨틱 인덱스 생성 |
+| `export-archive` | 지정한 아카이브가 포함된 로컬 DB 전체를 새 파일로 복사 |
 | `compact-events` | 로컬 DB의 아카이브 훅 JSON 정리 |
 | `searchd start` / `status` / `stop` | 선택적 Unix 소켓 시맨틱 데몬 관리 |
 
@@ -141,6 +143,7 @@ taplctl config unset workflow.authoring_detail
 | 키 | 값 |
 | --- | --- |
 | `workflow.authoring_detail` | `auto` (Fast → `minimal`, Standard → `normal`, Strict → `precise`), `precise`, `normal`, `minimal` |
+| `behavior.delivery` | `adaptive`(기본값) 또는 `full` |
 | `behavior.profiles` | 중복 없는 기능 ID 배열; 기본 10개 전체 선택, `[]`는 추가 지시 해제; [행동 지시 프로필](../guides/configuration.ko.md#행동-지시-프로필) |
 | `recall.enabled` | Boolean |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` |
@@ -156,6 +159,10 @@ taplctl config unset workflow.authoring_detail
 | `subagents.profiles` | Profile inline table의 TOML 배열. 후보 모델·추론 수준 쌍은 허용 목록에 있어야 함 |
 
 위임 행은 Codex의 `subagents.*` 키이며 Claude Code에는 `clients.claude-code.subagents.*`를 사용합니다. 추측한 모델 ID를 설정에 복사하지 마세요. 호스트의 실제 위임 도구 목록과 [SubAgent 설정](../guides/subagents.ko.md)을 사용합니다. 파일 범위·기본값·예제는 [설정](../guides/configuration.ko.md)을 참고하세요.
+
+## behavior
+
+현재 작업 폴더의 `.tapl/behavior.toml`을 관리합니다. `review`는 이스케이프한 파일 내용과 해시를 표시합니다. `approve`는 대화형 터미널에서 직접 확인해야 합니다. `revoke`는 파일이 없어도 해당 폴더의 승인을 지웁니다. 자동 설치를 실행하지 않으며 `--config`, `--db`, `--agent`, `--json`은 받지 않습니다. [파일 형식과 승인 절차](../guides/configuration.ko.md#개인-및-저장소-지침)를 참고하세요.
 
 ## viewer
 
@@ -190,7 +197,15 @@ taplctl reindex --dry-run --json
 taplctl reindex --json
 ```
 
-작업 공간 기록의 선택적 시맨틱 색인을 만듭니다. `--db`로 대상을 지정할 수도 있습니다. 첫 색인을 만들거나 수동으로 다시 만들 때 사용하세요. `--dry-run`은 모델을 다운로드하지 않고 예정된 작업을 보여 줍니다. 시맨틱 색인에는 선택 의존성이 필요하지만 전문 검색에는 필요하지 않습니다. 자동 재색인과 BM25 대체 동작은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
+작업 공간 또는 `--db`로 선택한 DB의 시맨틱 색인을 갱신합니다. `--dry-run`은 모델 다운로드 없이 `needs_reindex`, `reusable`, `pending`, `stale`을 보여 줍니다. 실제 실행하면 `encoded`와 `removed`를 반환합니다. 첫 색인 자동 생성, 증분 갱신과 BM25 대체 동작은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
+
+## export-archive
+
+```sh
+taplctl export-archive --run-id "RUN_ID" --output /path/to/private-backups/history.bak --json
+```
+
+현재 설치의 DB에서 `--run-id`에 해당하는 보관 기록을 확인하고 커밋된 WAL 내용을 포함해 **전체 DB**를 복사합니다. 다른 세션과 기억도 포함되므로 비공개 경로를 사용하세요. `--db`는 같은 로컬 DB만 받습니다. `--output`은 하드 링크를 지원하는 기존 디렉터리의 새 파일이어야 합니다. 기존 파일, SQLite 보조 파일과 충돌하는 경로, `.tapl/*.db`는 거절합니다. 설치 갱신과 Git 작업은 실행하지 않습니다. [저장 범위](../guides/storage.ko.md)를 참고하세요.
 
 ## compact-events
 

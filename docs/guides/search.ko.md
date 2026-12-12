@@ -44,9 +44,11 @@ taplctl config set search.hybrid_semantic_ratio 0.65
 
 Hybrid 가중치는 시맨틱 `0.65`, BM25 `0.35`가 기본입니다. BM25 가중치는 `1 - hybrid_semantic_ratio`로 계산합니다. 벡터 거리와 BM25 점수를 그대로 더하지 않고 가중 역순위를 합칩니다. 가중치 `0`인 출처는 점수에 기여하지 않습니다. `configured_mode`, 반환된 `mode`, 제공되는 경우 `fallback_reason`, 결과의 `search_source`로 설정과 실제 사용 결과를 구분할 수 있습니다. Semantic 대체 시 `mode="bm25"`, hybrid 대체 시에는 `mode="hybrid"`를 유지하고 BM25 결과를 사용합니다.
 
+단일 명령이나 식별자(`export-archive`, `expected_run_id`, `--run-id` 등)를 검색하면 `bm25`, `word`, 텍스트 가중치가 있는 혼합 검색에서 정확히 일치하는 결과(`exact_identifier=true`)를 먼저 표시합니다. 여러 DB의 결과를 합칠 때도 이 순서를 적용한 뒤 개수를 제한합니다. 영문 대소문자를 구분하지 않으며 뒤에 한글 조사가 와도 일치합니다. `expected_run_id_old`처럼 더 긴 이름에는 우선순위를 주지 않습니다. 점수는 기존 순위 계산 방식을 따릅니다.
+
 ## 시맨틱 의존성과 색인
 
-지원 플랫폼의 Homebrew `taplctl`·`taplctl-pre`에는 의미 검색 의존성이 포함됩니다. 독립 설치의 사용 방법은 [설치](../getting-started/installation.ko.md)를 참고하세요. ONNX Runtime은 로컬 CPU에서 모델을 실행합니다.
+[설치 프로그램](../getting-started/installation.ko.md)이 의존성과 선택 모델 준비를 시도합니다. ONNX Runtime은 로컬 CPU에서 모델을 실행합니다.
 
 Viewer **설정 → 검색 → 검색 임베딩 모델**에서 선택하거나 `taplctl config set search.model MODEL`을 사용하세요.
 
@@ -55,20 +57,24 @@ Viewer **설정 → 검색 → 검색 임베딩 모델**에서 선택하거나 `
 | KoEn-E5-Tiny INT8 | `koen-e5-tiny-int8` | 한국어·영어 중심 기본값 |
 | multilingual-e5-small INT8 | `multilingual-e5-small-int8` | 여러 언어의 기록을 검색할 때 |
 
-두 모델 모두 128토큰과 384차원 벡터를 사용합니다. 시맨틱 의존성이 설치되어 있고 검색 모드가 `semantic` 또는 `hybrid`일 때, 기존 색인의 모델이나 모델 지문이 현재 모델의 식별 정보와 다르면 TAPL이 백그라운드에서 색인을 다시 만듭니다. 자동 재색인 대상은 현재 작업 공간의 로컬 DB와 구형 로컬 DB입니다. `--db`로 경로를 지정해도 두 DB 중 하나일 때만 대상이 됩니다. 다음 경우에 확인합니다.
+두 모델 모두 최대 128토큰을 처리하고 384차원 벡터를 생성합니다. `semantic` 또는 `hybrid` 모드에서 로컬 기록과 정상 의존성이 있고 캐시의 모델 파일이 검증되면 백그라운드에서 첫 색인을 만들 수 있습니다. 다음 경우에 구형 경로를 포함한 로컬 DB를 확인합니다.
 
-- 브라우저 Viewer나 VS Code에서 설정을 저장하거나 초기화해 값이 바뀌거나, `taplctl config set` 또는 `taplctl config unset`으로 설정을 변경한 경우
-- 독립 설치에서 `taplctl update`가 새 릴리스를 활성화한 경우. `taplctl update --check`는 업데이트 여부만 확인합니다.
-- Homebrew 업그레이드 후 Viewer에서 해당 작업 공간을 처음 열거나 그 작업 공간에서 MCP를 시작한 경우
+- MCP를 시작하거나 MCP 또는 Stop 후크에서 RUN을 보관한 경우
+- Viewer, VS Code, `taplctl config set` 또는 `taplctl config unset`으로 설정을 변경한 경우
+- `taplctl update`로 새 릴리스를 활성화하거나 Homebrew Viewer에서 작업 공간을 처음 연 경우. `update --check`는 버전만 확인합니다.
 
-현재 모델에 맞는 색인이 준비될 때까지 BM25로 검색합니다. 새 색인이 한 번에 커밋될 때까지 기존 벡터를 보존하며, 같은 폴더의 다른 설치에 속한 DB는 변경하지 않습니다. 첫 색인은 수동으로 만드세요. 재색인이 필요한지 확인하거나 직접 실행하려면 현재 작업 공간에서 다음 명령을 사용합니다.
+첫 자동 색인과 보관 후 갱신은 모델을 다운로드하지 않습니다. 기존 색인의 모델이나 지문이 다르면 설정 변경이나 업그레이드 후 재색인 과정에서 선택한 모델을 받을 수 있습니다. `--db`를 지정했다면 해당 경로가 로컬 DB일 때만 자동 색인 대상이 됩니다. 다른 설치의 DB는 변경하지 않습니다. 모델에 맞는 색인이 없는 동안에는 BM25로 검색합니다.
+
+작업 폴더에서 다음 명령으로 변경량을 확인하거나 직접 색인을 만드세요. 캐시가 비어 있어도 수동 색인을 실행할 수 있습니다.
 
 ```sh
 taplctl reindex --dry-run --json
 taplctl reindex --json
 ```
 
-`--dry-run`은 모델을 다운로드하지 않고 기존 색인과 재색인 필요 여부(`needs_reindex`)를 보여 줍니다. 실제 색인 작업에는 시맨틱 의존성이 필요합니다. 필요한 경우 모델과 토크나이저를 지정된 리비전에서 받아 SHA-256을 확인하고 `~/.cache/tapl/models`에 저장합니다. `TAPL_MODEL_CACHE`로 캐시 위치를 지정할 수 있습니다. 기존 MiniLM 색인은 보존됩니다.
+미리보기는 파일을 다운로드하지 않고 갱신 필요 여부(`needs_reindex`), 재사용할 벡터 수(`reusable`), 처리할 기록 수(`pending`), 삭제할 벡터 수(`stale`)를 보여 줍니다. 기존 색인을 검사할 수 없으면 수치가 `null`일 수 있습니다. 실행 시 변경되거나 누락된 벡터만 생성하고 불필요한 벡터를 지운 뒤 한 번에 반영합니다. 실제 생성·삭제 수는 `encoded`와 `removed`로 확인합니다. 모델이나 지문이 바뀌면 모든 기록의 벡터를 다시 만듭니다.
+
+수동 색인에 필요한 모델이나 토크나이저가 없으면 지정된 리비전에서 받아 SHA-256을 확인합니다. 기본 캐시는 `~/.cache/tapl/models`이며 Homebrew formula에서는 `$(brew --prefix)/var/tapl/models`입니다. `TAPL_MODEL_CACHE`로 위치를 변경할 수 있습니다. 기존 MiniLM 색인은 보존됩니다.
 
 ## 임베딩 provider와 searchd
 

@@ -83,3 +83,36 @@ def test_hybrid_search_preserves_improved_bm25_order_without_semantic_hits(monke
 
         assert result["mode"] == "hybrid"
         assert [item["stable_id"] for item in result["results"]] == ["PLAN-002", "PLAN-001"]
+
+
+def test_literal_identifier_beats_fts_token_matches_before_limit(monkeypatch) -> None:
+    for mode in ("bm25", "word", "hybrid"):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = workspace(tmp, mode=mode)
+            add_plan(app, "PLAN-001", "Command details", summary=(
+                "Use `export-archive`, TAPL_FINISH_ARCHIVE, expected_run_id를 or --run-id. " + "details " * 40
+            ))
+            add_plan(app, "PLAN-002", "Export archive tapl finish archive expected run id")
+            add_plan(app, "PLAN-003", "export-archive-test tapl_finish_archive_v2 expected_run_idx --run-id-other")
+            add_plan(app, "PLAN-004", "expectedXrunXid")
+            with app._connection() as conn:
+                semantic = [db.search_row(row, "semantic") for row in conn.execute(
+                    "SELECT *, 0.1 AS score FROM items ORDER BY stable_id DESC"
+                )]
+            monkeypatch.setattr(embeddings, "semantic_search", lambda *a, **kw: semantic)
+            for term in ("export-archive", "tapl_finish_archive", "expected_run_id", "--run-id"):
+                hit, = app.search_history(term, limit=1)["results"]
+                assert hit["stable_id"] == "PLAN-001"
+                assert hit["exact_identifier"]
+            if mode == "word":
+                assert "PLAN-004" not in result_ids(app, "expected_run_id")
+            assert not any(r.get("exact_identifier") for r in app.search_history("export archive")["results"])
+
+
+def test_literal_priority_survives_federation_and_respects_zero_text_weight() -> None:
+    near = {"id": 1, "stable_id": "PLAN-001"}
+    exact = {"id": 2, "stable_id": "PLAN-002", "exact_identifier": True}
+    hit, = embeddings.federated_results([("a.db", [near]), ("z.db", [exact])], limit=1)
+    assert hit["source_db"] == "z.db"
+    semantic_only = embeddings.hybrid_results([near], [exact], limit=1, semantic_ratio=1)
+    assert semantic_only[0]["id"] == 1

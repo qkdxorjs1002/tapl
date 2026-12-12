@@ -30,7 +30,7 @@ def test_three_intact_hints_open_and_use_exact_sources_once_through_mcp(tmp_path
         }])
         memory_id = captured['memory']['captures'][0]['memory_id']
         originals[memory_id] = {'note': note, 'run_id': source, 'item_id': item['id']}
-        app.finish_archive(f'migration-source-{index}')
+        app.finish_archive(f'migration-source-{index}', expected_run_id=source)
     server = mcp_server.create_server(workspace_root=tmp_path)
 
     async def exercise():
@@ -85,7 +85,7 @@ def test_catalog_selection_then_capture_through_mcp(tmp_path):
     app.finish_run('Verified inventory.', expected_run_id=source, memory_candidates=[{
         'slot': 1, 'cue': ['자산 목록', 'Asset ID', 'inventory'], 'note': 'Verify inventory identifiers.', 'source_run_id': source,
     }])
-    app.finish_archive('inventory-source')
+    app.finish_archive('inventory-source', expected_run_id=source)
     server = mcp_server.create_server(workspace_root=tmp_path)
 
     async def exercise():
@@ -127,7 +127,7 @@ def test_merge_catalog_and_store_aliases_through_session_gated_mcp(tmp_path):
         'note': 'A verified inventory lesson.', 'source_run_id': source,
     }])
     memory_id = seeded['memory']['captures'][0]['memory_id']
-    app.finish_archive('vocabulary-source')
+    app.finish_archive('vocabulary-source', expected_run_id=source)
     peer = tmp_path / '.tapl/tapl-peer.db'
     db.connect(peer).close()
     peer_before = peer.read_bytes()

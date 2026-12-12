@@ -54,7 +54,7 @@ MCP initialization delivers a short entry gate. Before non-trivial or uncertain 
 
 `config` contains the settings needed for current execution: source path/existence, applicable client identity, `workflow.authoring_detail`, `behavior.profiles`, `recall.enabled`, and the active SubAgent setup/enable state. Completed, enabled delegation also includes the approved preference, strategy, model/effort allowlist, profiles and applicable Claude selection semantics. Disabled or pending delegation returns only the flags, identity and guidance needed for that state. The saved `available_models` catalog, search settings and Viewer settings are omitted. Actual selections and preferences appear once in structured settings; policy and guidance supply the common rules and procedures. There is no config-detail option. Use [user settings](#user-settings), `taplctl config get`, or `taplctl doctor` for full administrative settings.
 
-`workflow_policy` includes each selected behavior feature once, with all ten selected by default. Effective IDs are returned as `config.behavior.profiles`. Selection or delivered-content changes invalidate its revision; `[]` preserves the base policy. See [behavior profiles](../guides/configuration.md#behavior-instruction-profiles) for legacy migration, hook reminders and context limits.
+In `config.behavior`, `profiles` lists effective IDs, `delivery` is `adaptive` or `full`, `expanded` lists modules sent in full, `versions` maps selected IDs to their versions, and `revision` identifies the behavior text shared with the hook. Optional `custom` reports `personal` as `active` or `invalid` and `repository` as `approved`, `unapproved` or `invalid`. Custom instruction text appears only in `workflow_policy`. If a work type change within the same RUN and mode changes built-in variants, the write receipt includes `behavior_update`. Only with the complete policy retained and a matching `config.behavior.revision` and `previous_revision`, replace the listed `modules` and update `expanded` and `revision`. Retire the old `policy_revision`. If context is incomplete, revisions differ or `policy_refresh_required` is true, reload without `known_policy_revision`. See [configuration and trust](../guides/configuration.md#personal-and-workspace-instructions).
 
 A `policy_revision` covers the exact delivered policy, guidance, execution settings and `authoring_policy`. Changes to that bundle, including RUN mode, invalidate its revision; unrelated search, Viewer or saved-catalog-only changes do not while the delivered source path/existence and client identity stay the same. Send `known_policy_revision` only while the complete bundle for that revision remains in current context. A new revision returned in a write receipt alone does not mean its full policy was loaded. A matching revision omits unchanged policy fields but still returns fresh state/recommendations and requested catalog comparisons. A complete comparison that finds model changes resends the current bundle with the delta so preference review is self-contained. Unknown revisions or changed content return the full execution-policy bundle. A recorded Codex `PostCompact` event invalidates the previous revision for that session. Omit the revision in a new session, after compaction, or whenever retention is uncertain. It is neither a state cache nor approval evidence.
 
@@ -83,7 +83,7 @@ Search, lists, and recall read multiple databases in the working folder. Preserv
 | Tool | Required arguments | Optional arguments and behavior |
 | --- | --- | --- |
 | `tapl_get_run` | `run_id` (1–256 characters) | Optional `source_db`. Reads the exact active/archived RUN, items, task counts and execution metadata; does not follow its owner's newer RUN. Includes `readonly` and source provenance. |
-| `tapl_list_records` | None | `query=""` (0–500 characters), `scope="all"` or `"run"`, optional `run_id`, `source_db`, `offset=0` (0–1,000,000), `limit=50` (1–50). Run scope requires an exact RUN ID; all scope federates sources. Returns literal title/body/stable-ID matches, full filtered totals, per-RUN counts and source errors. |
+| `tapl_list_records` | None | `query=""` (0–500 characters), `scope="all"` or `"run"`, optional `run_id`, `source_db`, `offset=0` (0–1,000,000), `limit=50` (1–50). Run scope requires an exact RUN ID; all scope federates sources. Returns literal title/body/stable-ID matches, full filtered totals, per-RUN counts and source errors. With `compact=true` (default `false`), `runs` covers only the page or selected RUN. Request summaries are capped at 160 characters. The response omits `result_summary` and the separate `active_runs` inventory. |
 | `tapl_search_history` | `query` (1–500 characters) | `limit` (1–50; configuration default when omitted). Searches active/archived originals. |
 | `tapl_get_item` | `item_id` (positive integer) | Optional `source_db` (exact source filename; omission selects local). `compact=false`. Reads a plan/task/finding. Compact mode omits generated body only when exactly reconstructible from canonical fields; custom/raw bodies and findings remain intact. |
 | `tapl_list_archives` | None | `limit` (1–100). Lists recent archives. |
@@ -159,8 +159,8 @@ When the browser Viewer is ready, a successful `tapl_summarize_run` includes `vi
 | `tapl_add_finding` | `title` | `source=""`, `finding=""`, `impact=""`, `related_ids=""`. Record decision-relevant evidence and source. |
 | `tapl_approve_execution` | `prompt` | `source="explicit_user"` or `"request_user_input"`. For `request_user_input`, pass the `approval_scope` captured before asking. |
 | `tapl_reject_execution` | `prompt` | Same `source` values; preserves the explicit rejection. |
-| `tapl_finish_run` | `result` | `expected_run_id`, `memory_candidates`, `memory_uses`, `memory_review`; see completion below. |
-| `tapl_finish_archive` | `slug` (1–120 characters) | `summary=""` (at most 2000 characters). After task/batch settlement and completion review. |
+| `tapl_finish_run` | `result`, `expected_run_id` | `memory_candidates`, `memory_uses`, `memory_review`; see completion below. |
+| `tapl_finish_archive` | `expected_run_id`, `slug` (1–120 characters) | `summary=""` (at most 2000 characters). After task/batch settlement and completion review. |
 | `tapl_discard_run` | `run_id`, `confirmed`, `confirmation_run_id`, `session_id` | Optional `source_db` (exact source filename; omission selects local). All required; see confirmed discard below. |
 
 `work_type`: `answer`, `investigation`, `analysis`, `planning`, `implementation`, `mixed`. `workflow_mode`: `fast`, `standard`, `strict`. TAPL derives `record_mode`; only Fast non-durable answer/investigation/analysis/planning can be lightweight. Durable or Standard/Strict work uses plans/tasks. Different topics normally receive distinct PLANs in one RUN, not separate RUNs.
@@ -177,14 +177,16 @@ When execution is still undecided, use `state_summary.execution_confirmation` fr
 | --- | --- | --- |
 | `tapl_create_task` | `task_id`, `title`, `spec_id`, `goal`, `action`, `verification` | `execution_mode="sequential"`, `executor_kind="main"`, `parallel_group`, `owned_paths`, `depends_on`, `custom_fields`. Creates Pending work. |
 | `tapl_start_task` | `task_id` | `custom_fields`. Starts dependency-ready sequential work. |
-| `tapl_dispatch_tasks` | `task_ids` (at least two) | `batch_id`, `failure_policy="continue"`, `execution_metadata`. Atomic parallel dispatch; returns execution manifest. |
+| `tapl_dispatch_tasks` | `task_ids` (at least two), `execution_metadata` for new batches | `batch_id`, `failure_policy="continue"`. Atomic parallel dispatch; returns execution manifest. |
 | `tapl_complete_task` | `task_id`, `verification`, `result` | `execution_id`, `custom_fields`. Complete after implementation and verification. |
 | `tapl_block_task` | `task_id`, `blocker`, `next_action` | `execution_id`, `verification`, `custom_fields`. Preserves concrete blocker and next action. |
 | `tapl_skip_task` | `task_id`, `result` | `execution_id`, `custom_fields`. Records intentional omission reason. |
 | `tapl_cancel_batch` | `batch_id`, `reason` | `block_tasks=true`; false returns tasks to Pending. Cancels active executions. |
 | `tapl_recover_batch` | `batch_id`, `reason` | Returns interrupted active tasks to Pending for safe retry. |
 
-Parallel tasks require `execution_mode="parallel"`, `executor_kind="subagent"`, the same plan and nonempty `parallel_group`, completed dependencies, exclusive non-overlapping `owned_paths`, and execution approval. Root dispatches atomically, checks each stored `SubAgent Model`, then spawns actual agents. `execution_metadata` maps task IDs to runtime selection objects, including a complete `model`/`reasoning_effort` pair and rationale when selected. For Claude Code, record `reasoning_effort=""` when unspecified and `model="inherit"` for confirmed host-controlled selection; omit the corresponding native Agent parameters. Root alone writes TAPL state and settles each task with its exact manifest **`execution_id`**. On interruption/spawn failure, recover or cancel the batch before retrying. A stable `batch_id` supports idempotent retry for the same RUN/task set; it is not a way to reuse a different batch.
+Task content, search index, timing and dependencies commit together. Missing or cyclic dependencies roll back the entire change. Use `tapl_create_task` to revise only Pending or Blocked tasks. Finish earlier work before starting a sequential task. Once a blocker clears, resume with `tapl_start_task`. Completion requires an In Progress task started under the current approval and nonblank verification and result.
+
+Parallel tasks require `execution_mode="parallel"`, `executor_kind="subagent"`, the same plan and nonempty `parallel_group`, completed dependencies, exclusive non-overlapping `owned_paths`, and execution approval. Root dispatches atomically, checks each stored `SubAgent Model`, then spawns actual agents. `execution_metadata` maps task IDs to runtime selection objects, including an allowed `model`/`reasoning_effort` pair for each task and the selection rationale. For Claude Code, record `reasoning_effort=""` when unspecified and `model="inherit"` for confirmed host-controlled selection; omit the corresponding native Agent parameters. Root alone writes TAPL state and settles each task with its exact manifest **`execution_id`**. On interruption/spawn failure, recover or cancel the batch before retrying. A stable `batch_id` supports idempotent retry for the same RUN/task set; it is not a way to reuse a different batch.
 
 After a successful start or dispatch, the agent emits one localized TASK notice when execution begins and another when verification begins. A retry of the same start or dispatch does not repeat the notice.
 
@@ -250,6 +252,7 @@ await call("tapl_finish_run", {
 });
 // Inspect the returned memory review; resolve outstanding failures first.
 await call("tapl_finish_archive", {
+  expected_run_id: run.active_run.id,
   slug: "2026-10-30-cli-example", summary: "CLI examples aligned and verified."
 });
 ```
@@ -258,7 +261,7 @@ await call("tapl_finish_archive", {
 
 ## Completion and memory arguments
 
-`tapl_finish_run` saves the verified result before a separate archive call. All actionable tasks and active batches must be settled. With any memory arguments, `expected_run_id` must identify the active RUN.
+`tapl_finish_run` saves the verified result before a separate archive call. All actionable tasks and active batches must be settled. Both calls require the original RUN's `expected_run_id` regardless of memory settings. Update existing clients to send this field on both requests and reconnect to refresh the MCP schema. Keep the same ID on retries. A previously archived RUN or one belonging to another session returns `stale_run`. Inspect the original ID with `tapl_get_run`. The receipt identifies the archived RUN as `archive.run_id` and any successor as `next_active_run.id`.
 
 - `memory_candidates`: at most two objects. Each has `slot` (1 or 2), `cue` (3–5 distinct entries), `note` (1–240 characters), `source_run_id`, optional positive `source_item_id`, and optional `replaces_memory_id`. Capture only verified lessons with recurring cues that reduce future exploration. Candidates imply capture.
 - `memory_uses`: at most 50 objects with `memory_id`, optional `source_db`, positive `revision`, Boolean `source_checked`, and `usage` (1–500 characters). Include only actual use after original-source verification.

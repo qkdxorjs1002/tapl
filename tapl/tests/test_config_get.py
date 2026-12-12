@@ -40,7 +40,7 @@ class ConfigGetTests(unittest.TestCase):
             self.assertFalse(payload["exists"])
             self.assertIsNone(payload["key"])
             self.assertEqual(set(payload["value"]), {"search", "viewer", "recall", "subagents", "workflow", "behavior"})
-            self.assertEqual(payload["value"]["behavior"], {"profiles": list(behavior.DEFAULT_PROFILES)})
+            self.assertEqual(payload["value"]["behavior"], {"profiles": list(behavior.DEFAULT_PROFILES), "delivery": "adaptive"})
             self.assertEqual(payload["value"]["search"]["mode"], config.DEFAULT_SEARCH_MODE)
             self.assertEqual(payload["value"]["search"]["model"], "koen-e5-tiny-int8")
             self.assertIsNone(payload["value"]["subagents"]["available_models"])

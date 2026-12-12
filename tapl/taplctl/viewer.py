@@ -232,8 +232,8 @@ class NativeJsonRunner:
                 offset, limit = int(options.get("--offset", "0")), int(options.get("--limit", "50"))
                 if run_id and conn.execute("SELECT 1 FROM workflow_runs WHERE id=?", (run_id,)).fetchone() is None:
                     raise ViewerError("RUN not found.")
-                result = db.record_library(conn, query=query, run_id=run_id, limit=offset + limit)
-                result["records"] = [{**record, "source_db": db_path.name} for record in result["records"][offset:offset + limit]]
+                result = db.record_library(conn, query=query, run_id=run_id, limit=limit, offset=offset, viewer_groups=True)
+                result["records"] = [{**record, "source_db": db_path.name} for record in result["records"]]
                 result["runs"] = [{**run, "source_db": db_path.name, "writable": False} for run in result["runs"]]
                 return {**result, "query": query, "scope": scope, "offset": offset, "limit": limit,
                         **({"run_id": run_id, "source_db": db_path.name} if run_id else {})}
@@ -310,10 +310,10 @@ class NativeJsonRunner:
                 if row is None:
                     raise ViewerError(f"RUN not found: {run_id}")
                 db.bind_session(conn, row["session_id"])
-            state = db.status_payload(conn, run_id=run_id, events_limit=events_limit)
+            state = db.status_payload(conn, run_id=run_id, events_limit=events_limit if include_events else 0)
             if run_id is None and not state["active_run"] and not db.connection_session_id(conn) and state["active_runs"]:
                 db.bind_session(conn, state["active_runs"][0]["session_id"])
-                state = db.status_payload(conn, events_limit=events_limit)
+                state = db.status_payload(conn, events_limit=events_limit if include_events else 0)
             run = state["active_run"] or {}
             state["authoring_policy"] = config.authoring_policy(
                 settings.workflow.authoring_detail, run.get("workflow_mode"),
@@ -844,7 +844,7 @@ class ViewerApplication:
                                            run_id=options.get("--run-id"),
                                            source_db=selected.name,
                                            offset=int(options.get("--offset", "0")),
-                                           limit=int(options.get("--limit", "50")))
+                                           limit=int(options.get("--limit", "50")), viewer_groups=True)
             if args[:2] == ["archive", "list"]:
                 limit = NativeJsonRunner._option(args, "--limit")
                 return reader.list_archives(limit=int(limit) if limit else None)

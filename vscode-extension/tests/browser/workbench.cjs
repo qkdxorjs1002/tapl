@@ -1,26 +1,16 @@
 const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, realpathSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { chromium } = require('@playwright/test');
 
 let server, browser, origin, python;
-const fixture = path.resolve(__dirname, '../fixtures/workbench.py');
+const { fixture, startViewer } = require('../fixtures/viewer.cjs');
 const workspace = realpathSync(mkdtempSync(path.join(tmpdir(), 'tapl-workbench-')));
 const secondWorkspace = path.join(workspace, 'second');
-async function startServer(extra = []) {
-  const process = spawn(python, [fixture, '--workspace', workspace, '--port', '0', ...extra], { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'] });
-  const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Viewer startup timed out')), 15000);
-    process.once('error', error => { clearTimeout(timer); reject(error); });
-    process.once('exit', code => { clearTimeout(timer); reject(new Error(`Viewer exited: ${code}`)); });
-    process.stdout.on('data', chunk => { const match = String(chunk).match(/tapl viewer: (http:\/\/\S+)/); if (match) { clearTimeout(timer); resolve(match[1]); } });
-    process.stderr.on('data', chunk => global.process.stderr.write(chunk));
-  });
-  return { process, url };
-}
+const startServer = extra => startViewer(python, workspace, extra, workspace);
 before(async () => {
   python = process.env.TAPL_PYTHON || path.resolve(__dirname, '../../../tapl/.venv/bin/python');
   const started = await startServer(); server = started.process; origin = started.url;
@@ -44,7 +34,7 @@ async function isolatedPage(options) {
   return page;
 }
 
-after(async () => { await browser?.close(); if (server) { const done = new Promise(resolve => server.once('exit', resolve)); server.kill(); await done; } rmSync(workspace, { recursive: true, force: true }); });
+after(async () => { await browser?.close(); if (server && server.exitCode === null && server.signalCode === null) { const done = new Promise(resolve => server.once('exit', resolve)); server.kill(); await done; } rmSync(workspace, { recursive: true, force: true }); });
 async function shot(page, name) {
   const directory = process.env.TAPL_SCREENSHOT_DIR;
   if (directory) { mkdirSync(directory, { recursive: true }); await page.screenshot({ path: path.join(directory, `${name}.png`), animations: 'disabled' }); }
@@ -167,10 +157,15 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await page.mouse.move(1400, 30); await page.waitForTimeout(650);
     assert.equal(await page.locator('.wb-topbar .wb-language-menu').count(), 0);
     await assertSettingsFields(page);
+    const delivery = page.getByRole('combobox', { name: '행동 지시 상세 수준' });
+    assert.equal(await delivery.inputValue(), 'adaptive');
+    assert.deepEqual(await delivery.locator('option').allTextContents(), ['자동 조절', '전문']);
     await page.locator('[id="setting-viewer.language"]').selectOption('en');
     await page.locator('.wb-settings-savebar button[type=submit]').click();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
     const field = key => page.locator(`[id="setting-${key}"]`);
+    await field('behavior.profiles-verification').uncheck();
+    await page.getByRole('combobox', { name: 'Instruction detail' }).selectOption({ label: 'Full' });
     await field('workflow.authoring_detail').selectOption('normal');
     await field('recall.enabled').uncheck();
     await field('search.mode').selectOption('bm25');
@@ -200,6 +195,8 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await page.locator('.wb-settings-savebar button[type=submit]').click();
     await page.getByText('Configuration saved.', { exact: true }).waitFor();
     const saved = readSettings();
+    assert.equal(saved.values['behavior.delivery'], 'full');
+    assert.deepEqual(saved.values['behavior.profiles'], saved.defaults['behavior.profiles'].filter(id => id !== 'verification'));
     assert.equal(saved.values['search.max_results'], 27);
     assert.equal(saved.values['recall.enabled'], false);
     assert.deepEqual(saved.values['subagents.models'], { 'qa-model.with.dot': ['high'] });
@@ -218,6 +215,8 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await page.reload(); await page.locator('.wb-run-mindmap').waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
     await page.locator('[data-wb-focus="nav:settings"]').click(); await field('search.max_results').waitFor();
+    assert.equal(await delivery.inputValue(), 'adaptive');
+    assert.equal(await field('behavior.profiles-verification').isChecked(), true);
     assert.equal(await field('search.max_results').inputValue(), '12');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -874,9 +873,9 @@ from contextlib import closing
 from pathlib import Path
 from taplctl import db
 with closing(db.connect(Path(sys.argv[1]), session_id=sys.argv[2])) as conn:
-    db.upsert_task(conn, task_id='TASK-001', title='Final archived task', status='Completed',
+    task = db.upsert_task(conn, task_id='TASK-001', title='Final archived task', status='Completed',
                    execution_mode='sequential', executor_kind='main')
-    db.archive_active_run(conn, slug=sys.argv[3], memory_review_enabled=False)
+    db.archive_active_run(conn, expected_run_id=task["run_id"], slug=sys.argv[3], memory_review_enabled=False)
 `, owner, slug);
   const startRun = summary => mutate(`
 import sys
@@ -1973,14 +1972,17 @@ test('RUN follows executing TASK and PLAN context with resistant gestures, refre
   });
   const map = page.locator('.wb-run-mindmap'), toggle = page.locator('[data-wb-focus="mindmap-follow"]');
   const camera = () => map.locator('.wb-mm-world').evaluate(el => { const m = new DOMMatrix(getComputedStyle(el).transform); return { x: m.e, y: m.f, z: m.a }; });
-  const publish = async () => {
-    await page.evaluate(payload => window.postMessage({ ...payload, type: 'view:update' }, '*'), overview);
+  const projected = async () => {
     const expected = overview.view.status.tasks.filter(task => task.status === 'In Progress').map(task => `task:${task.id}`).sort();
     await page.waitForFunction(expected => {
       const actual = [...document.querySelectorAll('.wb-run-mindmap [data-kind=task] button[data-status="In Progress"]')]
         .map(node => node.dataset.wbFocus).sort();
       return JSON.stringify(actual) === JSON.stringify(expected);
     }, expected);
+  };
+  const publish = async () => {
+    await page.evaluate(payload => window.postMessage({ ...payload, type: 'view:update' }, '*'), overview);
+    await projected();
   };
   const centered = () => page.waitForFunction(() => {
     const map = document.querySelector('.wb-run-mindmap'), bounds = map.getBoundingClientRect();
@@ -2007,10 +2009,24 @@ test('RUN follows executing TASK and PLAN context with resistant gestures, refre
       && Math.abs((top + bottom - bounds.top - bounds.bottom) / 2) < 1
       && left >= bounds.left && right <= bounds.right && top >= bounds.top && bottom <= bounds.bottom;
   });
+  const focusedTask = async () => {
+    // Back can briefly show a centered fit of the previous snapshot before tracking resumes.
+    await map.waitFor();
+    await projected();
+    await centered();
+    await page.waitForFunction(async () => {
+      const world = document.querySelector('.wb-run-mindmap .wb-mm-world');
+      if (!world) return false;
+      const transform = getComputedStyle(world).transform;
+      if (new DOMMatrix(transform).a <= 1) return false;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      return world.isConnected && getComputedStyle(world).transform === transform;
+    });
+  };
   const enable = async () => { if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click(); await centered(); };
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto(origin); await map.waitFor(); await centered();
+    await page.goto(origin); await focusedTask();
     await shot(page, 'run-follow-task-plan');
     assert.ok((await camera()).z > 1, 'focused TASK and parent PLAN enlarge for readability');
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
@@ -2019,7 +2035,7 @@ test('RUN follows executing TASK and PLAN context with resistant gestures, refre
     const first = map.locator('[data-kind=task] button[data-status="In Progress"]');
     await first.hover(); assert.equal(await toggle.getAttribute('aria-pressed'), 'true', 'hover keeps following');
     await first.click(); await page.locator('.wb-record-page').waitFor();
-    await page.locator('.wb-back').click(); await map.waitFor(); await centered();
+    await page.locator('.wb-back').click(); await focusedTask();
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true', 'ordinary node navigation retains following');
     const box = await map.boundingBox(), x = box.x + box.width / 2, y = box.y + 40;
     const originCamera = await camera(), direction = originCamera.x > 0 ? -1 : 1;

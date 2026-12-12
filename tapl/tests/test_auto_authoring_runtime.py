@@ -45,7 +45,7 @@ def test_auto_mapping_reaches_all_runtime_surfaces(workspace, mode, effective):
     assert policy['config']['workflow']['authoring_detail'] == 'auto'
     assert policy['workflow_policy'] == prompt.mcp_server_instructions(
         subagents=app._settings().subagents, authoring_detail=effective,
-    ) + '\n\n' + behavior.instructions()
+    ) + '\n\n' + behavior.compose(workflow_mode=mode, work_type="analysis").text
     with app._connection() as conn:
         startup = hooks.handle_event(conn, event='SessionStart', mode='enforce', tool=None,
                                      payload={}, tapl_settings=app._settings())
@@ -251,8 +251,9 @@ def test_actual_mcp_split_and_queue_activation_refresh_policy(workspace, detail)
             assert split['recommendations'][0]['tool'] == 'tapl_get_next'
             strict = await call('tapl_get_next', known_policy_revision=before['policy_revision'])
             assert not strict['policy_unchanged']
-            await call('tapl_finish_run', result='Contract reviewed')
-            archived = await call('tapl_finish_archive', slug='reviewed-contract')
+            first_id = split['active_run']['id']
+            await call('tapl_finish_run', expected_run_id=first_id, result='Contract reviewed')
+            archived = await call('tapl_finish_archive', expected_run_id=first_id, slug='reviewed-contract')
             assert archived['policy_refresh_required']
             assert archived['authoring_policy'] == expected(detail, 'fast')
             assert archived['recommendations'][0]['name'] == 'refresh-authoring-policy'
@@ -274,7 +275,7 @@ def test_stop_auto_archive_reports_current_policy_and_refresh(workspace, has_chi
         ])
     else:
         app.summarize_run('Answer question', work_type='answer', workflow_mode='fast')
-    app.finish_run('Answered')
+    app.finish_run('Answered', expected_run_id=app.get_status()['active_run']['id'])
     with app._connection() as conn:
         result = hooks.handle_event(conn, event='Stop', mode='enforce', tool=None,
                                     payload={}, tapl_settings=app._settings())
@@ -292,12 +293,13 @@ def test_archive_refresh_survives_next_action_failure(workspace):
         {'key': 'first', 'summary': 'First review', 'work_type': 'analysis', 'workflow_mode': 'standard'},
         {'key': 'second', 'summary': 'Second review', 'work_type': 'analysis', 'workflow_mode': 'strict'},
     ])
-    app.finish_run('First review complete')
+    first_id = app.get_status()['active_run']['id']
+    app.finish_run('First review complete', expected_run_id=first_id)
 
     async def exercise():
         with mock.patch.object(app, 'get_next_actions', side_effect=RuntimeError('lookup unavailable')):
             result = await mcp_server.call_application_write(
-                app, app.finish_archive, 'first-review', operation='archive_finish', session_id='owner',
+                app, app.finish_archive, 'first-review', expected_run_id=first_id, operation='archive_finish', session_id='owner',
             )
         assert result['ok'] and result['policy_refresh_required']
         assert result['authoring_policy'] == expected('auto', 'strict')

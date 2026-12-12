@@ -44,12 +44,13 @@ taplctl config get
 
 | 증상 | 확인과 해결 |
 | --- | --- |
-| 의미 검색이 BM25로 대체됨 | 적용 검색 설정과 선택적 의미 검색 의존성을 확인합니다. 인덱싱·provider 확인은 [검색](search.ko.md)을 보세요. 전문 검색에는 semantic extra가 필요하지 않습니다. |
+| 의미 검색이 BM25로 대체됨 | `taplctl doctor`와 `taplctl reindex --dry-run --json`을 실행합니다. 의존성이 없으면 [설치 프로그램](../getting-started/installation.ko.md)을 다시 실행하세요. 모델 다운로드 연결과 캐시 권한을 확인한 뒤 `taplctl reindex`로 대기 중인 기록을 처리하세요. [검색](search.ko.md)을 참고하세요. |
 | Windows에서 `searchd`를 쓸 수 없음 | 선택 의존성을 갖춘 로컬 의미 검색 provider나 BM25를 사용합니다. 데몬은 Unix 소켓이 필요합니다. |
 | MCP에서 현재 작업이 보이지 않음 | 모든 호출에 같은 hook `session_id`를 전달합니다. Codex에서 생략하면 격리된 legacy 범위를 선택합니다. Claude Code는 정확한 `claude-code:` hook 소유자가 필요하며 읽기에서도 생략을 거부합니다. MCP 전송 연결 자체는 대화 식별자가 아닙니다. |
 | 작업 시작·dispatch가 거부됨 | `tapl_get_next` 권고와 `tapl_validate_state` 오류를 확인합니다. 계획, 실행 승인, 완료된 의존 작업, 병렬 작업의 겹치지 않는 소유 경로를 확인합니다. |
 | 병렬 작업 완료에서 실행이 거부됨 | 활성 dispatch manifest가 반환한 정확한 `execution_id`를 사용합니다. 중단 후에는 원래 배치를 복구하거나 취소한 뒤 재시도합니다. |
-| 종료 시 `review_required` 반환 | 활성 RUN의 메모리 검토를 완료한 뒤 별도로 아카이브합니다. 메모리 인자와 함께 `expected_run_id`를 사용합니다. [연상 메모리](memory.ko.md)를 보세요. |
+| 종료 시 `review_required` 반환 | 활성 RUN의 메모리 검토를 완료한 뒤 별도로 아카이브합니다. 두 호출에 같은 `expected_run_id`를 사용합니다. [연상 메모리](memory.ko.md)를 참고하세요. |
+| 완료 또는 보관 시 `stale_run` 반환 | `tapl_get_run`으로 원래 RUN을 조회합니다. 재시도해도 원래 ID를 유지하세요. 이전 MCP 클라이언트는 두 호출에 필수 `expected_run_id`를 추가한 뒤 다시 연결하세요. [MCP 참조](../reference/mcp.ko.md)를 참고하세요. |
 | 메모리 수정에서 revision 충돌 | 현재 메모리를 읽고 바뀐 내용을 검토한 뒤 명시적 사용자 요청 범위에서 현재 `expected_revision`을 사용합니다. |
 
 수명주기 오류를 DB 삭제나 다른 세션 식별자 사용으로 우회하지 마세요. 작업에 구체적 차단 사유와 다음 행동을 유지합니다. 유효한 전이는 [워크플로](../concepts/workflow.ko.md)와 [MCP 참조](../reference/mcp.ko.md)를 참고하세요.

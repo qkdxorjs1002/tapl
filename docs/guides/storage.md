@@ -59,7 +59,9 @@ Peer memory updates and deletion are rejected. Include `source_db` in finish-tim
 
 ## Compacting hook events
 
-TAPL stores the event row, session and RUN IDs, tool name, time, and diagnostic message for ordinary Codex and Claude Code hooks. For `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Stop`, `UserPromptSubmit`, and `PostCompact`, it stores an empty JSON object. `SessionStart` also keeps `source` when supplied so TAPL can recognize a session starting after context compaction. The hook still uses its full input while it runs.
+The workflow DB retains approval, compaction, root prompt and archive evidence. The JSON for `UserPromptSubmit` keeps only a SHA-256 digest of the turn ID when provided. `SessionStart` retains only the supplied `source`. `PostCompact` and `Stop` use empty JSON objects. Diagnostic messages and archive summaries can be stored separately.
+
+`PreToolUse`, `PostToolUse`, `PermissionRequest` and unassigned Stop events go to `~/.tapl/observations.sqlite3`. This private log keeps the latest 2,048 events overall and excludes tool inputs and outputs. Viewer and MCP recent events merge records for the same DB path, session and selected RUN. An unavailable log does not affect approval decisions. Existing events stay in their original databases.
 
 From the workspace containing the local installation's database, preview and then apply cleanup to older archived hook payloads:
 
@@ -80,7 +82,7 @@ See the [compact-events CLI reference](../reference/cli.md#compact-events).
 
 Discovery reads local files. Git tracking depends on the repository. To transfer history, stop its writers or create a consistent SQLite backup that includes any committed records in the WAL. Using the same installation identity in multiple clones can produce changes to the same database filename and cause binary merge conflicts.
 
-When a work-product commit is authorized, the agent commits the work product first. It records the RUN result with `tapl_finish_run` and waits for `tapl_finish_archive` to succeed. It checks the local database path with `git check-ignore --quiet --no-index -- <db-path>` and proceeds only if the check reports no ignore match (exit code 1). This applies even when Git already tracks the database. The agent stages a fresh SQLite snapshot that includes the archive, commits only the changed database path, and verifies that commit. Other staged changes are preserved. The same archive and ignore checks apply when you explicitly request a database-only commit. An `enforce` hook can [block Git writes](../concepts/workflow.md#verification-and-closure) after the RUN closes.
+Keep the DB and exported files out of product commits. After archival, [`taplctl export-archive`](../reference/cli.md#export-archive) exports the entire local database containing the specified RUN's archive. The private diagnostic log is excluded. Review other RUNs, memories and any sensitive content before sharing. Users stage and commit workflow data manually. Ordinary Git writes retain their existing approval requirements.
 
 ## Related pages
 

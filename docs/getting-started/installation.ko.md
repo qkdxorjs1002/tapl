@@ -4,17 +4,23 @@
 
 플랫폼에 맞는 TAPL 실행 파일을 설치한 뒤 [Codex 또는 Claude Code에 연결](integrations.ko.md)합니다. 패키지 채널·클라이언트·사용자/저장소 연결 범위는 별개의 선택이며 두 클라이언트는 같은 실행 파일을 사용합니다. [Agent에게 설치와 연결을 맡길 수도 있습니다](integrations.ko.md#agent에게-tapl-설치-맡기기).
 
-현재 공개된 Claude Code 런타임은 Homebrew의 `taplctl-pre`, Windows의 `-Pre`, 아래 Linux의 릴리스 manifest를 선택해 설치합니다. 이 선택은 설치 패키지를 정하며, 이후 연결 명령으로 클라이언트를 선택합니다. Codex는 기본 안정 채널을 사용할 수 있습니다.
+Codex는 모든 플랫폼에서, Claude Code는 [Linux 독립형 설치](#linux)에서 기본 안정 채널을 사용하세요. Claude Code를 Homebrew로 설치할 때는 `taplctl-pre`, Windows에서 설치할 때는 `-Pre`로 최신 게시 릴리스를 선택하세요.
 
 ## 요구사항
 
 - `venv`를 포함한 Python 3.11 이상. Homebrew formula는 `python@3.12`를 사용합니다.
-- FTS5와 확장 로딩을 지원하는 SQLite.
+- FTS5를 지원하는 SQLite. 로컬 의미 검색에는 확장 로딩도 필요합니다.
 - Formula 설치에는 Homebrew, Linux 설치에는 `curl`.
 - Windows 설치에는 Windows 10/11과 PowerShell 5.1 이상 또는 PowerShell 7.
 - 선택 사항인 Viewer에는 브라우저, 확장에는 VS Code.
 
 TAPL wheel은 플랫폼 독립적이지만 의존성에는 호환 wheel이 필요합니다. 드문 아키텍처, 아주 새로운 Python 버전, Alpine 같은 musl 기반 Linux는 로컬 빌드 도구가 필요할 수 있습니다. 소스 개발은 `uv`를 사용합니다. [기여 안내](../development/contributing.ko.md)를 참고하세요.
+
+### 검색 자동 설정
+
+공식 설치 프로그램은 누락된 로컬 검색 의존성을 설치하고 SQLite 벡터 확장 로딩을 확인합니다. 선택한 `search.model`(기본값 `koen-e5-tiny-int8`)과 토크나이저를 Hugging Face의 고정 리비전에서 준비합니다. 없거나 손상된 파일만 받으며 두 파일의 SHA-256이 일치해야 사용합니다. 설치 시와 실행 시 같은 `TAPL_MODEL_CACHE`를 지정하면 캐시 위치를 변경할 수 있습니다.
+
+호환 패키지가 없거나 검색 설정이 실패하면 경고 후 기본 CLI와 전문 검색을 사용할 수 있습니다. 필수 파일 다운로드, wheel 무결성 검사와 기본 설치는 성공해야 합니다. 다시 시도하려면 설치 프로그램을 재실행하세요. 자동 색인과 수동 복구 방법은 [검색](../guides/search.ko.md)을 참고하세요.
 
 <a id="macos와-homebrew"></a>
 
@@ -38,7 +44,9 @@ brew install taplctl-pre
 
 두 formula 모두 `taplctl`, `tapl-mcp`, `tapl-hook`을 제공하므로 함께 설치할 수 없습니다. 전환 전에는 `brew uninstall taplctl`처럼 현재 formula를 제거하세요. Formula는 설치 시 PyPI에서 패키지를 해석하지 않고 릴리스에 고정된 wheel 묶음을 사용합니다.
 
-`taplctl`과 `taplctl-pre`는 macOS 14 이상 Apple Silicon과 glibc 2.28 이상 Linux x64·ARM64에 의미 검색 의존성을 기본 설치합니다. Intel Mac과 그보다 오래된 Linux에서는 전문 검색을 사용합니다. 기록의 첫 색인과 모델 선택은 [검색 안내](../guides/search.ko.md)를 참고하세요.
+두 formula는 macOS 14 이상 Apple Silicon과 glibc 2.28 이상 Linux x64·ARM64에서 의미 검색 패키지를 제공합니다. Intel Mac과 그보다 오래된 Linux에서는 전문 검색을 사용합니다. Homebrew가 설치 전에 선언된 리소스를 받는 단계에서 다운로드나 체크섬 검증에 실패하면 설치가 중단될 수 있습니다.
+
+모델은 업그레이드 후에도 `$(brew --prefix)/var/tapl/models`에 유지됩니다. Homebrew의 임시 홈에서 사용자 설정을 읽을 수 없으면 설치 직후 기본 모델을 준비합니다. `taplctl install user` 또는 `taplctl install repo`를 직접 실행하면 대상 설정으로 모델을 다시 확인합니다. 미리보기에서는 이 단계를 건너뜁니다.
 
 Homebrew에서 `taplctl-semantic`을 `taplctl`로 이전했습니다. 기존 Viewer 서비스가 실행 중이면 이전 전에 `brew services stop taplctl-semantic`으로 중지하세요.
 
@@ -53,26 +61,31 @@ Homebrew 이전은 TAPL 설정과 워크스페이스 DB를 보존합니다. View
 
 ## Linux
 
+Linux 독립형 설치 스크립트는 Codex와 Claude Code 모두 기본적으로 최신 안정판을 선택합니다.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh | sh
 ```
 
-독립 설치 스크립트는 기본적으로 최신 안정 릴리스를 선택합니다. Linux 독립 설치에서 의미 검색을 사용하려면 아래와 같이 설치하세요. 업데이트 시 선택이 유지됩니다.
+독립형 설치 프로그램은 실행할 때마다 관리 환경을 검사합니다. 패키지가 빠져 있으면 새 환경에 설치를 시도합니다. 선택 의존성과 모델 준비를 건너뛰려면 다음 명령을 사용하세요. 재설치와 업데이트에도 이 선택이 유지됩니다. 다시 켜려면 `TAPL_INSTALL_SEMANTIC=1`로 실행하세요.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh | TAPL_INSTALL_SEMANTIC=1 sh
+curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh | TAPL_INSTALL_SEMANTIC=0 sh
 ```
 
-공개된 Claude Code 런타임을 설치하려면 해당 릴리스 manifest를 지정합니다.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh -o /tmp/tapl-install.sh
-TAPL_INSTALL_MANIFEST_URL="https://github.com/qkdxorjs1002/tapl/releases/download/2.17.0-beta1/taplctl-install-manifest.json" sh /tmp/tapl-install.sh
-```
-
-Linux는 `TAPL_INSTALL_MANIFEST_URL`로 특정 릴리스를 선택하며 `-Pre` 옵션은 없습니다. 설치 스크립트에는 `curl`, `venv`를 포함한 Python 3.11 이상, 설치 디렉터리 쓰기 권한이 필요합니다. 기본 설치 위치는 `${XDG_DATA_HOME:-$HOME/.local/share}/tapl`, 명령 링크 위치는 `${XDG_BIN_HOME:-$HOME/.local/bin}`입니다.
+설치 스크립트에는 `curl`, `venv`를 포함한 Python 3.11 이상, 설치 디렉터리 쓰기 권한이 필요합니다. 기본 설치 위치는 `${XDG_DATA_HOME:-$HOME/.local/share}/tapl`, 명령 링크 위치는 `${XDG_BIN_HOME:-$HOME/.local/bin}`입니다.
 
 `TAPL_INSTALL_ROOT`와 `TAPL_BIN_DIR`로 위치를 지정할 수 있으며, 지정하지 않으면 해당 XDG 변수가 적용됩니다. 스크립트는 필요한 `PATH` export를 출력하지만 셸 시작 파일을 수정하거나 클라이언트를 연결하지 않습니다. 출력된 설정을 적용하고 필요하면 영구 설정한 뒤 [사용할 클라이언트를 연결](integrations.ko.md#연결-범위-선택)하세요.
+
+### 릴리스 고정과 안정 채널 복귀
+
+Linux 설치 스크립트에는 `-Pre` 옵션이 없습니다. 특정 릴리스에 고정하려는 경우에만 `TAG`를 공개된 taplctl 릴리스 태그로 바꾸고 해당 manifest URL을 `sh`에 전달하세요.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh | TAPL_INSTALL_MANIFEST_URL="https://github.com/qkdxorjs1002/tapl/releases/download/TAG/taplctl-install-manifest.json" sh
+```
+
+`taplctl update`는 저장된 manifest URL을 다시 사용하므로 고정한 릴리스만 확인합니다. 안정 채널로 돌아가려면 `unset TAPL_INSTALL_MANIFEST_URL`을 실행한 뒤 같은 설치 경로로 위의 Linux 기본 설치 명령을 다시 실행하세요. 설치된 버전이 안정판보다 최신이면 설치 스크립트가 버전과 고정 설정을 그대로 유지합니다. 안정판이 설치된 버전과 같거나 더 높아졌을 때 다시 실행하세요.
 
 ## Windows
 
@@ -106,24 +119,21 @@ install.cmd -Pre
 | --- | --- |
 | 없음 | 최신 안정 릴리스 |
 | `-Pre` | 프리릴리즈를 포함한 가장 최근 공개 릴리스. 더 최근 안정 릴리스가 선택될 수도 있음 |
-| `-Semantic` | 임베딩·벡터 의존성을 포함한 최신 안정 릴리스 |
-| `-Pre -Semantic` | 시맨틱 의존성을 포함한 가장 최근 공개 릴리스 |
 | `-Version TAG` | 정확히 지정한 릴리스 태그 |
-| `-Version TAG -Semantic` | 시맨틱 의존성을 포함한 지정 릴리스 |
 
 `-Pre`와 `-Version`은 함께 사용할 수 없습니다. 태그는 `x.y.z` 또는 `x.y.z-(alpha|beta|rc)N` 형식이며 예로 `2.14.0-beta1`이 있습니다. 아래 `TAG`를 실제 릴리스 태그로 바꾸세요.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Pre -Semantic
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Pre
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Version TAG
 ```
 
 ```bat
-install.cmd -Pre -Semantic
+install.cmd -Pre
 install.cmd -Version TAG
 ```
 
-Windows x64에서는 설치 시 `-Semantic`을 선택해 로컬 의미 검색을 사용할 수 있습니다. Windows ARM64용 네이티브 `sqlite-vec` wheel은 아직 제공되지 않습니다. Unix 소켓을 쓰는 `searchd` 데몬은 Windows에서 사용할 수 없으며, 전문 검색에는 필요하지 않습니다. [검색 안내](../guides/search.ko.md)를 참고하세요.
+현재 Windows 설치 프로그램은 로컬 검색을 자동으로 설정합니다. `-Semantic`은 이전 릴리스 설치 프로그램과의 호환을 위해 유지합니다. Windows ARM64용 네이티브 `sqlite-vec` wheel은 아직 제공되지 않습니다. Unix 소켓을 쓰는 `searchd` 데몬은 Windows에서 사용할 수 없습니다. x64의 로컬 검색과 전문 검색은 데몬 없이 동작합니다.
 
 ### Windows 실행 파일 재설치·제거
 
@@ -151,7 +161,9 @@ taplctl update --check
 taplctl update
 ```
 
-Updater는 관리 설치 메타데이터를 확인하고 manifest와 wheel SHA-256을 검증합니다. Windows 업데이트는 안정·프리릴리즈·고정 채널과 시맨틱 옵션을 보존합니다. 고정 채널은 기록된 릴리스 manifest를 계속 사용합니다. 선택을 바꾸려면 Windows 진입 스크립트를 사용하세요. `TAPL_INSTALL_MANIFEST_URL`은 manifest 선택을 덮어씁니다.
+업데이터는 관리 설치 메타데이터를 확인하고 manifest와 wheel SHA-256을 검증합니다. 새 릴리스를 설치할 때는 Linux에서 명시적으로 제외한 경우를 빼고 과거에 기본 기능만 설치한 환경에서도 검색 설정을 다시 시도합니다. 검색 설정 실패 시 업데이트 결과에 `warning`이 표시됩니다. `--check`를 사용하거나 최신 버전이면 패키지나 모델을 설치하지 않습니다.
+
+Windows 업데이트는 채널을 유지합니다. 고정 채널은 기록된 릴리스 manifest를 계속 사용합니다. 채널을 변경하려면 Windows 진입 스크립트를 사용하세요. `TAPL_INSTALL_MANIFEST_URL`은 manifest 선택을 덮어씁니다.
 
 Homebrew는 설치한 formula를 갱신합니다.
 
@@ -163,7 +175,7 @@ brew upgrade taplctl
 
 `taplctl update`는 Homebrew나 소스 체크아웃을 갱신하지 않습니다. Homebrew 업그레이드·재설치 중 Viewer 서비스가 이미 실행 중인 경우에만 재시작을 시도합니다. 신규 설치나 중지된 서비스는 중지 상태를 유지하며, 수동으로 시작한 MCP stdio와 `searchd` 프로세스는 재시작하지 않습니다. `taplctl viewer status`를 지원하지 않는 버전에서 업그레이드할 때는 [Viewer 서비스 전환 절차](../guides/viewer.ko.md#homebrew-서비스로-실행)를 참고하세요.
 
-독립 설치에서 `taplctl update`가 새 릴리스를 활성화하면 현재 작업 공간의 호환되지 않는 로컬 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. Homebrew 업그레이드 후에는 Viewer에서 작업 공간을 처음 열거나 해당 작업 공간에서 MCP를 시작할 때 확인합니다. 조건과 수동 색인 명령은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
+첫 색인 자동 생성, 증분 갱신과 수동 확인 방법은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 
 기존에 연결한 Codex·Claude Code 범위는 MCP 시작과 hook 진입 시 버전이나 배포 템플릿 변경을 감지해 자동 갱신합니다. 설정과 hook 모드를 보존하고 누락 기본값을 병합하며 알려진 구형 키를 정리합니다. 업데이트 뒤 보통 `taplctl install`을 다시 실행할 필요는 없습니다. 호스트 설정을 다시 읽도록 사용 중인 코딩 클라이언트를 재시작하세요. [자동 갱신 범위](integrations.ko.md#자동-갱신)를 참고하세요.
 

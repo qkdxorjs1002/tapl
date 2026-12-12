@@ -103,6 +103,43 @@ def indexed_db(tmp_path, monkeypatch):
         conn.close()
 
 
+def test_refresh_reuses_intact_vectors_and_repairs_changes_and_deletions(indexed_db, monkeypatch):
+    _, conn = indexed_db
+    calls = []
+
+    class RecordingModel:
+        def encode(self, texts, *, query):
+            calls.append(texts)
+            return [VECTOR] * len(texts)
+
+    monkeypatch.setattr(embeddings, "_local_model", lambda *_: RecordingModel())
+    before = conn.total_changes
+    assert embeddings.reindex(conn)["encoded"] == 0
+    assert conn.total_changes == before and not calls
+    conn.execute("""INSERT INTO items(id,run_id,stable_id,kind,title,created_at,updated_at)
+                    VALUES(2,'w','TASK-001','task','added','now','now')""")
+    conn.commit()
+    preview = embeddings.reindex(conn, dry_run=True)
+    assert (preview["pending"], preview["reusable"]) == (1, 1)
+    assert not calls
+    assert embeddings.reindex(conn)["encoded"] == 1
+    assert len(calls[0]) == 1 and "added" in calls[0][0]
+    conn.execute("UPDATE items SET title='changed' WHERE id=1")
+    conn.commit()
+    assert embeddings.reindex(conn)["encoded"] == 1
+    assert len(calls[1]) == 1 and "changed" in calls[1][0]
+    conn.execute("DELETE FROM item_embeddings_onnx WHERE rowid=2")
+    conn.commit()
+    assert embeddings.reindex(conn, dry_run=True)["needs_reindex"]
+    assert embeddings.reindex(conn)["encoded"] == 1
+    conn.execute("DELETE FROM items WHERE id=1")
+    conn.commit()
+    refreshed = embeddings.reindex(conn)
+    assert refreshed["removed"] == 1 and refreshed["encoded"] == 0
+    assert [r[0] for r in conn.execute("SELECT rowid FROM item_embeddings_onnx")] == [2]
+    assert not embeddings.reindex(conn, dry_run=True)["needs_reindex"]
+
+
 def test_failed_rebuild_keeps_previous_vectors_metadata_and_jobs(indexed_db):
     path, conn = indexed_db
     # Fail after the replacement vectors have been inserted.

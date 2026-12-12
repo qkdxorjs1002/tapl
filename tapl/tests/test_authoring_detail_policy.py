@@ -28,7 +28,7 @@ def set_detail(root, detail):
 
 def populate(app):
     app.summarize_run("Update the handler", work_type="implementation", workflow_mode="standard")
-    app.apply_plan("PLAN-001", objective="Correct the handler", requirements_trace="REQ-001",
+    app.apply_plan("PLAN-001", status="Finalized", objective="Correct the handler", requirements_trace="REQ-001",
                    selected_approach="Update handler and focused tests", validation="Run focused tests")
     return app.create_task("TASK-001", "Update handler", "PLAN-001", "Correct output",
                            "Update handler and regression test", "Run focused tests")
@@ -141,7 +141,7 @@ def test_application_and_hooks_share_live_config_across_writes_and_task_lifecycl
                                verification="Focused regression tests passed")
     assert completed["plan_task_execute"]["ok"]
     assert "task_granularity_too_coarse" not in codes(completed["plan_task_execute"])
-    app.finish_run("Corrected and verified")
+    app.finish_run("Corrected and verified", expected_run_id=app.get_status()['active_run']['id'])
     with app._connection() as conn:
         stopped = hooks.handle_event(conn, event="Stop", mode="enforce", tool=None, payload={},
                                      tapl_settings=settings)

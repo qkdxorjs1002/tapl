@@ -54,7 +54,7 @@ MCP 초기화는 짧은 진입 안내를 제공합니다. 단순하지 않거나
 
 `config`에는 현재 실행에 필요한 설정만 포함합니다. 출처 경로·존재 여부, 해당 클라이언트 식별, `workflow.authoring_detail`, `behavior.profiles`, `recall.enabled`, 현재 SubAgent 설정 완료·활성화 상태를 제공합니다. 설정이 완료되고 위임이 활성화됐으면 승인된 선호·전략·모델/effort 허용 목록·프로필과 해당 Claude 선택 의미도 포함합니다. 비활성·설정 대기 상태에는 그 상태에 필요한 플래그·식별·지침만 반환합니다. 저장된 `available_models` 목록, 검색·Viewer 설정은 생략합니다. 실제 선택값과 선호는 구조화된 설정에 한 번만 두고 정책·지침은 공통 규칙과 절차를 제공합니다. 설정 상세도 선택 인자는 없습니다. 전체 관리 설정은 [사용자 설정](#사용자-설정), `taplctl config get`, `taplctl doctor`로 확인하세요.
 
-`workflow_policy`에는 선택한 행동 기능을 각각 한 번씩 포함하며 기본값은 10개 전체 선택입니다. 유효 ID는 `config.behavior.profiles`로 반환합니다. 선택이나 전달 본문이 바뀌면 revision을 갱신하며 `[]`는 기본 정책을 유지합니다. 이전 설정 전환·hook 안내·문맥 한계는 [행동 지시 프로필](../guides/configuration.ko.md#행동-지시-프로필)을 참고하세요.
+`config.behavior`의 `profiles`는 적용하는 기능, `delivery`는 `adaptive` 또는 `full`, `expanded`는 전문을 보낸 기능, `versions`는 적용한 기능별 버전, `revision`은 hook과 공유하는 행동 지침 식별값입니다. `custom`이 있으면 개인 파일(`personal`)은 `active` 또는 `invalid`, 저장소 파일(`repository`)은 `approved`, `unapproved` 또는 `invalid`로 표시합니다. 사용자 지침 원문은 `workflow_policy`에만 들어갑니다. 같은 RUN과 모드에서 작업 유형 변경으로 내장 지침이 바뀌면 쓰기 응답의 `behavior_update`가 달라진 모듈만 보냅니다. 전체 정책을 보존하고 `config.behavior.revision`이 `previous_revision`과 일치할 때만 `modules`의 해당 본문과 `expanded`, `revision`을 교체하세요. 기존 `policy_revision`은 다시 쓰지 않습니다. 문맥이 불완전하거나 식별값이 다르거나 `policy_refresh_required`가 참이면 `known_policy_revision` 없이 다시 조회하세요. [설정과 지침 승인](../guides/configuration.ko.md#개인-및-저장소-지침)을 참고하세요.
 
 `policy_revision`은 실제 전달한 정책·위임 지침·실행 설정과 `authoring_policy`의 정확한 내용을 나타냅니다. RUN 모드를 포함해 이 묶음이 바뀌면 revision이 달라지지만 전달된 출처 경로·존재 여부와 클라이언트 식별이 같고 무관한 검색·Viewer 설정이나 저장된 모델 목록만 바뀌면 유지합니다. 해당 revision의 전체 묶음이 현재 문맥에 남아 있을 때만 `known_policy_revision`을 전달합니다. 쓰기 응답에서 새 revision만 받았다고 전체 정책을 조회한 것은 아닙니다. 일치하면 바뀌지 않은 정책 필드를 생략하지만 상태·권고와 요청된 모델 목록 비교는 새로 반환합니다. 완전한 비교에서 모델 변경이 확인되면 선호 검토에 필요한 현재 묶음과 차이를 함께 다시 전달합니다. 모르는 revision이나 내용 변경 시 전체 실행 정책 묶음을 반환합니다. Codex `PostCompact` 이벤트가 기록되면 해당 세션의 이전 revision이 무효화됩니다. 새 세션, 문맥 압축 후, 내용 보존이 불확실할 때는 revision을 생략합니다. 상태 캐시나 승인 근거가 아닙니다.
 
@@ -83,7 +83,7 @@ RUN 요약·분할·아카이브 등으로 모드나 유효 상세도가 바뀌�
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |
 | `tapl_get_run` | `run_id` (1–256자) | 선택 `source_db`. 지정한 활성·아카이브 RUN, 항목, TASK 건수와 실행 메타데이터를 읽습니다. 같은 소유자의 새 RUN으로 따라가지 않습니다. `readonly`와 원본 정보를 포함합니다. |
-| `tapl_list_records` | 없음 | `query=""` (0–500자), `scope="all"` 또는 `"run"`, 선택 `run_id`, `source_db`, `offset=0` (0–1,000,000), `limit=50` (1–50). RUN 범위는 정확한 RUN ID가 필요하고 전체 범위는 원본을 통합합니다. 제목·본문·고정 ID 문자열 결과, 전체 필터 건수, RUN별 건수와 원본 오류를 반환합니다. |
+| `tapl_list_records` | 없음 | `query=""` (0–500자), `scope="all"` 또는 `"run"`, 선택 `run_id`, `source_db`, `offset=0` (0–1,000,000), `limit=50` (1–50). RUN 범위는 정확한 RUN ID가 필요하고 전체 범위는 원본을 통합합니다. 제목·본문·고정 ID 문자열 결과, 전체 필터 건수, RUN별 건수와 원본 오류를 반환합니다. `compact=false`가 기본입니다. `compact=true`는 현재 페이지 또는 지정한 RUN만 `runs`에 남기고 `request_summary`를 160자로 제한하며 `result_summary`와 별도 `active_runs` 목록을 생략합니다. |
 | `tapl_search_history` | `query` (1–500자) | `limit` (1–50, 생략 시 설정 기본값). 활성·아카이브 원본을 검색합니다. |
 | `tapl_get_item` | `item_id` (양의 정수) | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). `compact=false`. 계획·작업·발견 사항을 읽습니다. 축약 모드는 표준 필드로 정확히 복원할 수 있는 생성 본문만 생략하며 사용자 지정·raw 본문과 발견 사항은 보존합니다. |
 | `tapl_list_archives` | 없음 | `limit` (1–100). 최근 아카이브 목록. |
@@ -156,8 +156,8 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 | `tapl_add_finding` | `title` | `source=""`, `finding=""`, `impact=""`, `related_ids=""`. 판단에 필요한 근거와 출처를 기록합니다. |
 | `tapl_approve_execution` | `prompt` | `source="explicit_user"` 또는 `"request_user_input"`. `request_user_input`은 질문 전에 받은 `approval_scope`를 전달합니다. |
 | `tapl_reject_execution` | `prompt` | 같은 `source` 값. 명시적 거절을 보존합니다. |
-| `tapl_finish_run` | `result` | `expected_run_id`, `memory_candidates`, `memory_uses`, `memory_review`. 아래 완료 절차 참고. |
-| `tapl_finish_archive` | `slug` (1–120자) | `summary=""` (최대 2000자). 작업·배치 정리와 완료 검토 후 호출합니다. |
+| `tapl_finish_run` | `result`, `expected_run_id` | `memory_candidates`, `memory_uses`, `memory_review`. 아래 완료 절차 참고. |
+| `tapl_finish_archive` | `expected_run_id`, `slug` (1–120자) | `summary=""` (최대 2000자). 작업·배치 정리와 완료 검토 후 호출합니다. |
 | `tapl_discard_run` | `run_id`, `confirmed`, `confirmation_run_id`, `session_id` | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). 모두 필수이며 아래 확인된 폐기 참고. |
 
 `work_type`: `answer`, `investigation`, `analysis`, `planning`, `implementation`, `mixed`. `workflow_mode`: `fast`, `standard`, `strict`. TAPL이 `record_mode`를 계산합니다. Fast의 비영속 답변·조사·분석·계획만 lightweight가 될 수 있으며 영속 작업과 Standard/Strict 작업은 계획·작업을 사용합니다. 다른 주제는 보통 RUN을 나누지 않고 하나의 RUN 안에서 별도 PLAN을 만듭니다.
@@ -174,14 +174,16 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 | --- | --- | --- |
 | `tapl_create_task` | `task_id`, `title`, `spec_id`, `goal`, `action`, `verification` | `execution_mode="sequential"`, `executor_kind="main"`, `parallel_group`, `owned_paths`, `depends_on`, `custom_fields`. Pending 작업 생성. |
 | `tapl_start_task` | `task_id` | `custom_fields`. 의존성이 준비된 순차 작업 시작. |
-| `tapl_dispatch_tasks` | `task_ids` (최소 2개) | `batch_id`, `failure_policy="continue"`, `execution_metadata`. 원자적 병렬 dispatch 후 실행 manifest 반환. |
+| `tapl_dispatch_tasks` | `task_ids` (최소 2개), 새 배치마다 `execution_metadata` | `batch_id`, `failure_policy="continue"`. 원자적 병렬 dispatch 후 실행 manifest 반환. |
 | `tapl_complete_task` | `task_id`, `verification`, `result` | `execution_id`, `custom_fields`. 구현과 검증 후 완료. |
 | `tapl_block_task` | `task_id`, `blocker`, `next_action` | `execution_id`, `verification`, `custom_fields`. 구체적 차단 사유와 다음 행동 보존. |
 | `tapl_skip_task` | `task_id`, `result` | `execution_id`, `custom_fields`. 의도적 제외 사유 기록. |
 | `tapl_cancel_batch` | `batch_id`, `reason` | `block_tasks=true`; false이면 Pending으로 반환. 활성 실행 취소. |
 | `tapl_recover_batch` | `batch_id`, `reason` | 중단된 활성 작업을 안전한 재시도를 위해 Pending으로 반환. |
 
-병렬 작업은 `execution_mode="parallel"`, `executor_kind="subagent"`, 같은 계획과 비어 있지 않은 `parallel_group`, 완료된 의존 작업, 겹치지 않는 독점 `owned_paths`, 실행 승인이 필요합니다. Root가 원자적으로 dispatch하고 기록된 `SubAgent Model`을 확인한 뒤 실제 에이전트를 생성합니다. `execution_metadata`는 작업 ID별 런타임 선택 객체이며 모델을 선택하면 완전한 `model`/`reasoning_effort` 쌍과 근거를 포함합니다. Claude Code의 미지정 effort는 `reasoning_effort=""`, 확인받은 호스트 제어 선택은 `model="inherit"`로 기록하고 해당 native Agent 인자는 생략합니다. TAPL 상태 쓰기는 root만 담당하며 각 작업은 manifest의 정확한 **`execution_id`**로 정리합니다. 중단·생성 실패 시 기존 배치를 복구하거나 취소한 뒤 재시도합니다. 안정된 `batch_id`는 같은 RUN·작업 집합의 멱등 재시도에 사용하며 다른 배치를 재사용하는 수단이 아닙니다.
+작업 본문·검색 색인·시간·의존성은 함께 저장됩니다. 없는 작업을 참조하거나 순환 의존성을 만들면 전체 변경이 취소됩니다. `tapl_create_task`로 재설계할 수 있는 상태는 Pending과 Blocked입니다. 순차 작업은 앞선 작업을 마치고 시작하세요. Blocked 상태라면 원인을 해결한 뒤 `tapl_start_task`로 재개합니다. 완료하려면 현재 승인으로 시작한 In Progress 작업에 비어 있지 않은 검증 내용과 결과를 보내세요.
+
+병렬 작업은 `execution_mode="parallel"`, `executor_kind="subagent"`, 같은 계획과 비어 있지 않은 `parallel_group`, 완료된 의존 작업, 겹치지 않는 독점 `owned_paths`, 실행 승인이 필요합니다. Root가 원자적으로 dispatch하고 기록된 `SubAgent Model`을 확인한 뒤 실제 에이전트를 생성합니다. `execution_metadata`는 작업 ID별 런타임 선택 객체이며 각 작업에 허용된 `model`/`reasoning_effort` 쌍과 선택 근거를 포함합니다. Claude Code의 미지정 effort는 `reasoning_effort=""`, 확인받은 호스트 제어 선택은 `model="inherit"`로 기록하고 해당 native Agent 인자는 생략합니다. TAPL 상태 쓰기는 root만 담당하며 각 작업은 manifest의 정확한 **`execution_id`**로 정리합니다. 중단·생성 실패 시 기존 배치를 복구하거나 취소한 뒤 재시도합니다. 안정된 `batch_id`는 같은 RUN·작업 집합의 멱등 재시도에 사용하며 다른 배치를 재사용하는 수단이 아닙니다.
 
 시작 또는 dispatch에 성공한 뒤 실행과 검증에 들어갈 때 Agent가 단계별로 사용자 언어로 TASK 알림을 한 번씩 표시합니다. 같은 시작 또는 dispatch를 재시도해도 알림은 반복하지 않습니다.
 
@@ -247,6 +249,7 @@ await call("tapl_finish_run", {
 });
 // 반환된 메모리 검토를 확인하고 남은 실패를 먼저 해결합니다.
 await call("tapl_finish_archive", {
+  expected_run_id: run.active_run.id,
   slug: "2026-10-30-cli-example", summary: "CLI 예제를 현재 동작에 맞추고 검증했습니다."
 });
 ```
@@ -255,7 +258,7 @@ await call("tapl_finish_archive", {
 
 ## 완료와 메모리 인자
 
-`tapl_finish_run`은 검증한 결과를 저장하며 아카이브는 별도 호출입니다. 실행할 작업과 활성 배치를 모두 정리해야 합니다. 메모리 인자를 하나라도 사용하면 `expected_run_id`가 활성 RUN을 가리켜야 합니다.
+`tapl_finish_run`은 검증한 결과를 저장하며 아카이브는 별도 호출입니다. 실행할 작업과 활성 배치를 모두 정리해야 합니다. 두 호출 모두 처음 작업한 RUN의 `expected_run_id`가 필수입니다. 메모리 설정과 무관합니다. 기존 클라이언트는 두 요청에 이 필드를 추가하고 MCP 서버를 다시 연결해 스키마를 갱신하세요. 재시도에도 원래 ID를 유지합니다. 이미 보관됐거나 다른 세션의 RUN이면 `stale_run`으로 거절됩니다. 원래 ID로 `tapl_get_run`을 조회해 결과를 확인하세요. 보관 응답의 `archive.run_id`와 `next_active_run.id`는 서로 다른 대상을 가리킵니다.
 
 - `memory_candidates`: 최대 두 객체. `slot` (1 또는 2), `cue` (서로 다른 3–5개), `note` (1–240자), `source_run_id`, 선택적 양의 `source_item_id`, 선택적 `replaces_memory_id`를 가집니다. 반복 단서가 있고 향후 탐색을 줄이는 검증된 교훈만 캡처합니다. 후보가 있으면 capture로 간주합니다.
 - `memory_uses`: 최대 50개. `memory_id`, 선택적 `source_db`, 양의 `revision`, Boolean `source_checked`, `usage` (1–500자)를 가집니다. 원본을 확인한 뒤 실제 사용한 경우만 넣습니다.

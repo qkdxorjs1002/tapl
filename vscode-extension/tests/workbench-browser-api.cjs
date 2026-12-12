@@ -13,12 +13,15 @@ const records = { type: 'records', query: '50%_', scope: 'run', runId: 'past', s
   total: 65, records: [], runs: [], context: run.snapshot };
 const reply = view => ({ type: 'view:update', locale: 'en', layout: 'auto', workspace: '/work', capabilities: { associativeMemory: true, discardRun: true }, view });
 
-function harness(initial) {
+const historyKey = 'tapl.viewer.history.v1';
+
+function harness(initial, { history, installed = false } = {}) {
   const calls = [], messages = [], pending = [], timers = new Map();
   const storage = () => { const data = new Map(); return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }; };
   const localStorage = storage(), sessionStorage = storage();
   localStorage.setItem('tapl.viewer.workspace.v1', JSON.stringify('/work'));
   if (initial) sessionStorage.setItem('tapl.viewer.state.v1', JSON.stringify(initial));
+  if (history) sessionStorage.setItem(historyKey, JSON.stringify(history));
   let api, timerId = 0;
   const context = vm.createContext({ module: { exports: {} }, Error, localStorage, sessionStorage, navigator: { language: 'en' },
     document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
@@ -29,15 +32,72 @@ function harness(initial) {
     } },
     fetch(url, options) { calls.push({ url, request: JSON.parse(options.body) }); return new Promise((resolve, reject) => pending.push({ resolve, reject })); }
   });
+  if (installed) {
+    const channel = 'a'.repeat(32);
+    let receive;
+    context.window.addEventListener = (type, fn) => { if (type === 'message') receive = fn; };
+    context.document.querySelector = selector => ({ content: selector.includes('protocol') ? '1' : channel });
+    context.acquireVsCodeApi = () => ({
+      getState: () => initial, setState() {},
+      postMessage({ message, requestId }) {
+        calls.push({ request: message });
+        pending.push({ resolve: payload => receive({ data: { type: 'viewer:response', channel, requestId, payload } }) });
+      }
+    });
+  }
   vm.runInContext(output, context);
   api = context.module.exports.vscodeApi();
+  api.subscribe?.(data => context.window.dispatchEvent({ data }));
   async function resolve(payload) {
     assert.ok(pending.length);
-    pending.shift().resolve({ ok: true, async json() { return payload; } });
+    pending.shift().resolve(installed ? payload : { ok: true, async json() { return payload; } });
     await tick(); await tick();
   }
   return { api, calls, messages, pending, timers, resolve, sessionStorage };
 }
+
+async function assertBackHistory(h, previous) {
+  for (const view of [...previous].reverse()) {
+    h.api.postMessage({ command: 'back' });
+    const { request } = h.calls.at(-1);
+    assert.equal(request.command, 'refresh');
+    assert.equal(request.viewType, view.type);
+    assert.equal(request.runId, view.runId ?? view.snapshot.run.id);
+    assert.equal(request.source_db, records.source_db);
+    assert.equal(request.offset, view.offset);
+    await h.resolve(reply(view));
+  }
+  h.api.postMessage({ command: 'back' });
+  assert.equal(h.calls.at(-1).request.command, 'ready');
+}
+
+for (const installed of [false, true]) {
+  test(`${installed ? 'installed' : 'browser'} Viewer keeps only the latest 20 previous views`, async () => {
+    const h = harness(undefined, { installed });
+    h.api.postMessage({ command: 'ready' }); await h.resolve(reply(overview));
+    const views = [];
+    for (let i = 0; i < 12; i++) {
+      const runId = `past-${i}`, source_db = records.source_db;
+      const snapshot = { ...run.snapshot, run: { ...run.snapshot.run, id: runId } };
+      views.push({ type: 'run', snapshot }, { ...records, runId, context: snapshot });
+      h.api.postMessage({ command: 'openRun', runId, source_db }); await h.resolve(reply(views.at(-2)));
+      h.api.postMessage({ command: 'records', scope: 'run', runId, source_db }); await h.resolve(reply(views.at(-1)));
+    }
+    const previous = views.slice(-21, -1);
+    assert.deepEqual(JSON.parse(h.sessionStorage.getItem(historyKey)), installed ? null : previous);
+    await assertBackHistory(h, previous);
+  });
+}
+
+test('restoring history and opening the workspace chooser each retain only 20 previous views', async () => {
+  for (const choose of [false, true]) {
+    const history = Array.from({ length: choose ? 20 : 24 }, (_, offset) => ({ ...records, offset }));
+    const h = harness({ workspace: '/work', view: run }, { history });
+    h.api.postMessage({ command: 'ready' }); await h.resolve(reply(overview)); await h.resolve(reply(run));
+    if (choose) h.api.postMessage({ command: 'chooseWorkspace' });
+    await assertBackHistory(h, choose ? [...history.slice(1), run] : history.slice(-20));
+  }
+});
 
 test('browser exact routes preserve source/page and active owner across refresh/back', async () => {
   const h = harness();

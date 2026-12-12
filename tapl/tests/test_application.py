@@ -4,6 +4,8 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from taplctl import behavior, db, hooks, mcp_server, prompt, validation
 from taplctl.application import WorkflowApplication
 
@@ -47,6 +49,7 @@ def test_application_runs_sequential_workflow_without_cli_process() -> None:
             "state is complete",
             custom_fields={"owner": "mcp", "remove": "later"},
         )
+        app.record_approval(decision="approved", prompt="Execute", source="explicit_user")
         app.start_task("TASK-001")
         completed = app.settle_task(
             "TASK-001",
@@ -77,7 +80,7 @@ def test_next_policy_revision_requires_explicit_retention_and_keeps_actions_fres
         full = app.get_next()
         assert full["workflow_policy"] == (
             prompt.mcp_server_instructions(subagents=app._settings().subagents)
-            + "\n\n" + behavior.instructions()
+            + "\n\n" + behavior.compose().text
         )
         assert not full["policy_unchanged"]
         revision = full["policy_revision"]
@@ -181,7 +184,7 @@ def test_inspection_validates_one_snapshot_and_preserves_blockers() -> None:
             if "plan_task_execute" in result:
                 assert result["plan_task_execute"] == expected
             if "recommendations" in result:
-                assert result["recommendations"][0]["name"] == "approve-execution"
+                assert result["recommendations"][0]["name"] == "apply-plan"
         with app._connection() as conn:
             with mock.patch.object(db, "status_payload", wraps=db.status_payload) as snapshots:
                 stopped = hooks.handle_event(conn, event="Stop", mode="enforce", tool=None, payload={})
@@ -309,7 +312,7 @@ def test_application_keeps_topic_plans_and_task_references_in_one_run() -> None:
         for number, topic in enumerate(topics, start=1):
             app.apply_plan(
                 f"PLAN-{number:03d}",
-                title=topic,
+                title=topic, status="Finalized",
                 summary=f"REQ-{number:03d}: {topic}",
                 validation=f"{topic} 검증",
             )
@@ -351,7 +354,7 @@ def test_application_keeps_topic_plans_and_task_references_in_one_run() -> None:
         assert completed["incomplete_tasks"] == 0
         app.finish_run("모든 주제 완료", expected_run_id=app.get_status()["active_run"]["id"],
                        memory_review={"decision": "skip", "reason": "Synthetic lifecycle fixture only."})
-        app.finish_archive("topic-plans")
+        app.finish_archive("topic-plans", expected_run_id=run['id'])
         items = app.get_archive("topic-plans")["items"]
         assert [item["title"] for item in items if item["kind"] == "plan"] == list(topics)
         assert {item["stable_id"]: item["spec_id"] for item in items if item["kind"] == "task"} == task_plans
@@ -379,9 +382,10 @@ def test_application_activates_dependent_run_only_after_finished_archive() -> No
             ]
         )
 
-        app.finish_run("Conversation title generation is complete.", expected_run_id=app.get_status()["active_run"]["id"],
+        first_id = app.get_status()["active_run"]["id"]
+        app.finish_run("Conversation title generation is complete.", expected_run_id=first_id,
                        memory_review={"decision": "skip", "reason": "Synthetic lifecycle fixture only."})
-        archived = app.finish_archive("conversation-title")
+        archived = app.finish_archive("conversation-title", expected_run_id=first_id)
 
         assert archived["next_active_run"]["split_key"] == "suggestion-chips"
         status = app.get_status()
@@ -415,7 +419,8 @@ def test_application_keeps_dependency_queued_when_predecessor_is_archived_unfini
             ]
         )
 
-        archived = app.finish_archive("unfinished-first")
+        first_id = app.get_status()["active_run"]["id"]
+        archived = app.finish_archive("unfinished-first", expected_run_id=first_id)
 
         assert archived["next_active_run"] is None
         assert archived["queued_runs"][0]["waiting_on"] == ["first"]
@@ -844,7 +849,7 @@ def test_application_dispatch_merges_complete_advisory_selection_context() -> No
         assert status["plan_task_execute"]["warnings"] == []
 
 
-def test_application_dispatch_ignores_incomplete_model_metadata() -> None:
+def test_application_dispatch_rejects_incomplete_model_metadata() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         _, app = workspace(tmp)
         app.summarize_run("parallel metadata compatibility")
@@ -852,8 +857,8 @@ def test_application_dispatch_ignores_incomplete_model_metadata() -> None:
             "PLAN-001",
             title="Compatibility plan",
             status="Finalized",
-            summary="REQ-001: preserve incomplete metadata behavior.",
-            objective="Keep incomplete dispatch metadata backward compatible.",
+            summary="REQ-001: reject incomplete metadata.",
+            objective="Prevent incomplete dispatch records.",
             requirements_trace="REQ-001",
             selected_approach="Dispatch tasks without a complete model pair.",
             affected_files="src/a.py, src/b.py",
@@ -879,14 +884,15 @@ def test_application_dispatch_ignores_incomplete_model_metadata() -> None:
             decision="approved", prompt="Execute parallel tasks", source="explicit_user"
         )
 
-        app.dispatch_tasks(
-            ["TASK-001", "TASK-002"],
-            batch_id="BATCH-001",
-            execution_metadata={
-                "TASK-001": {"model": "gpt-5.6-sol"},
-                "TASK-002": {"model": "", "reasoning_effort": "xhigh"},
-            },
-        )
+        with pytest.raises(ValueError, match="allowed model"):
+            app.dispatch_tasks(
+                ["TASK-001", "TASK-002"],
+                batch_id="BATCH-001",
+                execution_metadata={
+                    "TASK-001": {"model": "gpt-5.6-sol"},
+                    "TASK-002": {"model": "", "reasoning_effort": "xhigh"},
+                },
+            )
 
         status = app.get_status(full=True)
         tasks = {task["stable_id"]: task for task in status["tasks"]}

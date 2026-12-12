@@ -95,7 +95,7 @@ def test_mcp_bootstrap_loads_full_policy_and_supports_explicit_retention() -> No
             async with Client(server) as client:
                 full = (await client.call_tool("tapl_get_next", {})).structured_content
                 expected = (prompt.mcp_server_instructions(subagents=config.load(start=root).subagents)
-                            + "\n\n" + behavior.instructions())
+                            + "\n\n" + behavior.compose().text)
                 assert full["workflow_policy"] == expected
                 assert full["policy_unchanged"] is False
                 assert full["state_summary"]["active_run"] is None
@@ -129,7 +129,7 @@ def test_mcp_custom_base_is_preserved_with_selected_behavior(custom: str, profil
         async def exercise() -> None:
             async with Client(server) as client:
                 full = (await client.call_tool("tapl_get_next", {})).structured_content
-                expected = custom + "\n\n" + behavior.instructions(profile) if profile != "off" else custom
+                expected = custom + "\n\n" + behavior.compose(profile).text if profile != "off" else custom
                 assert full["workflow_policy"] == expected
 
         asyncio.run(exercise())
@@ -171,6 +171,23 @@ def test_mcp_exposes_native_application_tools() -> None:
     }
 
 
+def test_mcp_record_page_compacts_only_on_request(tmp_path: Path) -> None:
+    with closing(db.connect(db.default_db_path(tmp_path))) as conn:
+        db.ensure_active_run(conn, request_summary="Run " * 100, work_type="analysis", workflow_mode="fast")
+        db.upsert_item(conn, kind="finding", stable_id="FIND-001", title="Original")
+
+    async def exercise() -> None:
+        async with Client(mcp_server.create_server(workspace_root=tmp_path)) as client:
+            full = (await client.call_tool("tapl_list_records", {})).structured_content
+            brief = (await client.call_tool("tapl_list_records", {"compact": True})).structured_content
+            assert full["records"] == brief["records"] and len(brief["records"]) == 1
+            assert "active_runs" in full and "active_runs" not in brief
+            assert len(full["runs"][0]["request_summary"]) > 160
+            assert len(brief["runs"][0]["request_summary"]) == 160
+
+    asyncio.run(exercise())
+
+
 def test_mcp_split_run_queues_and_activates_dependent_request() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         server = mcp_server.create_server(workspace_root=_workspace(tmp))
@@ -199,11 +216,11 @@ def test_mcp_split_run_queues_and_activates_dependent_request() -> None:
                 )
                 finished = await client.call_tool(
                     "tapl_finish_run",
-                    {"result": "Conversation title generation is complete.", "expected_run_id": (await client.call_tool("tapl_get_status", {})).structured_content["active_run"]["id"], "memory_review": {"decision": "skip", "reason": "Synthetic lifecycle fixture only."}},
+                    {"result": "Conversation title generation is complete.", "expected_run_id": split.structured_content["active_run"]["id"], "memory_review": {"decision": "skip", "reason": "Synthetic lifecycle fixture only."}},
                 )
                 archived = await client.call_tool(
                     "tapl_finish_archive",
-                    {"slug": "conversation-title"},
+                    {"slug": "conversation-title", "expected_run_id": split.structured_content["active_run"]["id"]},
                 )
                 return [split, finished, archived]
 
@@ -326,11 +343,11 @@ def test_mcp_native_sequential_lifecycle_never_spawns_cli() -> None:
                     await client.call_tool("tapl_validate_state", {}),
                     await client.call_tool(
                         "tapl_finish_run",
-                        {"result": "Native MCP lifecycle verified.", "expected_run_id": (await client.call_tool("tapl_get_status", {})).structured_content["active_run"]["id"], "memory_review": {"decision": "skip", "reason": "Synthetic lifecycle fixture only."}},
+                        {"result": "Native MCP lifecycle verified.", "expected_run_id": (run_id := (await client.call_tool("tapl_get_status", {})).structured_content["active_run"]["id"]), "memory_review": {"decision": "skip", "reason": "Synthetic lifecycle fixture only."}},
                     ),
                     await client.call_tool(
                         "tapl_finish_archive",
-                        {"slug": "native-mcp-lifecycle", "summary": "Direct MCP data plane."},
+                        {"slug": "native-mcp-lifecycle", "expected_run_id": run_id, "summary": "Direct MCP data plane."},
                     ),
                     await client.call_tool("tapl_get_status", {}),
                 ]

@@ -13,6 +13,7 @@ from typing import Any
 import tomllib
 
 from . import clients, config
+from .config_lock import config_write_lock
 
 
 @dataclass(frozen=True)
@@ -55,25 +56,21 @@ def set_value(path: Path | str, key: str, raw_value: str) -> ConfigEditResult:
 
     config_path = Path(path).expanduser()
     value = config.parse_editable_value(key, raw_value)
-    original = _read(config_path)
-    if key in {"behavior.profile", "behavior.profiles"}:
-        candidate = prepare_values(original, {"behavior.profiles": value})
+    with config_write_lock(config_path):
+        original = _read(config_path)
+        if key in {"behavior.profile", "behavior.profiles"}:
+            candidate = prepare_values(original, {"behavior.profiles": value})
+        else:
+            rendered = _render_value(value)
+            target = _key_path(config.effective_editable_key(key))
+            prepared = _remove_array_tables(original, target)
+            candidate = _replace_or_add(prepared, target, rendered)
         candidate = _preserve_inferred_setup_completion(original, candidate, config_path)
         _validate(candidate, config_path)
         changed = candidate != original
         if changed:
             _atomic_write(config_path, candidate)
         return ConfigEditResult(str(config_path), key, changed, value)
-    rendered = _render_value(value)
-    target = _key_path(config.effective_editable_key(key))
-    prepared = _remove_array_tables(original, target)
-    candidate = _replace_or_add(prepared, target, rendered)
-    candidate = _preserve_inferred_setup_completion(original, candidate, config_path)
-    _validate(candidate, config_path)
-    changed = candidate != original
-    if changed:
-        _atomic_write(config_path, candidate)
-    return ConfigEditResult(str(config_path), key, changed, value)
 
 
 def unset_value(path: Path | str, key: str) -> ConfigEditResult:
@@ -81,49 +78,35 @@ def unset_value(path: Path | str, key: str) -> ConfigEditResult:
 
     config.editable_config_key(key)
     config_path = Path(path).expanduser()
-    original = _read(config_path)
-    if key in {"behavior.profile", "behavior.profiles"}:
-        candidate = prepare_values(original, {}, remove=("behavior.profile", "behavior.profiles"))
+    if not config_path.parent.exists():
+        return ConfigEditResult(str(config_path), key, False)
+    with config_write_lock(config_path):
+        original = _read(config_path)
+        candidate = _unset_candidate(original, config_path, key)
         candidate = _preserve_inferred_setup_completion(original, candidate, config_path)
         _validate(candidate, config_path)
         if candidate != original:
             _atomic_write(config_path, candidate)
         return ConfigEditResult(str(config_path), key, candidate != original)
+
+
+def _unset_candidate(original: str, config_path: Path, key: str) -> str:
+    if key in {"behavior.profile", "behavior.profiles"}:
+        return prepare_values(original, {}, remove=("behavior.profile", "behavior.profiles"))
     target = _key_path(config.effective_editable_key(key))
     assignments, _ = _scan(original)
     assignment = next((item for item in assignments if item.path == target), None)
-    if assignment is None:
-        inline = _edit_inline_ancestor(original, target, None)
-        if inline is not None:
-            candidate = _preserve_inferred_setup_completion(original, inline, config_path)
-            _validate(candidate, config_path)
-            if candidate != original:
-                _atomic_write(config_path, candidate)
-            return ConfigEditResult(str(config_path), key, candidate != original)
-        candidate = _remove_array_tables(original, target)
-        if candidate != original:
-            candidate = _preserve_inferred_setup_completion(
-                original,
-                candidate,
-                config_path,
-            )
-            _validate(candidate, config_path)
-            _atomic_write(config_path, candidate)
-            return ConfigEditResult(str(config_path), key, True)
-        parsed = _parse(original, config_path)
-        if _mapping_contains(parsed, target):
-            raise ValueError(
-                f"cannot unset {key}: the value is stored in an inline TOML table"
-            )
-        _validate(original, config_path)
-        return ConfigEditResult(str(config_path), key, False)
-
-    candidate = original[: assignment.start] + original[assignment.end :]
-    candidate = _preserve_inferred_setup_completion(original, candidate, config_path)
-    _validate(candidate, config_path)
-    if candidate != original:
-        _atomic_write(config_path, candidate)
-    return ConfigEditResult(str(config_path), key, candidate != original)
+    if assignment is not None:
+        return original[: assignment.start] + original[assignment.end :]
+    inline = _edit_inline_ancestor(original, target, None)
+    if inline is not None:
+        return inline
+    candidate = _remove_array_tables(original, target)
+    if candidate == original and _mapping_contains(_parse(original, config_path), target):
+        raise ValueError(
+            f"cannot unset {key}: the value is stored in an inline TOML table"
+        )
+    return candidate
 
 
 def prepare_values(
@@ -244,41 +227,42 @@ def configure_subagents(
     )
 
     config_path = Path(path).expanduser()
-    original = _read(config_path)
-    target = tuple(config.subagents_config_key().split("."))
-    prepared, inline_custom = _remove_standard_subagent_settings(original, config_path, target=target)
-    if inline_custom:
-        prepared = _add_inline_subagent_custom_settings(prepared, inline_custom, target=target)
-    candidate = _add_standard_subagent_settings(
-        prepared,
-        enabled=normalized_enabled,
-        strategy=normalized_strategy,
-        models=normalized_models,
-        profiles=normalized_profiles,
-        preference=normalized_preference,
-        target=target,
-    )
-    if normalized_available is not None:
-        # An omitted catalog preserves the last confirmed snapshot. Only an
-        # actual setup/keep answer may advance it to a newly observed catalog.
-        assignments, tables = _scan(candidate)
-        catalog_target = target + ("available_models",)
-        ranges = [(item.start, item.end) for item in assignments if item.path[:len(catalog_target)] == catalog_target]
-        ranges.extend((item.start, item.end) for item in tables if item.path[:len(catalog_target)] == catalog_target)
-        candidate = _remove_ranges(candidate, ranges)
-        candidate = _replace_or_add_subagent_setting(candidate, catalog_target, _render_value({
-            model.name: list(model.reasoning_efforts) for model in normalized_available
-        }), base=target)
-    parsed = _parse(candidate, config_path)
-    loaded = config.from_mapping(parsed, path=config_path, exists=bool(candidate))
-    changed = candidate != original
-    if changed:
-        _atomic_write(config_path, candidate)
-    return SubagentsConfigEditResult(
-        path=str(config_path),
-        changed=changed,
-        config=loaded.subagents,
-    )
+    with config_write_lock(config_path):
+        original = _read(config_path)
+        target = tuple(config.subagents_config_key().split("."))
+        prepared, inline_custom = _remove_standard_subagent_settings(original, config_path, target=target)
+        if inline_custom:
+            prepared = _add_inline_subagent_custom_settings(prepared, inline_custom, target=target)
+        candidate = _add_standard_subagent_settings(
+            prepared,
+            enabled=normalized_enabled,
+            strategy=normalized_strategy,
+            models=normalized_models,
+            profiles=normalized_profiles,
+            preference=normalized_preference,
+            target=target,
+        )
+        if normalized_available is not None:
+            # An omitted catalog preserves the last confirmed snapshot. Only an
+            # actual setup/keep answer may advance it to a newly observed catalog.
+            assignments, tables = _scan(candidate)
+            catalog_target = target + ("available_models",)
+            ranges = [(item.start, item.end) for item in assignments if item.path[:len(catalog_target)] == catalog_target]
+            ranges.extend((item.start, item.end) for item in tables if item.path[:len(catalog_target)] == catalog_target)
+            candidate = _remove_ranges(candidate, ranges)
+            candidate = _replace_or_add_subagent_setting(candidate, catalog_target, _render_value({
+                model.name: list(model.reasoning_efforts) for model in normalized_available
+            }), base=target)
+        parsed = _parse(candidate, config_path)
+        loaded = config.from_mapping(parsed, path=config_path, exists=bool(candidate))
+        changed = candidate != original
+        if changed:
+            _atomic_write(config_path, candidate)
+        return SubagentsConfigEditResult(
+            path=str(config_path),
+            changed=changed,
+            config=loaded.subagents,
+        )
 
 
 

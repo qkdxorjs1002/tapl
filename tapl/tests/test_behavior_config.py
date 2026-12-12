@@ -18,11 +18,57 @@ def test_missing_profiles_default_without_creating_config(tmp_path: Path) -> Non
     loaded = config.load(path)
     assert loaded.behavior.profiles == behavior.DEFAULT_PROFILES == behavior.PROFILE_IDS
     assert len(loaded.behavior.profiles) == 10
-    assert loaded.as_dict()["behavior"] == {"profiles": list(behavior.DEFAULT_PROFILES)}
+    assert loaded.behavior.delivery == "adaptive"
+    assert loaded.as_dict()["behavior"] == {"profiles": list(behavior.DEFAULT_PROFILES), "delivery": "adaptive"}
     assert config.BehaviorConfig().profiles == behavior.DEFAULT_PROFILES
     assert not path.exists()
     with pytest.raises(FrozenInstanceError):
         loaded.behavior.profiles = ()
+
+
+def test_load_tracks_workspace_independently_of_config_location(tmp_path: Path, monkeypatch) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    path = config.user_config_path(home)
+    path.parent.mkdir(parents=True)
+    path.write_text('[behavior]\ndelivery = "full"\n')
+    monkeypatch.chdir(tmp_path)
+    loaded = config.load(start=Path("workspace"), home=home)
+    assert loaded.path == str(path)
+    assert loaded.workspace_root == workspace.resolve()
+    assert loaded.behavior.delivery == "full"
+    assert "workspace_root" not in loaded.as_dict()
+    explicit = config.load(path)
+    assert explicit.workspace_root == tmp_path.resolve()
+    assert explicit == loaded
+    assert config.from_mapping({}, path=path).workspace_root is None
+
+
+@pytest.mark.parametrize("client", ("codex", "claude-code"))
+@pytest.mark.parametrize("selection", ('profile = "off"', 'profiles = ["verification"]'))
+def test_delivery_roundtrip_preserves_profile_selection(tmp_path: Path, client: str, selection: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(f'[behavior]\n{selection} # keep\n')
+    profiles = config.load(path).behavior.profiles
+    with clients.client_scope(client):
+        assert config_editor.set_value(path, "behavior.delivery", "full").value == "full"
+        assert config.load(path).behavior == config.BehaviorConfig(profiles, "full")
+        assert not config_editor.set_value(path, "behavior.delivery", '"full"').changed
+        assert config_editor.set_value(path, "behavior.delivery", "adaptive").changed
+        assert config.load(path).behavior.delivery == "adaptive"
+        assert config_editor.unset_value(path, "behavior.delivery").changed
+        assert config.load(path).behavior == config.BehaviorConfig(profiles, "adaptive")
+    assert f"{selection} # keep" in path.read_text()
+    assert "delivery" not in tomllib.loads(path.read_text())["behavior"]
+
+
+@pytest.mark.parametrize("value", ("", "summary", "off", False, 0, [], {}, None))
+def test_invalid_delivery_rejected_in_config_and_constructor(tmp_path: Path, value: object) -> None:
+    with pytest.raises(ValueError, match=r"behavior\.delivery"):
+        config.from_mapping({"behavior": {"delivery": value}}, path=tmp_path / "config.toml")
+    with pytest.raises(ValueError, match=r"behavior\.delivery"):
+        config.BehaviorConfig(delivery=value)
 
 
 @pytest.mark.parametrize("selection", SELECTIONS)
@@ -36,7 +82,7 @@ def test_profiles_read_write_and_unset_roundtrip(tmp_path: Path, selection: tupl
         result = config_editor.set_value(path, "behavior.profiles", raw)
         assert result.value == expected
         assert list(config.load(path).behavior.profiles) == expected
-        assert config.load(path).as_dict()["behavior"] == {"profiles": expected}
+        assert config.load(path).as_dict()["behavior"] == {"profiles": expected, "delivery": "adaptive"}
         assert config.parse_editable_value("behavior.profiles", raw) == expected
         assert config_editor.set_value(path, "behavior.profiles", raw).changed is False
         assert config_editor.unset_value(path, "behavior.profiles").changed is True
