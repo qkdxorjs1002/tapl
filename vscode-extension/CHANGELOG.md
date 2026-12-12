@@ -7,6 +7,7 @@ All notable changes to TAPL Workflow Viewer are documented in this file.
 - Show localized labels for Adaptive and Full behavior instructions when the connected taplctl supports them.
 - Keep the most recent 20 navigation entries in the bundled Viewer and restore at most 20 entries from browser storage.
 - Include the runtime validation modules used by the VS Code host in the packaged extension.
+- Align the checked-in host bundle and dependency notices with the release build, including cross-spawn 7.1.2 and fast-uri 3.1.9.
 
 ## 2.25.2 - 2026-11-23
 
