@@ -129,6 +129,8 @@ Bootstrap은 옵션, 내려받은 PowerShell 구문과 선언된 인자 지원�
 
 `release` job은 모든 런타임 matrix의 성공을 기다린 뒤 서명된 macOS 아카이브를 포함해 내려받은 정확한 아카이브 바이트로 릴리스·Homebrew 해시를 계산합니다. 자격 증명 누락·잘못된 identity·서명 실패는 게시를 중단하며 서명 없는 fallback은 없습니다. 기존 릴리스 자산은 게시할 때만 바뀌며 workflow 병합·revert 자체로 바뀌지 않습니다.
 
+GitHub에서 제공하는 Intel Mac 러너에서는 `/usr/local/bin/openssl`이 `/usr/local/opt/openssl@1.1/bin/openssl`을 가리키는 심볼릭 링크일 때만 검증 도구가 해당 링크를 제거합니다. 이때 Homebrew가 Python 설치 중 OpenSSL 3을 연결할 수 있습니다. 자체 호스팅 러너와 사용자 설치 환경에서는 이 작업을 수행하지 않습니다.
+
 생성 Homebrew formula는 `preserve_rpath`를 사용합니다. 서명된 native 라이브러리의 `@rpath` dylib ID를 설치 중 경로 변경·ad-hoc 재서명 없이 유지해야 합니다. 미리 빌드한 wheel을 `--no-index --no-deps --no-compile`로 가상 환경에 설치합니다. 게시 전 두 아키텍처 모두 실제 Homebrew **설치·재설치**를 확인합니다. 설치한 Mach-O 바이트를 서명 wheel과 비교하고 Developer ID authority·Team ID·timestamp·runtime flag를 검증하며 설치된 MCP를 실행합니다. Ad-hoc 서명이 유효한 것만으로는 부족합니다. 별도 [macOS Homebrew workflow](../../.github/workflows/macos-homebrew.yml)로 게시 런타임의 보존 검사를 반복할 수 있습니다.
 
 서명 검증 성공 시 `Verified Developer ID signatures on N Mach-O files.`를 출력합니다. 내려받은 런타임을 살펴보려면 아카이브를 풀고 `python -m wheel unpack`으로 native wheel을 푼 뒤 실행합니다.

@@ -95,6 +95,22 @@ def wheel_version(wheel: Path) -> str:
     return parsed["Version"]
 
 
+def prepare_intel_openssl_link(prefix: Path) -> None:
+    # The hosted Intel image can prelink OpenSSL 1.1 where Homebrew needs to
+    # link OpenSSL 3 while building Python. Leave all other installations alone.
+    if (os.environ.get("GITHUB_ACTIONS") != "true" or
+            os.environ.get("TAPL_RUNNER_ENVIRONMENT") != "github-hosted" or
+            platform.machine() != "x86_64"):
+        return
+    link = prefix / "bin/openssl"
+    if not link.is_symlink():
+        return
+    target = Path(os.path.normpath(link.parent / link.readlink()))
+    if target == prefix / "opt/openssl@1.1/bin/openssl":
+        print(f"Unlinking the hosted Intel image's OpenSSL 1.1 symlink at {link}", flush=True)
+        link.unlink()
+
+
 def install_and_verify(runtime: Path, wheel: Path, expected: dict[str, str], team_id: str,
                        semantic_runtime: Path | None = None) -> None:
     # This mode intentionally creates/removes a Homebrew formula. Limit it to
@@ -108,6 +124,7 @@ def install_and_verify(runtime: Path, wheel: Path, expected: dict[str, str], tea
     # Intel runner images also contain python.org framework symlinks under
     # /usr/local/bin. Provision Homebrew's interpreter without link conflicts,
     # then use its links for the formula's Python dependency.
+    prepare_intel_openssl_link(Path("/usr/local"))
     subprocess.run(["brew", "install", "--skip-link", "python@3.12"], check=True, env=env)
     subprocess.run(["brew", "link", "--overwrite", "python@3.12"], check=True, env=env)
     subprocess.run(["brew", "tap-new", "--no-git", TAP], check=True, env=env)

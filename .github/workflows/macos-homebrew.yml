@@ -76,6 +76,7 @@ jobs:
 
       - name: Verify signatures after Homebrew install and reinstall
         env:
+          TAPL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           TAG: ${{ steps.assets.outputs.tag }}
           LEGACY: ${{ steps.assets.outputs.legacy }}

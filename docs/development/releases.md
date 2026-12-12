@@ -130,6 +130,8 @@ Each architecture job imports the identity into a temporary keychain, adds it to
 
 The `release` job waits for every runtime matrix to succeed and computes release/Homebrew hashes from the exact downloaded archive bytes, including the signed macOS archives. Missing credentials, incorrect identity, or failed signatures stop release publication; there is no unsigned fallback. Existing release assets change only through publication, not a workflow merge or revert.
 
+On GitHub-hosted Intel Macs, the verifier removes `/usr/local/bin/openssl` only if it is a symlink to `/usr/local/opt/openssl@1.1/bin/openssl`. This lets Homebrew link OpenSSL 3 while installing Python. The check leaves self-hosted runners and user installations unchanged.
+
 Generated Homebrew formulas use `preserve_rpath`: signed native libraries' `@rpath` dylib IDs must survive installation without path rewriting/ad-hoc re-signing. They install prebuilt wheels into a virtual environment with `--no-index --no-deps --no-compile`. Both architectures undergo real Homebrew install **and reinstall** checks before publication. The checks compare installed Mach-O bytes with the signed wheels, verify Developer ID authority, Team ID, timestamp and runtime flag, and run installed MCP. Ad-hoc signature validity alone is insufficient. The separate [macOS Homebrew workflow](../../.github/workflows/macos-homebrew.yml) can repeat preservation checks with published runtimes.
 
 Successful signing verification reports `Verified Developer ID signatures on N Mach-O files.` To inspect a downloaded runtime, extract the archive and unpack a native wheel with `python -m wheel unpack`, then run:

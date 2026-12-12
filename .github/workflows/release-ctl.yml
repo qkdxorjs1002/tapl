@@ -267,6 +267,7 @@ jobs:
 
       - name: Verify signatures after Homebrew install and reinstall
         env:
+          TAPL_RUNNER_ENVIRONMENT: ${{ runner.environment }}
           TAPL_MODEL_CACHE: ${{ runner.temp }}/tapl-semantic-models
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           TAG_VERSION: ${{ steps.version.outputs.version }}

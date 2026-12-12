@@ -92,6 +92,39 @@ class HomebrewMacosVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing or unsafe"):
             verification.verify_installed(site, {"native.so": hashlib.sha256(NATIVE).hexdigest()}, TEAM)
 
+    @mock.patch.dict(verification.os.environ, {"GITHUB_ACTIONS": "true", "TAPL_RUNNER_ENVIRONMENT": "github-hosted"})
+    @mock.patch.object(verification.platform, "machine", return_value="x86_64")
+    def test_hosted_intel_only_unlinks_the_conflicting_openssl_symlink(self, _machine):
+        link = self.root / "bin/openssl"
+        link.parent.mkdir()
+        legacy = self.root / "opt/openssl@1.1/bin/openssl"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"legacy")
+        for target in (legacy, "../opt/openssl@1.1/bin/openssl"):
+            link.symlink_to(target)
+            verification.prepare_intel_openssl_link(self.root)
+            self.assertFalse(link.is_symlink())
+            self.assertEqual(legacy.read_bytes(), b"legacy")
+        link.symlink_to("../opt/openssl@3/bin/openssl")
+        verification.prepare_intel_openssl_link(self.root)
+        self.assertTrue(link.is_symlink())
+        link.unlink()
+        link.write_bytes(b"local")
+        verification.prepare_intel_openssl_link(self.root)
+        self.assertEqual(link.read_bytes(), b"local")
+
+    def test_openssl_link_unchanged_outside_hosted_intel_ci(self):
+        link = self.root / "bin/openssl"
+        link.parent.mkdir()
+        link.symlink_to(self.root / "opt/openssl@1.1/bin/openssl")
+        for ci, runner, arch in (("false", "github-hosted", "x86_64"),
+                                 ("true", "self-hosted", "x86_64"),
+                                 ("true", "github-hosted", "arm64")):
+            with mock.patch.dict(verification.os.environ, {"GITHUB_ACTIONS": ci, "TAPL_RUNNER_ENVIRONMENT": runner}), \
+                    mock.patch.object(verification.platform, "machine", return_value=arch):
+                verification.prepare_intel_openssl_link(self.root)
+                self.assertTrue(link.is_symlink())
+
     def test_installation_mode_requires_disposable_ci(self):
         with mock.patch.dict(verification.os.environ, {"GITHUB_ACTIONS": "false"}):
             with mock.patch.object(verification.subprocess, "run") as run:
