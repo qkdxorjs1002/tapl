@@ -387,7 +387,15 @@ test('glass flow follows executing paths, highlights related tubes without resta
     assert.equal(await map.locator('g[data-flow=running].wb-mm-edge-active').count(), 3, 'leaving focus restores automatic highlight');
     await follow.click();
     assert.equal(await map.locator('.wb-mm-emphasis, .wb-mm-edge-active, .wb-mm-dim, .wb-mm-edge-dim').count(), 0, 'OFF clears automatic highlight');
-    const runningTask = map.locator('g[data-flow=running][data-to*="TASK-901"]');
+    const runningSelector = 'g[data-flow=running][data-to*="TASK-901"]';
+    const runningTask = map.locator(runningSelector);
+    const waitForTube = active => page.waitForFunction(({ selector, active }) => {
+      const group = document.querySelector(`.wb-run-mindmap ${selector}`);
+      return group && group.classList.contains('wb-mm-edge-active') === active &&
+        !group.classList.contains('wb-mm-edge-dim') &&
+        !group.getAnimations({ subtree: true }).some(animation =>
+          animation instanceof CSSTransition && (animation.pending || animation.playState === 'running'));
+    }, { selector: runningSelector, active }, { timeout: 5000 });
     const taskButton = map.locator('[data-kind=task] button').filter({ hasText: 'Flow task 1' });
     const tubeStyle = () => runningTask.evaluate(group => {
       const style = selector => getComputedStyle(group.querySelector(selector));
@@ -397,11 +405,11 @@ test('glass flow follows executing paths, highlights related tubes without resta
     });
     for (const theme of ['dark', 'light']) {
       await page.evaluate(theme => document.documentElement.dataset.taplTheme = theme, theme);
-      await page.waitForTimeout(300); await shot(page, `glass-flow-${theme}`);
+      await waitForTube(false); await shot(page, `glass-flow-${theme}`);
       const baseline = await tubeStyle();
       const pulse = runningTask.locator('.wb-mm-flow');
       const progress = await pulse.evaluate(node => { node.__retainedFlow = true; return node.style.getPropertyValue('--mm-flow-progress'); });
-      await taskButton.hover(); await page.waitForTimeout(300);
+      await taskButton.hover(); await waitForTube(true);
       const highlighted = await tubeStyle();
       assert.notEqual(highlighted.stroke, baseline.stroke, `${theme} running tube uses related emphasis`);
       assert.ok(highlighted.width > baseline.width && highlighted.glowWidth > baseline.glowWidth);
@@ -412,7 +420,7 @@ test('glass flow follows executing paths, highlights related tubes without resta
       assert.equal(await map.locator('g[data-flow=running]').count(), 3); assert.ok(await idlePulses());
       assert.ok((await map.locator('g[data-flow=running][data-to*="TASK-905"]').getAttribute('class')).includes('wb-mm-edge-dim'));
       await shot(page, `glass-flow-highlight-${theme}`);
-      await page.mouse.move(1400, 30); await page.waitForTimeout(300);
+      await page.mouse.move(1400, 30); await waitForTube(false);
       assert.equal((await tubeStyle()).stroke, baseline.stroke, 'leaving restores the ordinary running tube');
     }
     for (const mode of ['vscode-high-contrast', 'vscode-high-contrast-light']) {
@@ -420,8 +428,8 @@ test('glass flow follows executing paths, highlights related tubes without resta
         delete document.documentElement.dataset.taplTheme; document.body.className = mode;
         document.body.style.setProperty('--vscode-textLink-foreground', '#ffff00');
       }, mode);
-      await map.focus(); await page.waitForTimeout(300); const baseline = await tubeStyle();
-      await taskButton.focus(); await page.waitForTimeout(300);
+      await map.focus(); await waitForTube(false); const baseline = await tubeStyle();
+      await taskButton.focus(); await waitForTube(true);
       assert.notEqual((await tubeStyle()).stroke, baseline.stroke, `${mode} keyboard focus highlights the tube`);
       assert.equal(await runningTask.locator('.wb-mm-flow-glow').evaluate(node => getComputedStyle(node).display), 'none');
       await map.focus();
@@ -473,13 +481,18 @@ test('large maps bound idle work, retain keyboard targets and refresh current gr
   });
   await page.route('**/api/message', async route => {
     const response = await route.fetch(), payload = await response.json();
-    if (payload.view?.type === 'overview') {
+    // Background polls must return the same snapshot as the latest simulated update.
+    if (payload.view?.type === 'overview' && overview) {
+      payload.view.status = structuredClone(overview.view.status);
+    } else if (payload.view?.type === 'overview') {
       const s = payload.view.status, plan = s.plans[0], task = s.tasks[0];
       s.plans = Array.from({ length: 40 }, (_, i) => ({ ...plan, id: 100000+i, stable_id: `PLAN-${i+1}`, title: `Large plan ${i+1}`, status: 'Finalized' }));
       s.tasks = Array.from({ length: 1000 }, (_, i) => ({ ...task, id: 200000+i, stable_id: `TASK-${i+1}`, title: `Large task ${i+1}`, spec_id: s.plans[i%40].stable_id, status: 'Pending' }));
       s.task_counts = { Pending: 1000 }; overview = structuredClone(payload);
     }
-    if (payload.view?.type === 'memories' && payload.view.memories.length) {
+    if (payload.view?.type === 'memories' && memoryOverview) {
+      payload.view = structuredClone(memoryOverview.view);
+    } else if (payload.view?.type === 'memories' && payload.view.memories.length) {
       const sample = payload.view.memories[0];
       payload.view.memories = Array.from({ length: 50 }, (_, i) => ({ ...sample, id: `large-memory-${i}`, source: { ...sample.source, run_id: `large-source-${i}`, title: `Large source ${i}` }, source_available: false, cue: Array.from({ length: 16 }, (_, j) => `cue ${i}-${j}`) }));
       payload.view.total = 50; payload.view.limit = 50;
@@ -532,19 +545,20 @@ test('large maps bound idle work, retain keyboard targets and refresh current gr
       assert.equal(pulses, 0, 'pending work and memories remain static');
       const setups = await page.evaluate(() => window.__mapSetups);
       assert.ok(setups > 0, 'viewport setup instrumentation is active');
-      await page.evaluate(async ({ payload, kind }) => {
+      await page.evaluate(async payload => {
         for (let i = 0; i < 3; i++) {
           window.postMessage({ ...structuredClone(payload), type: 'view:update' }, '*');
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         }
-        if (kind === 'run') {
-          payload.view.status.tasks[0].body = 'Fresh record body';
-          payload.view.status.tasks[0].title = 'Fresh task title';
-        }
-        else payload.view.memories[0].note = 'Fresh memory note';
+      }, kind === 'run' ? overview : memoryOverview);
+      if (kind === 'run') {
+        overview.view.status.tasks[0].body = 'Fresh record body';
+        overview.view.status.tasks[0].title = 'Fresh task title';
+      } else memoryOverview.view.memories[0].note = 'Fresh memory note';
+      await page.evaluate(async payload => {
         window.postMessage({ ...payload, type: 'view:update' }, '*');
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      }, { payload: structuredClone(kind === 'run' ? overview : memoryOverview), kind });
+      }, kind === 'run' ? overview : memoryOverview);
       assert.equal(await page.evaluate(() => window.__mapSetups), setups, `${kind}: identical and detail-only updates reuse viewport geometry`);
       assert.ok((await map.textContent()).includes(kind === 'run' ? 'Fresh task title' : 'Fresh memory note'), 'record content stays fresh while geometry is reused');
       await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForTimeout(100);
@@ -561,9 +575,11 @@ test('large maps bound idle work, retain keyboard targets and refresh current gr
         const source = require('esbuild').buildSync({ entryPoints: [path.resolve(__dirname, '../../src/webview/workbench/mindmap.ts')], bundle: true, platform: 'node', format: 'cjs', write: false }).outputFiles[0].text;
         const compiled = { exports: {} }; new Function('module', 'exports', source)(compiled, compiled.exports);
         const graph = compiled.exports.buildRunMindmap({ ...s, run: { ...s.active_run, source_db: s.active_run.source_db ?? s.source_db }, readonly: false });
-        await page.evaluate(payload => window.postMessage({ ...payload, type: 'view:update' }, '*'), next);
+        overview = next;
+        await page.evaluate(payload => window.postMessage({ ...payload, type: 'view:update' }, '*'), overview);
         // React commits the retained nodes before the viewport effect restores their new positions.
-        await page.waitForFunction(nodes => {
+        await page.waitForFunction(({ nodes, setups }) => {
+          if (window.__mapSetups <= setups) return false;
           const expected = new Map(nodes.map(node => [node.key, node]));
           const elements = [...document.querySelectorAll('.wb-run-mindmap [data-mindmap-node]')];
           return elements.length === nodes.length && elements.every(element => {
@@ -572,13 +588,19 @@ test('large maps bound idle work, retain keyboard targets and refresh current gr
             return node && Math.abs(matrix.e + element.offsetWidth / 2 - node.x) < .01 &&
               Math.abs(matrix.f + element.offsetHeight / 2 - node.y) < .01;
           });
-        }, graph.nodes.map(({key, x, y}) => ({key, x, y})));
+        }, { nodes: graph.nodes.map(({key, x, y}) => ({key, x, y})), setups });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const actual = await map.locator('[data-mindmap-node]').evaluateAll(nodes => nodes.map(node => {
           const m = new DOMMatrix(getComputedStyle(node).transform);
           return { key: node.dataset.mindmapNode, x: m.e+node.offsetWidth/2, y: m.f+node.offsetHeight/2 };
         }));
         const expected = new Map(graph.nodes.map(node => [node.key, node]));
-        for (const node of actual) assert.ok(Math.abs(node.x-expected.get(node.key).x)<.01 && Math.abs(node.y-expected.get(node.key).y)<.01, 'current graph positions survive effect replacement');
+        assert.equal(actual.length, expected.size);
+        for (const node of actual) {
+          const target = expected.get(node.key);
+          assert.ok(target && Math.abs(node.x-target.x)<.01 && Math.abs(node.y-target.y)<.01,
+            `current graph positions survive effect replacement: ${node.key} (${node.x}, ${node.y}) expected (${target?.x}, ${target?.y})`);
+        }
       }
       await page.emulateMedia({ reducedMotion: 'no-preference' });
     }
