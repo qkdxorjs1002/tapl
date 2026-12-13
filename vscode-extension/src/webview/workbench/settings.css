@@ -106,3 +106,20 @@
   .wb-settings-fields { transition: none; }
   .wb-settings-message, .wb-settings-input-error { animation: none; }
 }
+
+.wb-page-scroll:has(> .wb-upgrade-link) { display: flex; flex-direction: column; }
+.wb-upgrade-link {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  flex: none; padding: 10px 16px; color: var(--wb-primary); font: inherit; font-size: 12px;
+  background: var(--wb-soft); border: 0; border-bottom: 1px solid var(--wb-border); cursor: pointer;
+}
+.wb-upgrade-link:hover { text-decoration: underline; }
+.wb-upgrade { padding: 20px; background: var(--wb-soft); border: 1px solid var(--wb-border); border-radius: 14px; margin-bottom: 22px; }
+.wb-upgrade h3 { margin: 0; font-size: 15px; }
+.wb-upgrade p { margin: 8px 0; font-size: 13px; line-height: 1.6; max-width: 78ch; }
+.wb-upgrade fieldset { display: flex; gap: 8px; flex-wrap: wrap; border: 0; padding: 0; margin: 16px 0 10px; min-width: 0; }
+.wb-upgrade small { color: var(--wb-muted); font-size: 11px; }
+.wb-settings-follow { display: grid; grid-template-columns: auto 1fr; gap: 2px 9px; align-items: center; margin: 0 0 18px; }
+.wb-settings-follow > input { accent-color: var(--wb-primary); }
+.wb-settings-follow > label { cursor: pointer; margin: 0; }
+.wb-settings-follow p { grid-column: 2; }

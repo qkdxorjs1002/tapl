@@ -85,18 +85,18 @@ class Composition:
         return dict(self._versions)
 
 
-def normalize_profiles(profiles: ProfileSelection) -> tuple[str, ...]:
+def normalize_profiles(profiles: ProfileSelection, *, key: str = "behavior.profiles") -> tuple[str, ...]:
     """Validate a feature list and return its unique IDs in catalog order."""
     if not isinstance(profiles, (list, tuple)):
-        raise ValueError("behavior.profiles must be a list or tuple of feature IDs")
+        raise ValueError(f"{key} must be a list or tuple of feature IDs")
     selected: set[str] = set()
     for profile in profiles:
         if not isinstance(profile, str) or profile not in PROFILE_IDS:
             raise ValueError(
-                f"Unknown behavior.profiles feature: {profile!r}; choose {', '.join(PROFILE_IDS)}"
+                f"Unknown {key} feature: {profile!r}; choose {', '.join(PROFILE_IDS)}"
             )
         if profile in selected:
-            raise ValueError(f"Duplicate behavior.profiles feature: {profile!r}")
+            raise ValueError(f"Duplicate {key} feature: {profile!r}")
         selected.add(profile)
     return tuple(profile for profile in PROFILE_IDS if profile in selected)
 

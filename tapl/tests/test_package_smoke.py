@@ -22,7 +22,7 @@ def test_resources_and_settings(tmp_path: Path) -> None:
     assert install.template_text(".codex", "hooks.json")
     assert install.template_text(".claude", "settings.json")
     template = install.template_text(".tapl", "config.toml")
-    assert template and "search" in tomllib.loads(template)
+    assert template and not tomllib.loads(template)
     assert (Path(install.__file__).parent / "_viewer/assets/index.js").stat().st_size > 0
     service = SettingsService(tmp_path, config_path=tmp_path / "config.toml")
     document = service.get()

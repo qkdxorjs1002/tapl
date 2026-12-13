@@ -120,7 +120,7 @@ class PythonPackagingContractTests(unittest.TestCase):
 
         with mock.patch.object(install, "template_text", return_value=None):
             parsed = tomllib.loads(install.default_config_text())
-        self.assertEqual(parsed["behavior"], {"profiles": list(behavior.DEFAULT_PROFILES)})
+        self.assertNotIn("behavior", parsed)
         self.assertEqual(config.from_mapping(parsed, path=Path("unused.toml"), exists=False).behavior.profiles,
                          behavior.DEFAULT_PROFILES)
 
@@ -605,7 +605,8 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         build_steps = {step['name']: step for step in jobs['build-packages']['steps']}
         names = list(build_steps)
         ordered = ['Resolve release version', 'Sync Python package version', 'Build shared Viewer assets',
-                   'Build Python wheel', 'Verify versioned wheel', 'Upload versioned wheel']
+                   'Build Python wheel', 'Verify versioned wheel', 'Verify settings upgrades against the built wheel',
+                   'Upload versioned wheel']
         self.assertEqual(sorted(ordered, key=names.index), ordered)
         self.assertIn('release_version.py', build_steps['Resolve release version']['run'])
         self.assertEqual(build_steps['Sync Python package version']['env'], {

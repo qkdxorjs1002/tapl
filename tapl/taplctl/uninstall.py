@@ -40,13 +40,10 @@ def purge_protection(
         keys = ("clients", "claude-code", "subagents") if client == "codex" else ("subagents",)
         for key in keys:
             value = value.get(key) if isinstance(value, dict) else None
-        if client == "claude-code":
-            defaults = tomllib.loads(install.default_config_text()).get("subagents", {})
-        else:
-            from .clients import client_scope
+        from .clients import client_scope
 
-            with client_scope("claude-code"):
-                defaults = config.from_mapping({}, path=config_path).subagents.as_dict()
+        with client_scope("codex" if client == "claude-code" else "claude-code"):
+            defaults = config.from_mapping({}, path=config_path).subagents.as_dict()
         peer_config = isinstance(value, dict) and _custom_settings(value, defaults)
     databases = [path for path in dict.fromkeys(db_paths) if path.suffix == ".db"]
     peer_history = purge_db and any(_database_has_peer(path, client=client) for path in databases if path.is_file())

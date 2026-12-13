@@ -41,6 +41,7 @@ export interface WorkbenchProps {
   discardSupported: boolean;
   discardResult?: RunDiscardResult;
   settingsResult?: SettingsResult;
+  settingsUpgrade?: boolean;
   send: (command: WebviewCommand) => void;
   renderPage: (view: WebviewView, send: (command: WebviewCommand) => void, back?: () => void) => ReactNode;
   loading?: boolean;
@@ -578,6 +579,12 @@ function WorkbenchShell(props: WorkbenchProps & { setBackLayer: (element: HTMLDi
           (page === 'memories' || page === 'legacy') && shownView?.type === 'memories' && props.memorySupported && !props.loading
         }
       >
+        {props.settingsUpgrade && page === 'current' && !tourStep && (
+          <button type="button" className="wb-upgrade-link" onClick={() => selectPage('settings')}>
+            <Icon name="settings" />
+            {props.locale === 'ko' ? '새 기본 기능인 우로보로스가 꺼져 있습니다. 설정 검토' : 'Ouroboros is off in your older settings. Review new defaults'}
+          </button>
+        )}
         <div
           ref={contentRef}
           id="wb-page-content"

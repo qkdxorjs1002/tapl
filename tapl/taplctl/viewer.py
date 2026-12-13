@@ -724,17 +724,21 @@ class ViewerApplication:
     def _display_metadata(
         self, workspace: Path | None, payload: dict[str, Any], *, values: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        notice = {}
         if values is None:
             selected_workspace = workspace or self.default_workspace
             if selected_workspace is None and self.default_db is not None:
                 selected_workspace = NativeJsonRunner._workspace_for_database(self.default_db)
-            preferences = config.load(self.config_path, start=selected_workspace).viewer.preferences()
+            loaded = config.load(self.config_path, start=selected_workspace)
+            preferences = loaded.viewer.preferences()
+            if workspace and settings.profile_upgrade(loaded.behavior.legacy_profile):
+                notice["settingsUpgrade"] = "ouroboros"
         else:
             preferences = {key: values[f"viewer.{key}"] for key in ("language", "layout", "mcp_path")}
         locale = preferences["language"]
         if locale == "auto":
             locale = "ko" if str(payload.get("locale") or "").lower().startswith("ko") else "en"
-        return {"preferences": preferences, "locale": locale, "layout": preferences["layout"]}
+        return {"preferences": preferences, "locale": locale, "layout": preferences["layout"], **notice}
 
     def _revision(self, db_path: Path, *, workspace: Path | None = None) -> str:
         revisions = [(path.name, database_revision(path)) for path in self._sources(db_path)]

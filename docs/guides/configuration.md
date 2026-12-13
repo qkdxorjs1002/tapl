@@ -55,7 +55,7 @@ Check the displayed file path: selection follows the precedence above for the cu
 
 TAPL processes serialize writes in the same settings directory. If two clients save different changes from one revision, the first write wins and the second receives a conflict. Reload and reapply the remaining change. External editors do not share this lock.
 
-**Reset all to defaults** requires confirmation and removes every editable override for both clients from that file, including legacy aliases. Built-in defaults apply; comments, unrelated keys and saved model catalogs remain. A field's **Use default** control changes its draft value; save to apply it. Reset returns display language and layout to `auto`. Origin changes require restarting the browser Viewer service. A backend without settings support shows an update notice; update TAPL and restart its MCP/Viewer process. The CLI commands above remain available.
+**Reset all to defaults** requires confirmation and removes every editable override for both clients from that file, including legacy aliases. Built-in defaults apply; comments, unrelated keys and saved model catalogs remain. To follow future defaults for just one setting, choose **Use default**, then save. This removes its override even when the stored value already equals the default. Reset returns display language and layout to `auto`. Origin changes require restarting the browser Viewer service. A backend without settings support shows an update notice; update TAPL and restart its MCP/Viewer process. The CLI commands above remain available.
 
 A save or reset that changes settings can trigger a background rebuild of the current workspace's existing semantic index. The same applies to CLI `config set` and `config unset`. See [Search indexing](search.md#semantic-dependencies-and-index) for conditions and manual indexing.
 
@@ -64,6 +64,8 @@ The extension reads these bootstrap fields directly before starting MCP; setting
 ## Behavior instruction profiles
 
 `behavior.profiles` selects independent additional behavior instructions for Codex and Claude Code, separately from SubAgent routing. **All ten profiles, including Ouroboros, are selected by default.** An omitted setting or reset restores all ten; an explicit `[]` disables additions. Installation and updates preserve explicit selections.
+
+Starting with taplctl 3.1.0, new configuration files contain commented examples. Updates leave missing keys unset. To follow releases automatically, omit selection keys. Use `behavior.exclude` for exceptions or `behavior.profiles` for a fixed list. Choose only one. Setting either through the CLI replaces the other and removes `behavior.profile`. The list below pins all ten even when a later version changes its defaults.
 
 | ID | Responsibility |
 | --- | --- |
@@ -94,6 +96,8 @@ taplctl config get behavior.delivery
 taplctl config set behavior.delivery full
 taplctl config unset behavior.delivery
 taplctl config get behavior.profiles
+taplctl config set behavior.exclude '["communication"]'
+taplctl config get behavior.exclude
 taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
 taplctl config set behavior.profiles '[]'
 taplctl config unset behavior.profiles
@@ -101,7 +105,7 @@ taplctl config unset behavior.profiles
 
 The CLI value uses TOML array syntax. Unknown IDs, duplicate IDs and non-string values are rejected before saving. Input order does not set instruction priority: the runtime uses the fixed catalog order.
 
-In **Administration → Settings → Behavior instruction profiles**, toggle individual checkboxes or use **Select all** / **Clear all**, then save. **Use default** restores all ten in the draft; save to apply it. These checkboxes are distinct from the structured `subagents.profiles` routing editor.
+In **Administration → Settings → Behavior instruction profiles**, toggle individual checkboxes or use **Select all** / **Clear all**, then save. With **Include future default profiles** enabled, only unchecked IDs are saved as exclusions. Turn it off to pin the selection. **Clear all** always saves a fixed empty selection. **Use default** removes both selection modes on save. These checkboxes are distinct from the structured `subagents.profiles` routing editor.
 
 **Instruction detail** defaults to **Adaptive** (`adaptive`), which delivers a summary or the full text of each selected module according to work type and workflow mode. **Full** (`full`) delivers every selected module in full. Both preserve the common permission boundary and respect disabled features. See [delivery rules](../development/behavior-instructions.md#delivery-rules).
 
@@ -135,6 +139,16 @@ Invalid files and symlinks are ignored. On POSIX the personal file and `~/.tapl`
 
 ### Existing single-profile settings
 
+If an older installation saved `profile = "combined"`, Codex and Claude Code can ask about Ouroboros on entry. The Viewer shows a review link on the current RUN and three actions in Settings. Check the displayed file path. `taplctl config upgrade` previews the same choice without writing. Choose one of the following commands or use the corresponding button. Each decision applies immediately and ends this prompt for that file.
+
+| Command | Result |
+| --- | --- |
+| `taplctl config upgrade follow` | Inherit current and future defaults, including Ouroboros. |
+| `taplctl config upgrade add` | Pin the previous nine profiles plus Ouroboros. |
+| `taplctl config upgrade keep` | Pin the previous nine profiles. |
+
+Other selections, including explicit arrays and `off`, do not trigger this prompt. To unpin a saved array, use `taplctl config unset behavior.profiles`. Model choices, permissions and unrelated settings are unchanged.
+
 The old `behavior.profile` remains a compatibility input. `combined`, `codex61` and `claude-code` resolve to the fixed nine legacy feature profiles without automatically enabling the new Ouroboros loop; `off` resolves to `[]`. Reading or saving unrelated fields leaves the legacy file unchanged. Explicitly saving `behavior.profiles`, or using the legacy `config set behavior.profile VALUE`, writes the canonical array and removes the old key atomically. `config unset` with either key removes both aliases and restores all ten defaults. A file containing both keys is rejected; setting the canonical array through the CLI also removes the conflicting old key.
 
 `config get behavior.profile` returns the raw scalar only while that key is actually stored. Once migrated, use `config get behavior.profiles`; arbitrary subsets are never assigned a fictitious legacy name.
@@ -153,6 +167,7 @@ These canonical keys are accepted by `config set` and `config unset`. Runtime de
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
 | `behavior.delivery` | `adaptive` or `full` | `adaptive` |
+| `behavior.exclude` | Unique feature IDs to omit from current and future defaults | `[]` |
 | `behavior.profiles` | Unique TOML array of feature IDs; `[]` disables additions | All ten profiles |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |

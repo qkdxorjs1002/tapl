@@ -40,6 +40,8 @@ python3 .github/scripts/release_version.py 2.0.1-beta4
 
 ## 빌드와 게시 흐름
 
+기본값을 변경할 때는 `tapl/taplctl/settings.py`에 이전 선택과 새 선택, 자동 적용 여부와 안내 문구를 명시합니다. 설치 예제는 주석으로 유지합니다. 과거 템플릿·고정 선택·해제 상태·개별 초기화·반복 병합을 검증하세요. ctl 워크플로는 업로드 전 빌드한 wheel로 `tapl/tests/test_settings_upgrade.py`를 실행합니다. GitHub 릴리스 생성 시 영문 안내를 추가하려면 `.github/release-notes/TAG.md`를 작성하세요.
+
 ctl 워크플로는 다음 독립 검사와 자산 생성 작업을 병렬로 실행합니다.
 
 - Windows 설치기 fixture는 Python 3.11/3.12 matrix로 PowerShell 5.1 구문 검사, bootstrap 테스트, stdlib-only 설치기 fixture를 실행합니다.

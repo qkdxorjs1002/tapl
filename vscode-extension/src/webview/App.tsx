@@ -103,6 +103,7 @@ export function App(): JSX.Element {
   const [memorySupported, setMemorySupported] = useState(restored?.capabilities?.associativeMemory === true);
   const [discardSupported, setDiscardSupported] = useState(restored?.capabilities?.discardRun === true);
   const [discardResult, setDiscardResult] = useState<RunDiscardResult>();
+  const [settingsUpgrade, setSettingsUpgrade] = useState(false);
   const [settingsResult, setSettingsResult] = useState<SettingsResult>();
   const [workspaceResult, setWorkspaceResult] = useState<WorkspaceSelectionResult>();
   const [directoryResult, setDirectoryResult] = useState<WorkspaceDirectoryResult>();
@@ -147,6 +148,8 @@ export function App(): JSX.Element {
       if (message.type === 'settings:result') {
         if (message.workspace === workspaceRef.current) {
           if (message.ok) {
+            const doc = message.settings;
+            if (doc) setSettingsUpgrade('upgrade' in doc && !!doc.upgrade);
             const preferences = message.preferences;
             const language = preferences?.language ?? message.settings?.values['viewer.language'];
             const nextLocale = resolveLocale(message.locale ?? (language === 'ko' || language === 'en' ? language : systemLanguage()));
@@ -179,6 +182,7 @@ export function App(): JSX.Element {
           setWorkspace(nextWorkspace);
           setWorkbenchSeed(savedTheme(state?.workbench));
         }
+        setSettingsUpgrade('settingsUpgrade' in message && message.settingsUpgrade === 'ouroboros');
         setMemorySupported(message.capabilities?.associativeMemory === true);
         setDiscardSupported(message.capabilities?.discardRun === true);
         if (message.discardResult) setDiscardResult(message.discardResult);
@@ -242,6 +246,7 @@ export function App(): JSX.Element {
           loading={!view}
           workspaceResult={workspaceResult}
           directoryResult={directoryResult}
+          settingsUpgrade={settingsUpgrade}
           settingsResult={settingsResult}
           layout={layout}
           workspace={workspace}

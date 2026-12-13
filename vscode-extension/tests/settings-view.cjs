@@ -365,3 +365,33 @@ test('App applies saved/reset metadata immediately, ignores device overrides and
     assert.equal(workbench().view, originalView); assert.equal(workbench().initialState, seed);
   } finally { for (const slot of slots) slot?.cleanup?.(); }
 });
+
+const withInheritance = (overrides, values = {}, extra = {}) => ({
+  ...settings, supports_inherit: true, overrides, ...extra,
+  fields: [...fields, { ...behaviorProfilesField, key: 'behavior.exclude' }],
+  defaults: { ...settings.defaults, 'behavior.exclude': [] },
+  values: { ...settings.values, 'behavior.exclude': [], ...values }
+});
+test('Use default removes equal pins and allows new edits to replace a pending reset', () => withHarness({}, h => {
+  h.respond({ settings: withInheritance(['viewer.language', 'search.max_results']) });
+  const reset = key => nodes(h.find(node => node.key === key)).find(node => node.props?.className === 'wb-settings-default').props.onClick();
+  reset('viewer.language'); reset('search.max_results'); h.render();
+  h.field('viewer.language').props.onChange('ko'); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { $inherit: ['search.max_results'], 'viewer.language': 'ko' });
+}));
+test('Profile edits inherit new features unless explicitly pinned or cleared', () => withHarness({}, h => {
+  h.respond({ settings: withInheritance([]) });
+  const key = 'behavior.profiles';
+  h.field(key).props.onChange(behaviorProfileIds.slice(0, -1)); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { 'behavior.exclude': ['ouroboros'] });
+  h.respond({ settings: withInheritance(['behavior.exclude'], { [key]: behaviorProfileIds.slice(0, -1), 'behavior.exclude': ['ouroboros'] }) });
+  h.field(key).props.onChange([]); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { [key]: [] });
+}));
+test('An upgrade choice saves only that decision and uses the loaded revision', () => withHarness({}, h => {
+  h.respond({ settings: withInheritance(['behavior.profiles'], { 'behavior.profiles': behaviorProfileIds.slice(0, -1) }, { upgrade: { id: 'ouroboros' } }) });
+  assert.equal(h.commands.length, 1);
+  h.find(node => node.type === 'button' && node.props.children === 'Keep existing nine').props.onClick();
+  assert.deepEqual(h.commands.at(-1).values, { $upgrade: 'keep' });
+  assert.equal(h.commands.at(-1).revision, 'one');
+}));

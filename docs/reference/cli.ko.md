@@ -37,7 +37,7 @@ DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/
 | `install user` / `install repo` | 선택한 클라이언트 연결·갱신 |
 | `uninstall user` / `uninstall repo` | 연결 해제. 기본적으로 설정·데이터 보존 |
 | `behavior review` / `approve` / `revoke` | 현재 폴더의 행동 지침 검토·개인 승인·철회 |
-| `config get` / `set` / `unset` | 지원 설정 읽기·수정 |
+| `config get` / `set` / `unset` / `upgrade` | 지원 설정 읽기·수정 |
 | `viewer` | Loopback에서 브라우저 Viewer 제공 |
 | `update` | 공식 독립 설치의 업데이트 확인·실행 |
 | `reindex` | 선택적 시맨틱 인덱스 생성 |
@@ -90,7 +90,7 @@ taplctl install repo --repo /path/to/repository --mode enforce
 | `--dry-run` | 관리 파일 쓰기 미리 보기 |
 | `--json` / `--agent` | 출력 형식 선택 |
 
-`prompt`는 버전 변경 시 기존 런타임 설정 처리를 묻고 같은 버전의 설정은 보존합니다. 명시적 `merge`는 기존 값을 유지하고 누락 기본값을 추가하며 `overwrite`는 기본값으로 교체합니다. 두 명시적 정책은 같은 버전에서도 적용됩니다. `--force`는 관리 템플릿에도 영향을 주며 런타임 설정 처리는 명시적 정책으로 선택할 수 있습니다.
+`prompt`는 버전 변경 시 기존 런타임 설정 처리를 묻고 같은 버전의 설정은 보존합니다. 명시적 `merge`는 기존 값을 유지하고 생략된 키는 기본값을 상속하며 `overwrite`는 기본값으로 교체합니다. 두 명시적 정책은 같은 버전에서도 적용됩니다. `--force`는 관리 템플릿에도 영향을 주며 런타임 설정 처리는 명시적 정책으로 선택할 수 있습니다.
 
 클라이언트와 사용자 또는 저장소 연결 범위를 선택하고 해당 호스트를 재시작한 뒤 hook·MCP 신뢰 단계를 완료하세요. 패키지 설치는 별개입니다. 독립 설치의 실제 실행 경로·자동 갱신·보존 규칙은 [Agent 연결](../getting-started/integrations.ko.md)에 있습니다.
 
@@ -121,9 +121,12 @@ taplctl uninstall user --purge-config --purge-db --dry-run
 taplctl [--config PATH] config get [KEY]
 taplctl [--config PATH] config set KEY VALUE
 taplctl [--config PATH] config unset KEY
+taplctl [--config PATH] config upgrade [follow|add|keep]
 ```
 
 `get`은 기본값을 포함한 실제 적용값을 읽습니다. `KEY`를 생략하면 전체 설정, `search` 같은 값을 지정하면 해당 절을 읽습니다. `set`은 TOML 값 문법으로 지원 키를 쓰며 `hybrid` 같은 enum 문자열은 따옴표를 생략할 수 있습니다. `unset`은 명시적 값을 지워 내장 기본값이 적용되게 합니다. 수정 시 주석과 무관한 설정을 보존하고 변경 후 전체 설정도 유효해야 합니다.
+
+`config upgrade`는 적용 대기 중인 [프로필 전환](../guides/configuration.ko.md#행동-지시-프로필)을 미리 보여 줍니다. 전환 대상이 있을 때만 선택을 적용할 수 있습니다.
 
 `set`이나 `unset`으로 설정을 바꾸면 현재 작업 공간의 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 

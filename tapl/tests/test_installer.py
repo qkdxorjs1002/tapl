@@ -23,14 +23,14 @@ PACKAGE_ROOT = REPOSITORY_ROOT / "tapl"
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 
-from taplctl import behavior
+from taplctl import behavior, config
 from taplctl import install as tapl_install
 
 
 class TaplConfigMergeTests(unittest.TestCase):
     def test_behavior_template_merge_defaults_and_preserves_explicit_choices(self) -> None:
         template = tapl_install.default_config_text()
-        self.assertEqual(tomllib.loads(template)["behavior"], {"profiles": list(behavior.DEFAULT_PROFILES)})
+        self.assertEqual(tomllib.loads(template), {})
         for profile in (None, "combined", "codex61", "claude-code", "off"):
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "config.toml"
@@ -39,10 +39,12 @@ class TaplConfigMergeTests(unittest.TestCase):
                     original += f'\n[behavior]\nprofile = "{profile}" # explicit\n'
                 path.write_text(original, encoding="utf-8")
                 result = tapl_install.merge_tapl_config(path, template, dry_run=False)
-                self.assertEqual(result["action"], "merged")
+                self.assertEqual(result["action"], "unchanged")
                 rendered = path.read_text(encoding="utf-8")
                 parsed = tomllib.loads(rendered)
-                self.assertEqual(parsed["behavior"], {"profile": profile} if profile is not None else {"profiles": list(behavior.DEFAULT_PROFILES)})
+                self.assertEqual(parsed.get("behavior"), {"profile": profile} if profile is not None else None)
+                if profile is None:
+                    self.assertEqual(config.load(path).behavior.profiles, behavior.DEFAULT_PROFILES)
                 self.assertEqual(parsed["user"], {"keep": True})
                 self.assertIn("# user settings", rendered)
                 if profile is not None:
@@ -86,9 +88,9 @@ class TaplConfigMergeTests(unittest.TestCase):
                                 item for item in result["files"]
                                 if item["path"] == str(config_path)
                             )
-                            action = "merged" if policy == "merge" else "updated"
+                            action = "unchanged" if policy == "merge" else "updated"
                             self.assertEqual(
-                                entry["action"], f"would_{action}" if dry_run else action
+                                entry["action"], f"would_{action}" if dry_run and action != "unchanged" else action
                             )
                             self.assertEqual(entry["policy"], policy)
                             text = config_path.read_text(encoding="utf-8")
@@ -104,7 +106,8 @@ class TaplConfigMergeTests(unittest.TestCase):
                                 for key, value in tomllib.loads(original)["subagents"].items():
                                     self.assertEqual(parsed["subagents"][key], value)
                                 self.assertTrue(parsed["user"]["keep"])
-                                self.assertTrue(parsed["recall"]["enabled"])
+                                self.assertNotIn("recall", parsed)
+                                self.assertTrue(config.load(config_path).recall.enabled)
                                 self.assertIn("# user settings", text)
 
     def test_same_version_default_policy_preserves_existing_config(self) -> None:
@@ -144,7 +147,7 @@ class TaplConfigMergeTests(unittest.TestCase):
 
                     result = tapl_install.merge_tapl_config(path, template, dry_run=False)
 
-                    self.assertEqual(result["action"], "merged")
+                    self.assertEqual(result["action"], "unchanged")
                     parsed = tomllib.loads(path.read_text(encoding="utf-8"))
                     self.assertNotIn("setup_complete", parsed["subagents"])
 

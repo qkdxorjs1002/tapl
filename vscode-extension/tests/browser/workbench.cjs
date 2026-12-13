@@ -2648,3 +2648,28 @@ test('visible unfocused RUNs follow PLAN preparation and live work while hidden 
     await shot(page, 'run-follow-live-unfocused-revealed');
   } finally { await page.close(); }
 });
+
+test('Ouroboros upgrade banner, pinned choice and per-field inheritance survive reload', { timeout: 45000 }, async () => {
+  const file = path.join(workspace, '.tapl/config.toml');
+  const original = readFileSync(file, 'utf8');
+  writeFileSync(file, '[behavior]\nprofile = "combined"\n[viewer]\nlanguage = "ko"\n[search]\nmax_results = 31\n');
+  const { page, errors } = await openPage();
+  try {
+    await page.locator('.wb-upgrade-link').click();
+    await page.getByRole('button', { name: '우로보로스만 추가' }).click();
+    await page.locator('.wb-upgrade').waitFor({ state: 'detached' });
+    assert.ok(readSettings().overrides.includes('behavior.profiles'));
+    await page.reload();
+    await page.locator('.wb-run-mindmap').waitFor();
+    assert.equal(await page.locator('.wb-upgrade-link').count(), 0);
+    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await page.locator('.wb-settings-field').filter({ has: page.locator('[id="setting-behavior.profiles"]') }).locator('.wb-settings-default').click();
+    await page.locator('.wb-settings-savebar button[type=submit]').click();
+    await page.locator('.wb-settings-message[role=status]').waitFor();
+    const doc = readSettings();
+    assert.deepEqual(doc.values['behavior.profiles'], doc.defaults['behavior.profiles']);
+    assert.deepEqual(doc.overrides.sort(), ['search.max_results', 'viewer.language']);
+    assert.equal(doc.values['search.max_results'], 31);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); writeFileSync(file, original); }
+});

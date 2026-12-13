@@ -372,6 +372,13 @@ jobs:
           set -euo pipefail
           test -f "release-dist/taplctl-${PYTHON_VERSION}-py3-none-any.whl"
 
+      - name: Verify settings upgrades against the built wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install release-dist/*.whl pytest
+          python -m pytest -q --import-mode=importlib tapl/tests/test_settings_upgrade.py
+
       - name: Upload versioned wheel
         uses: actions/upload-artifact@v4
         with:
@@ -876,6 +883,10 @@ jobs:
             fi
             if [[ "${RELEASE_PRERELEASE}" == "true" ]]; then
               create_args+=(--prerelease)
+            fi
+            notes_file=".github/release-notes/$RELEASE_TAG.md"
+            if [[ -s "$notes_file" ]]; then
+              create_args+=(--notes-file "$notes_file")
             fi
             gh release create "${RELEASE_TAG}" release-dist/* "${create_args[@]}"
           fi

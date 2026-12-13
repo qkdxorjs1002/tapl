@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from .settings import profile_upgrade
 from . import behavior, config as tapl_config, db, prompt as tapl_prompt, workflow_engine, workflow_rules
 
 
@@ -60,6 +61,9 @@ def build_context(
             ["Call `tapl_get_next` and ask the first-use SubAgent preference question before delegating."]
             if event != "SessionStart" and event != "Stop" and not settings.subagents.setup_complete
             else []
+        ) + (
+            ["Check settings_upgrade in tapl_get_next. Ask once about the new default before changing settings."]
+            if event == "UserPromptSubmit" and profile_upgrade(settings.behavior.legacy_profile) else []
         ) + next_actions(state, plan_task, event, confirmation=confirmation),
         "validation_issues": validation_issues(plan_task, covered_issue_codes),
         "prompt_summary": prompt,

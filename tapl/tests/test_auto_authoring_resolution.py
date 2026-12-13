@@ -59,7 +59,7 @@ def test_generated_install_config_defaults_to_auto(tmp_path, fallback):
             template = install.default_config_text()
     else:
         template = install.default_config_text()
-    assert tomllib.loads(template)["workflow"]["authoring_detail"] == "auto"
+    assert "workflow" not in tomllib.loads(template)
     destination = tmp_path / ".tapl/config.toml"
     install.write_tapl_config(destination, template, force=False, dry_run=False,
                               previous_version=None, tapl_config_policy="merge")

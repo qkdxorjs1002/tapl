@@ -157,6 +157,12 @@ EDITABLE_CONFIG_KEYS = (
         allowed=behavior.PROFILE_IDS,
     ),
     EditableConfigKey(
+        "behavior.exclude",
+        "TOML_ARRAY",
+        "Follow current and future default profiles except for these feature IDs. Replaces a fixed selection.",
+        allowed=behavior.PROFILE_IDS,
+    ),
+    EditableConfigKey(
         "behavior.delivery",
         "DELIVERY",
         "Adaptive chooses condensed or full instructions for each selected profile by work type and mode. "
@@ -458,23 +464,36 @@ class WorkflowConfig:
 class BehaviorConfig:
     profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES
     delivery: str = behavior.DEFAULT_DELIVERY
+    exclude: tuple[str, ...] = ()
+    legacy_profile: str | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "profiles", behavior.normalize_profiles(self.profiles))
         object.__setattr__(self, "delivery", behavior.validate_delivery(self.delivery))
 
     def as_dict(self) -> dict[str, Any]:
-        return {"profiles": list(self.profiles), "delivery": self.delivery}
+        values = {"profiles": list(self.profiles), "delivery": self.delivery}
+        if self.exclude:
+            values["exclude"] = list(self.exclude)
+        return values
 
 
 def _parse_behavior(data: dict[str, Any]) -> BehaviorConfig:
     if "profile" in data and "profiles" in data:
         raise ValueError("behavior.profile and behavior.profiles cannot both be configured")
+    if "exclude" in data and ("profile" in data or "profiles" in data):
+        raise ValueError("behavior.exclude cannot be combined with behavior.profile or behavior.profiles")
+    exclude = behavior.normalize_profiles(data.get("exclude", ()), key="behavior.exclude")
     profiles = (
         behavior.legacy_profiles(data["profile"]) if "profile" in data
         else data.get("profiles", behavior.DEFAULT_PROFILES)
     )
-    return BehaviorConfig(profiles=profiles, delivery=data.get("delivery", behavior.DEFAULT_DELIVERY))
+    if exclude:
+        profiles = tuple(name for name in profiles if name not in exclude)
+    return BehaviorConfig(
+        profiles=profiles, delivery=data.get("delivery", behavior.DEFAULT_DELIVERY),
+        exclude=exclude, legacy_profile=data.get("profile"),
+    )
 
 
 @dataclass(frozen=True)
@@ -783,8 +802,8 @@ def parse_editable_value(key: str, raw_value: str) -> Any:
 
     if key == "behavior.profile":
         return list(behavior.legacy_profiles(value))
-    if key == "behavior.profiles":
-        return list(behavior.normalize_profiles(value))
+    if key in {"behavior.profiles", "behavior.exclude"}:
+        return list(behavior.normalize_profiles(value, key=key))
     if key == "behavior.delivery":
         return behavior.validate_delivery(value)
     if key == "workflow.authoring_detail":

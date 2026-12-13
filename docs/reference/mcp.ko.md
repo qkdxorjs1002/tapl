@@ -72,6 +72,8 @@ RUN 요약·분할·아카이브 등으로 모드나 유효 상세도가 바뀌�
 
 `tapl_get_settings`는 현재 작업공간의 유효 설정 경로·편집 필드 스키마·현재값·기본값·저장된 재정의·revision을 읽습니다. 워크플로 DB를 초기화하거나 변경하지 않습니다.
 
+`supports_inherit=true`이면 `values`에 `"$inherit": ["viewer.language"]`를 포함해 개별 재정의를 제거할 수 있습니다. 같은 요청에서 해당 키에 값을 지정하지 마세요. `tapl_get_next.settings_upgrade`가 있으면 한 번 질문하고 사용자가 [프로필 전환 방식](../guides/configuration.ko.md#행동-지시-프로필)을 선택할 때까지 기다리세요. 제공된 revision과 함께 `values={"$upgrade":"follow"}` 또는 `add`, `keep` 중 하나만 보내고 `known_policy_revision` 없이 `tapl_get_next`를 다시 읽으세요.
+
 `tapl_save_settings`는 canonical 편집 키를 사용하는 `values` 객체와 해당 문서의 `expected_revision`이 필수입니다. 사용자가 명시적으로 요청한 변경에만 사용하세요. 모델 맵과 프로필을 구조화된 값으로 함께 검증한 뒤 한 번에 원자적으로 기록합니다. 선택 인자 `reset_all=true`는 `values={}`와 사용자의 명시적 초기화 확인이 필요하며 무관한 내용과 카탈로그를 유지한 채 두 클라이언트의 지원 재정의를 제거합니다. 오래된 revision은 덮어쓰기 없이 실패합니다. 저장 응답이 유실되어도 자동 재시도하지 말고 먼저 다시 읽으세요. 임의 파일 경로 인자는 없습니다. 두 도구는 공통 클라이언트/세션 식별 규칙을 유지하며 선택 RUN·원본 소유권과 독립적입니다. [Viewer 설정](../guides/configuration.ko.md#viewer-설정)을 참고하세요.
 
 저장이나 초기화로 설정이 바뀌면 현재 작업 공간의 시맨틱 색인을 백그라운드에서 갱신할 수 있습니다. 선택 응답 필드 `reindex`는 백그라운드 확인이 예약되면 `status="scheduled"`, 예약에 실패하면 `status="failed"`와 `error`를 반환합니다. 색인 상태는 `taplctl reindex --dry-run --json`으로 확인하세요. [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.

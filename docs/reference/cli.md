@@ -37,7 +37,7 @@ Some database/service commands can refresh existing installations before running
 | `install user` / `install repo` | Connect or refresh the selected client integration |
 | `uninstall user` / `uninstall repo` | Disconnect; preserve config and data by default |
 | `behavior review` / `approve` / `revoke` | Review, personally approve or revoke working-folder instructions |
-| `config get` / `set` / `unset` | Read or edit supported configuration |
+| `config get` / `set` / `unset` / `upgrade` | Read or edit supported configuration |
 | `viewer` | Serve the browser Viewer on loopback |
 | `update` | Check or update an official standalone installation |
 | `reindex` | Build the optional semantic index |
@@ -90,7 +90,7 @@ Both scopes accept:
 | `--dry-run` | Preview managed writes |
 | `--json` / `--agent` | Select output format |
 
-`prompt` asks about existing runtime config when the version changes and preserves same-version config. Explicit `merge` adds missing defaults while keeping values; `overwrite` replaces with defaults. Both explicit policies apply even at the same version. `--force` also affects managed templates; use the explicit config policy to choose runtime-config handling.
+`prompt` asks about existing runtime config when the version changes and preserves same-version config. Explicit `merge` keeps overrides and inherits defaults for absent keys; `overwrite` replaces with defaults. Both explicit policies apply even at the same version. `--force` also affects managed templates; use the explicit config policy to choose runtime-config handling.
 
 Choose a client and user or repository connection scope, restart that host, and complete its hook/MCP trust steps. Package installation is separate. Actual standalone executable paths, automatic refresh, and preservation rules are in [Agent integration](../getting-started/integrations.md).
 
@@ -121,9 +121,12 @@ Every removal option preserves `~/.tapl/installation_id` and peer databases. Pur
 taplctl [--config PATH] config get [KEY]
 taplctl [--config PATH] config set KEY VALUE
 taplctl [--config PATH] config unset KEY
+taplctl [--config PATH] config upgrade [follow|add|keep]
 ```
 
 `get` reads effective values, including defaults; omit `KEY` for all settings or use a section such as `search`. `set` writes a supported key using TOML value syntax; enum strings such as `hybrid` may be unquoted. `unset` removes the explicit value so the built-in default applies. Edits preserve comments and unrelated settings, and the resulting complete config must remain valid.
+
+`config upgrade` previews an outstanding [profile upgrade](../guides/configuration.md#behavior-instruction-profiles). A choice is accepted only when an upgrade is pending.
 
 Changes from `set` or `unset` can trigger a background semantic index rebuild for the current workspace. See [Search indexing](../guides/search.md#semantic-dependencies-and-index).
 

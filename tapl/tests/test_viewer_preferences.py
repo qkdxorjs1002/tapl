@@ -86,7 +86,8 @@ def test_template_and_packaging_fallback_have_equal_parsed_defaults() -> None:
     with mock.patch.object(install, "template_text", return_value=None):
         fallback = tomllib.loads(install.default_config_text())
     assert fallback == parsed
-    assert parsed["viewer"] == {"language": "auto", "layout": "auto", "mcp_path": "", "allowed_origins": []}
+    assert "viewer" not in parsed
+    assert config.load(template).viewer == config.ViewerConfig()
 
 
 @pytest.mark.parametrize("language,request_locale,expected", [

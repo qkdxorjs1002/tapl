@@ -20,6 +20,7 @@ from . import (
     workflow_rules,
 )
 from .prompt import authoring_policy_update
+from .settings import SettingsService, profile_upgrade
 
 
 UNSET = object()
@@ -291,6 +292,24 @@ class WorkflowApplication:
             "policy_revision": revision,
             **policy,
         }
+        if profile_upgrade(settings.behavior.legacy_profile) and not state.get("active_batches"):
+            document = SettingsService(self.workspace_root).get()
+            if "upgrade" in document:
+                payload["settings_upgrade"] = {
+                    **document["upgrade"], "path": document["path"], "revision": document["revision"],
+                }
+                actions.insert(0, {
+                    "name": "review-settings-upgrade",
+                    "reason": (
+                        "On the first concrete request, ask once via the host question tool about settings_upgrade. "
+                        "Explain the added review and offer follow (inherit future defaults), add (pin the old "
+                        "selection plus this feature), or keep (pin the old selection). Do not repeat a pending "
+                        "question or block unrelated work. Only after an explicit answer call tapl_save_settings "
+                        'with values={"$upgrade": "follow" | "add" | "keep"}, expected_revision from settings_upgrade '
+                        "and session_id. Silence is not consent. On conflict reload and review what changed. "
+                        "After saving reload tapl_get_next without known_policy_revision."
+                    ),
+                })
         if available_models is not None:
             current = config.parse_subagent_models(available_models, enabled=False, key="available_models")
             baseline = settings.subagents.available_models

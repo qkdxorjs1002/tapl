@@ -55,7 +55,7 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 
 같은 설정 디렉터리를 쓰는 TAPL 프로세스끼리 저장을 직렬화합니다. 같은 버전에서 서로 다른 변경을 저장하면 먼저 저장한 값이 유지되고 뒤이은 요청은 충돌을 반환합니다. 다시 불러온 뒤 필요한 변경을 적용하세요. 외부 편집기는 이 잠금을 공유하지 않습니다.
 
-**모두 기본값으로 초기화**는 확인 후 두 클라이언트의 모든 편집 가능 재정의와 기존 별칭을 이 파일에서 제거합니다. 내장 기본값을 적용하며 주석·무관한 키·저장된 모델 카탈로그는 유지합니다. 개별 항목의 **기본값 사용**은 입력값을 바꾸므로 저장해야 반영됩니다. 초기화하면 표시 언어와 레이아웃도 `auto`로 돌아갑니다. Origin 변경은 브라우저 Viewer 서비스를 재시작해야 적용됩니다. 설정을 지원하지 않는 백엔드는 업데이트 안내를 표시합니다. TAPL을 업데이트하고 MCP/Viewer 프로세스를 다시 시작하세요. 위 CLI 명령도 계속 사용할 수 있습니다.
+**모두 기본값으로 초기화**는 확인 후 두 클라이언트의 모든 편집 가능 재정의와 기존 별칭을 이 파일에서 제거합니다. 내장 기본값을 적용하며 주석·무관한 키·저장된 모델 카탈로그는 유지합니다. 한 항목만 **기본값 사용**으로 바꾼 뒤 저장하면 현재 기본값과 같은 값도 파일에서 제거합니다. 이후 해당 항목은 새 버전의 내장 기본값을 따릅니다. 초기화하면 표시 언어와 레이아웃도 `auto`로 돌아갑니다. Origin 변경은 브라우저 Viewer 서비스를 재시작해야 적용됩니다. 설정을 지원하지 않는 백엔드는 업데이트 안내를 표시합니다. TAPL을 업데이트하고 MCP/Viewer 프로세스를 다시 시작하세요. 위 CLI 명령도 계속 사용할 수 있습니다.
 
 저장이나 초기화로 설정이 바뀌면 현재 작업 공간의 기존 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. CLI의 `config set`과 `config unset`도 같은 방식으로 동작합니다. 조건과 수동 색인 명령은 [검색 색인](search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 
@@ -64,6 +64,8 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 ## 행동 지시 프로필
 
 `behavior.profiles`는 Codex·Claude Code에 추가할 행동 지시를 각각 선택합니다. SubAgent 모델 라우팅과 별개이며, **우로보로스를 포함한 10개 전체 선택이 기본값**입니다. 설정이 없거나 기본값으로 초기화하면 전체를 선택하고, 명시적 `[]`는 추가 지시를 해제합니다. 설치·업데이트는 명시적 선택을 보존합니다.
+
+taplctl 3.1.0부터 새 설정 파일에는 주석 처리된 예제가 들어갑니다. 업데이트는 비어 있는 키를 채우지 않습니다. 최신 기본값을 따르려면 선택 키를 생략하세요. 일부만 제외하려면 `behavior.exclude`를, 목록을 고정하려면 `behavior.profiles`를 사용하세요. 두 키를 함께 쓸 수 없습니다. CLI로 하나를 저장하면 다른 키와 기존 `behavior.profile`을 제거합니다. 아래 예제는 이후 기본값이 바뀌어도 10개를 고정합니다.
 
 | ID | 담당 행동 |
 | --- | --- |
@@ -94,6 +96,8 @@ taplctl config get behavior.delivery
 taplctl config set behavior.delivery full
 taplctl config unset behavior.delivery
 taplctl config get behavior.profiles
+taplctl config set behavior.exclude '["communication"]'
+taplctl config get behavior.exclude
 taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
 taplctl config set behavior.profiles '[]'
 taplctl config unset behavior.profiles
@@ -101,7 +105,7 @@ taplctl config unset behavior.profiles
 
 CLI 값은 TOML 배열 문법을 사용합니다. 알 수 없는 ID·중복 ID·문자열이 아닌 값은 저장 전에 거부합니다. 입력 순서는 지시의 우선순위가 아니며 런타임은 정해진 카탈로그 순서로 적용합니다.
 
-**관리 → 설정 → 행동 지시 프로필**에서 개별 체크박스나 **전체 선택** / **전체 해제**로 조정한 뒤 저장합니다. **기본값 사용**은 초안을 전체 10개로 바꾸므로 저장해야 적용됩니다. 이 체크박스는 `subagents.profiles`의 구조화된 모델 라우팅 편집기와 별개입니다.
+**관리 → 설정 → 행동 지시 프로필**에서 개별 체크박스나 **전체 선택** / **전체 해제**로 조정한 뒤 저장합니다. **향후 기본 프로필도 자동 적용**을 켜면 해제한 항목만 제외 목록으로 저장합니다. 끄면 선택한 목록이 고정됩니다. **전체 해제**는 항상 빈 목록으로 고정합니다. **기본값 사용** 후 저장하면 목록과 제외 설정을 모두 지웁니다. 이 체크박스는 `subagents.profiles`의 구조화된 모델 라우팅 편집기와 별개입니다.
 
 **행동 지시 상세 수준**의 기본값인 **자동 조절**(`adaptive`)은 선택한 각 기능에서 작업 유형과 워크플로 모드에 맞게 요약 또는 전문을 전달합니다. **전문**(`full`)은 선택한 기능의 원문을 모두 전달합니다. 두 방식 모두 공통 권한 경계는 유지하며, 끈 기능을 다시 켜지 않습니다. [유형별 규칙](../development/behavior-instructions.ko.md#기능별-전달-규칙)을 참고하세요.
 
@@ -135,6 +139,16 @@ taplctl behavior approve
 
 ### 기존 단일 프로필 설정
 
+이전 설치에서 `profile = "combined"`가 저장된 경우 Codex와 Claude Code가 작업 시작 시 우로보로스 전환을 안내합니다. Viewer의 현재 RUN에 설정 검토 링크가 나타납니다. 표시된 파일 경로를 확인하세요. `taplctl config upgrade`로 변경 없이 미리 볼 수 있습니다. 아래 명령 중 하나를 실행하거나 설정 화면에서 해당 버튼을 누르면 즉시 반영되고 그 파일에서는 이 안내가 종료됩니다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `taplctl config upgrade follow` | 우로보로스를 포함한 현재와 향후 기본값을 따릅니다. |
+| `taplctl config upgrade add` | 기존 9개에 우로보로스를 더한 목록을 고정합니다. |
+| `taplctl config upgrade keep` | 기존 9개 목록을 고정합니다. |
+
+직접 저장한 배열이나 `off` 등 다른 선택에는 이 안내가 표시되지 않습니다. 저장한 배열을 해제하려면 `taplctl config unset behavior.profiles`를 실행하세요. 모델 선택과 권한 등 다른 설정은 그대로 유지됩니다.
+
 기존 `behavior.profile`은 호환 입력으로 유지합니다. `combined`·`codex61`·`claude-code`는 새 우로보로스 반복을 자동 추가하지 않고 기존 9개 기능으로 해석하며, `off`는 `[]`로 해석합니다. 읽거나 다른 항목만 저장하면 기존 파일을 바꾸지 않습니다. `behavior.profiles`를 명시적으로 저장하거나 이전 `config set behavior.profile VALUE`를 사용하면 표준 배열을 쓰고 옛 키를 원자적으로 제거합니다. 어느 키로든 `config unset`하면 두 별칭을 제거하고 전체 10개 기본값을 복원합니다. 두 키가 함께 있는 파일은 거부하며, CLI로 표준 배열을 지정하면 충돌하는 옛 키도 제거합니다.
 
 `config get behavior.profile`은 옛 키가 실제로 저장된 경우에만 원래 단일 값을 반환합니다. 전환한 뒤에는 `config get behavior.profiles`를 사용합니다. 임의의 부분 조합에 가상의 옛 프로필 이름을 부여하지 않습니다.
@@ -153,6 +167,7 @@ taplctl behavior approve
 | --- | --- | --- |
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
 | `behavior.delivery` | `adaptive` 또는 `full` | `adaptive` |
+| `behavior.exclude` | 현재와 향후 기본값에서 제외할 중복 없는 기능 ID 배열 | `[]` |
 | `behavior.profiles` | 중복 없는 기능 ID의 TOML 배열; `[]`는 추가 지시 해제 | 10개 전체 선택 |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |

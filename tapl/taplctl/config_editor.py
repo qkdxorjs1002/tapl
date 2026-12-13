@@ -58,8 +58,9 @@ def set_value(path: Path | str, key: str, raw_value: str) -> ConfigEditResult:
     value = config.parse_editable_value(key, raw_value)
     with config_write_lock(config_path):
         original = _read(config_path)
-        if key in {"behavior.profile", "behavior.profiles"}:
-            candidate = prepare_values(original, {"behavior.profiles": value})
+        if key in {"behavior.profile", "behavior.profiles", "behavior.exclude"}:
+            canonical = "behavior.profiles" if key == "behavior.profile" else key
+            candidate = prepare_values(original, {canonical: value})
         else:
             rendered = _render_value(value)
             target = _key_path(config.effective_editable_key(key))
@@ -92,7 +93,7 @@ def unset_value(path: Path | str, key: str) -> ConfigEditResult:
 
 def _unset_candidate(original: str, config_path: Path, key: str) -> str:
     if key in {"behavior.profile", "behavior.profiles"}:
-        return prepare_values(original, {}, remove=("behavior.profile", "behavior.profiles"))
+        return prepare_values(original, {}, remove=("behavior.profile", "behavior.profiles", "behavior.exclude"))
     target = _key_path(config.effective_editable_key(key))
     assignments, _ = _scan(original)
     assignment = next((item for item in assignments if item.path == target), None)
@@ -126,8 +127,10 @@ def prepare_values(
         candidate = _remove_setting(candidate, _key_path(key))
     for key, value in values.items():
         target = _key_path(key)
-        if key == "behavior.profiles":
+        if key in {"behavior.profiles", "behavior.exclude"}:
+            other = "exclude" if key == "behavior.profiles" else "profiles"
             candidate = _remove_setting(candidate, ("behavior", "profile"))
+            candidate = _remove_setting(candidate, ("behavior", other))
         elif key.endswith((".models", ".profiles")):
             candidate = _remove_setting(candidate, target)
         base = (tuple(config.CLAUDE_SUBAGENTS_PREFIX.split("."))
@@ -238,7 +241,7 @@ def configure_subagents(
             enabled=normalized_enabled,
             strategy=normalized_strategy,
             models=normalized_models,
-            profiles=normalized_profiles,
+            profiles=normalized_profiles if profiles is not None else None,
             preference=normalized_preference,
             target=target,
         )
@@ -351,7 +354,7 @@ def _add_standard_subagent_settings(
     enabled: bool,
     strategy: str,
     models: tuple[config.SubagentModelConfig, ...],
-    profiles: tuple[config.SubagentTaskProfileConfig, ...],
+    profiles: tuple[config.SubagentTaskProfileConfig, ...] | None,
     preference: str,
     target: tuple[str, ...] = ("subagents",),
 ) -> str:
@@ -360,8 +363,9 @@ def _add_standard_subagent_settings(
         "strategy": strategy,
         "setup_complete": True,
         "preference": preference,
-        "profiles": [profile.as_dict() for profile in profiles],
     }
+    if profiles is not None:
+        values["profiles"] = [profile.as_dict() for profile in profiles]
     for key, value in values.items():
         text = _replace_or_add_subagent_setting(
             text,

@@ -229,6 +229,14 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     config_sub = config_cmd.add_subparsers(dest="config_command", required=True)
+    config_upgrade = config_sub.add_parser(
+        "upgrade", help="Review a pending settings upgrade or apply an explicit choice.",
+        description="Without a choice, show a pending upgrade without writing. Follow inherits future defaults, "
+                    "add pins the previous list plus this feature, keep pins the previous list.",
+    )
+    config_upgrade.add_argument("choice", nargs="?", choices=("follow", "add", "keep"))
+    add_agent_output_args(config_upgrade)
+    config_upgrade.set_defaults(handler=cmd_config_upgrade)
     config_get = config_sub.add_parser(
         "get",
         help="Read effective settings, including runtime defaults.",
@@ -706,6 +714,20 @@ def cmd_behavior(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_config_upgrade(args: argparse.Namespace) -> int:
+    from .settings import SettingsService
+
+    service = SettingsService(Path.cwd(), config_path=args.config)
+    document = service.get()
+    upgrade = document.get("upgrade")
+    result = {"ok": True, "path": document["path"], "upgrade": upgrade, "changed": False}
+    if args.choice:
+        saved = service.save({"$upgrade": args.choice}, document["revision"])
+        result.update(choice=args.choice, changed=saved["changed"])
+    emit(result, args.json, args.agent)
+    return 0
+
+
 def cmd_config_get(args: argparse.Namespace) -> int:
     key = args.key
     prefix = "clients.claude-code.subagents"
@@ -722,6 +744,8 @@ def cmd_config_get(args: argparse.Namespace) -> int:
     exists = values.pop("exists")
     # Preserve reads of a genuinely stored legacy scalar without inventing an
     # old identity for an independently selected feature set.
+    if args.key == "behavior.exclude":
+        values["behavior"].setdefault("exclude", [])
     if args.key == "behavior.profile" and exists:
         parsed = config_editor._parse(Path(path).read_text(encoding="utf-8"), Path(path))
         legacy = parsed.get("behavior", {}).get("profile")
@@ -952,6 +976,12 @@ def humanize(payload: dict[str, Any]) -> str:
         lines = [f"tapl uninstall {payload['uninstall']}: {payload.get('repo') or payload.get('codex_home')}"]
         lines.extend(f"{item['action']}: {item['path']}" for item in payload.get("files", []))
         return "\n".join(lines)
+    if "upgrade" in payload and "path" in payload:
+        if payload.get("choice"):
+            return f"Applied {payload['choice']} ({payload['path']})"
+        if payload["upgrade"]:
+            return f"{payload['path']}\n{payload['upgrade']['message']}\nChoose taplctl config upgrade follow, add or keep."
+        return "No pending settings upgrade."
     if "config_action" in payload:
         if payload["config_action"] == "get":
             value = payload["value"]

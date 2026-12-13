@@ -43,6 +43,7 @@ def mcp_next_recommendations(payload: dict[str, Any]) -> dict[str, Any]:
 
     tool_map: dict[str, str | list[str] | None] = {
         "configure-subagents": None,
+        "review-settings-upgrade": None,
         "review-subagent-models": None,
         "classify-request": ["tapl_summarize_run", "tapl_split_run"],
         "summarize-request": "tapl_summarize_run",

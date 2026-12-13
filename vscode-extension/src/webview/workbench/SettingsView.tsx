@@ -9,6 +9,30 @@ import { useDialogMotion } from './workbenchMotion';
 import './settings.css';
 
 type Values = Record<string, unknown>;
+type UpgradeDocument = SettingsDocument & { supports_inherit?: boolean; upgrade?: { id: string } };
+const profilesKey = 'behavior.profiles';
+const excludeKey = 'behavior.exclude';
+
+function settingsEdits(doc: UpgradeDocument, draft: Values, inherit: string[], follow: boolean): Values {
+  const edits = changedSettings(doc, draft);
+  if (!doc.supports_inherit) return edits;
+  const reset = new Set(inherit);
+  if (profilesKey in edits || follow === doc.overrides.includes(profilesKey)) {
+    const selected = draft[profilesKey] as string[];
+    if (follow) {
+      delete edits[profilesKey];
+      const excluded = (doc.defaults[profilesKey] as string[]).filter(id => !selected.includes(id));
+      if (excluded.length) edits[excludeKey] = excluded;
+      else if (doc.overrides.includes(profilesKey) || doc.overrides.includes(excludeKey)) reset.add(profilesKey);
+    } else {
+      edits[profilesKey] = selected;
+    }
+  }
+  for (const key of reset) delete edits[key];
+  if (reset.size) edits.$inherit = Array.from(reset);
+  return edits;
+}
+
 type Candidate = { model: string; reasoning_effort?: string };
 type Profile = { name: string; description?: string; characteristics: string; delegation_bias: string; candidates: Candidate[] };
 const same = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
@@ -54,7 +78,9 @@ export interface SettingsViewProps {
 }
 export function SettingsView(props: SettingsViewProps): JSX.Element {
   const { t, locale } = useI18n();
-  const [document, setDocument] = useState<SettingsDocument>();
+  const [document, setDocument] = useState<UpgradeDocument>();
+  const [inherit, setInherit] = useState<string[]>([]);
+  const [follow, setFollow] = useState(true);
   const [draft, setDraft] = useState<Values>({});
   const [editorErrors, setEditorErrors] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState<'get' | 'save' | 'reset'>();
@@ -68,11 +94,11 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
   const responseWorkspace = useRef<string>();
   const sendRef = useRef(props.send);
   sendRef.current = props.send;
-  const changes = document ? changedSettings(document, draft) : {};
+  const changes = document ? settingsEdits(document, draft, inherit, follow) : {};
   const dirty = Object.keys(changes).length > 0 || Object.values(editorErrors).some(Boolean);
   const errors = document ? Object.fromEntries(document.fields.map((field) => [field.key, editorErrors[field.key] ? 'settingsInvalidModels' : settingsValueError(field, draft[field.key])])) as Record<string, TranslationKey | undefined> : {};
   const invalid = Object.values(errors).some(Boolean);
-  const issue = (action: 'get' | 'save' | 'reset') => {
+  const issue = (action: 'get' | 'save' | 'reset', values = changes) => {
     if (request.current) return;
     const workspace = props.workspace ?? responseWorkspace.current;
     if (action !== 'get' && (!workspace || !document)) return;
@@ -80,7 +106,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     request.current = { id, workspace, action };
     setPending(action); setError(undefined); setNotice(undefined);
     if (action === 'get') sendRef.current({ command: 'getSettings', requestId: id, workspace });
-    else if (action === 'save') sendRef.current({ command: 'saveSettings', requestId: id, workspace: workspace!, revision: document!.revision, values: changes });
+    else if (action === 'save') sendRef.current({ command: 'saveSettings', requestId: id, workspace: workspace!, revision: document!.revision, values });
     else sendRef.current({ command: 'resetSettings', requestId: id, workspace: workspace!, revision: document!.revision, confirmed: true });
   };
   useEffect(() => {
@@ -102,6 +128,8 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     request.current = undefined; setPending(undefined);
     if (result.ok && result.settings) {
       responseWorkspace.current = result.workspace;
+      setInherit([]);
+      setFollow(!result.settings.overrides.includes(profilesKey));
       setDocument(result.settings); setDraft(result.settings.values); setEditorErrors({}); setGeneration((value) => value + 1);
       setError(undefined); setConfirmation(undefined);
       if (current.action !== 'get') setNotice(current.action === 'save' ? 'settingsSaved' : 'settingsResetDone');
@@ -126,7 +154,22 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     window.addEventListener('beforeunload', prevent);
     return () => window.removeEventListener('beforeunload', prevent);
   }, [dirty]);
-  const update = (key: string, value: unknown) => { setDraft((current) => ({ ...current, [key]: value })); setNotice(undefined); };
+  const update = (key: string, value: unknown, reset = false) => {
+    setDraft(current => ({ ...current, [key]: value }));
+    setNotice(undefined);
+    if (!document?.supports_inherit) return;
+    const overridden = document.overrides.includes(key) || (key === profilesKey && document.overrides.includes(excludeKey));
+    setInherit(keys => reset && overridden ? [...new Set([...keys, key])] : keys.filter(k => k !== key));
+    if (key === profilesKey) {
+      if (reset) setFollow(true);
+      else if (Array.isArray(value) && !value.length) setFollow(false);
+    }
+  };
+  const useDefault = (key: string) => {
+    update(key, document!.defaults[key], true);
+    setEditorErrors(current => ({ ...current, [key]: false }));
+    setFieldGenerations(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }));
+  };
   const sectionLabel = (section: string): string => {
     const labels: Record<string, TranslationKey> = { workflow: 'settingsWorkflow', behavior: 'settingsBehavior', recall: 'settingsRecall', search: 'settingsSearch', viewer: 'settingsViewer', subagents: 'settingsCodex', 'clients.claude-code.subagents': 'settingsClaude' };
     return labels[section] ? t(labels[section]) : section;
@@ -142,20 +185,57 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
       <button type="button" className="btn btn-sm btn-secondary" disabled={!!pending} onClick={() => dirty ? setConfirmation('reload') : issue('get')}>{t(document ? 'settingsReload' : 'settingsRetry')}</button></div></div>}
     {notice && <p className="wb-settings-message" role="status"><Icon name="check" />{t(notice)}</p>}
     {pending === 'get' && <p className="wb-loading-line" role="status">{t('settingsLoading')}</p>}
+    {document?.upgrade?.id === 'ouroboros' && <section className="wb-upgrade">
+      <h3>{locale === 'ko' ? '우로보로스 계획 점검' : 'Ouroboros plan review'}</h3>
+      <p>{locale === 'ko'
+        ? '이전 설정에서는 계획 누락과 후속 영향을 점검하는 우로보로스가 꺼져 있습니다. 최신 기본값을 따르면 앞으로 추가되는 기본 프로필도 적용됩니다.'
+        : 'Your previous selection omits the new review for gaps and follow-on effects. Following defaults also includes future default profiles.'}</p>
+      <fieldset disabled={!!pending || dirty || error?.stale}>
+        <button className="btn btn-primary btn-sm" type="button" onClick={() => issue('save', { $upgrade: 'follow' })}>
+          {locale === 'ko' ? '최신 기본값 따르기' : 'Follow latest defaults'}
+        </button>
+        <button className="btn btn-secondary btn-sm" type="button" onClick={() => issue('save', { $upgrade: 'add' })}>
+          {locale === 'ko' ? '우로보로스만 추가' : 'Add Ouroboros only'}
+        </button>
+        <button className="btn btn-ghost btn-sm" type="button" onClick={() => issue('save', { $upgrade: 'keep' })}>
+          {locale === 'ko' ? '기존 9개 유지' : 'Keep existing nine'}
+        </button>
+      </fieldset>
+      <small>{dirty ? (locale === 'ko' ? '먼저 편집 중인 설정을 저장하세요.' : 'Save your edits first.')
+        : (locale === 'ko' ? '선택하면 위 파일의 행동 프로필만 즉시 저장합니다.' : 'Your choice immediately saves only the behavior selection in the file above.')}</small>
+    </section>}
     {document && <><form id="wb-runtime-settings-form" onSubmit={(event) => { event.preventDefault(); if (!pending && dirty && !invalid && !error?.stale) issue('save'); }}>
       <fieldset disabled={!!pending} className="wb-settings-fields">
         {groups.map((section) => <section className="wb-settings-card" key={section} aria-labelledby={`settings-section-${section}`}>
           <div className="wb-settings-section-title" data-tapl-tour={section === 'viewer' ? 'display-settings' : undefined}><Icon name={section.includes('subagents') ? 'plan' : section === 'search' ? 'search' : section === 'recall' ? 'book' : 'settings'} /><h2 id={`settings-section-${section}`}>{sectionLabel(section)}</h2></div>
-          {document.fields.filter((field) => field.section === section).map((field) => {
+          {document.fields.filter((field) => field.section === section && field.key !== excludeKey).map((field) => {
             const copy = settingsFieldText(locale, field.key, field.description), id = `setting-${field.key}`;
             const defaultValue = String(document.defaults[field.key] ?? '');
+            const selection = field.key === profilesKey && document.supports_inherit;
+            const overridden = document.overrides.includes(field.key) || (selection && document.overrides.includes(excludeKey));
+            const canReset = !same(draft[field.key], document.defaults[field.key]) ||
+              (document.supports_inherit && !inherit.includes(field.key) && (overridden || (selection && !follow)));
             return <div className={`wb-settings-field ${['models', 'profiles', 'string-list', 'multi-select'].includes(field.type) ? 'wb-settings-field-wide' : ''}`} key={field.key}>
               <div className="wb-settings-field-copy">{field.type === 'multi-select' ? <span className="wb-settings-field-label" id={`${id}-label`}>{copy.label}</span> : <label htmlFor={id} id={`${id}-label`}>{copy.label}</label>}<code>{field.key}</code><p id={`${id}-help`}>{copy.help}</p>
-                <div className="wb-settings-field-meta"><span className="wb-settings-badge">{t(document.overrides.includes(field.key) ? 'settingsOverride' : 'settingsDefault')}</span>
-                  {!same(draft[field.key], document.defaults[field.key]) && <button type="button" className="wb-settings-default" onClick={() => { update(field.key, document.defaults[field.key]); setEditorErrors((current) => ({ ...current, [field.key]: false })); setFieldGenerations((current) => ({ ...current, [field.key]: (current[field.key] ?? 0) + 1 })); }}>{t('settingsUseDefault')}</button>}
+                <div className="wb-settings-field-meta"><span className="wb-settings-badge">{t(overridden && !inherit.includes(field.key) ? 'settingsOverride' : 'settingsDefault')}</span>
+                  {canReset && <button type="button" className="wb-settings-default" onClick={() => useDefault(field.key)}>{t('settingsUseDefault')}</button>}
                 </div>
               </div>
               <div className="wb-settings-control">
+                {selection && <div className="wb-settings-field-copy wb-settings-follow">
+                  <input id="setting-behavior.exclude" type="checkbox" checked={follow}
+                    disabled={!(draft[profilesKey] as string[]).length}
+                    onChange={event => {
+                      setFollow(event.target.checked);
+                      setInherit(keys => keys.filter(key => key !== profilesKey));
+                    }} />
+                  <label htmlFor="setting-behavior.exclude">
+                    {locale === 'ko' ? '향후 기본 프로필도 자동 적용' : 'Include future default profiles'}
+                  </label>
+                  <p>{follow
+                    ? (locale === 'ko' ? '선택 해제한 항목만 제외 목록에 저장합니다.' : 'Only unchecked profiles are saved as exclusions.')
+                    : (locale === 'ko' ? '현재 선택을 고정합니다. 모두 해제하면 추가 지시가 꺼집니다.' : 'Pin this selection. Clearing all disables additional instructions.')}</p>
+                </div>}
                 <SettingEditor key={`${field.key}:${generation}:${fieldGenerations[field.key] ?? 0}`} field={field} value={draft[field.key]} id={id} invalid={!!errors[field.key]} onChange={(value) => update(field.key, value)} onInvalid={(invalid) => setEditorErrors((current) => current[field.key] === invalid ? current : { ...current, [field.key]: invalid })} />
                 {errors[field.key] && <p id={`${id}-error`} className="wb-settings-input-error">{t(errors[field.key]!)}</p>}
                 {!['models', 'profiles', 'string-list', 'multi-select'].includes(field.type) && <small className="wb-settings-default-hint">{t('settingsDefaultValue', { value: field.type === 'select' ? settingsOptionText(locale, defaultValue) : defaultValue })}</small>}

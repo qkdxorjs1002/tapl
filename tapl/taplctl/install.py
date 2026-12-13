@@ -678,7 +678,7 @@ def prompt_tapl_config_policy(path: Path, *, previous_version: str | None) -> st
             f"tapl config.toml exists at {path}\n"
             f"Installed tapl version: {old_version}; current taplctl version: {__version__}.\n"
             "Choose how to update tapl config.toml:\n"
-            "  [m] keep existing values and add new defaults\n"
+            "  [m] keep existing values and inherit new defaults\n"
             "  [o] overwrite with updated defaults\n"
             "Select [m/o] (default: m): "
         )
@@ -711,7 +711,7 @@ def merge_tapl_config(path: Path, template: str, *, dry_run: bool) -> dict[str, 
 
     missing = missing_toml_values(existing, managed)
     behavior_values = existing.get("behavior", {})
-    if isinstance(behavior_values, dict) and "profile" in behavior_values:
+    if isinstance(behavior_values, dict) and ("profile" in behavior_values or "exclude" in behavior_values):
         # Keep legacy selections readable without adding the conflicting new
         # spelling. Explicit settings saves perform the canonical migration.
         missing = [item for item in missing if item[0] != ("behavior", "profiles")]
@@ -748,133 +748,9 @@ def legacy_subagent_setup_is_complete(existing: dict[str, Any]) -> bool:
     return isinstance(models, dict) and bool(models)
 
 
-def default_subagent_profile_text() -> str:
-    blocks: list[str] = []
-    for name, description, characteristics, delegation_bias, candidates in (
-        config.DEFAULT_SUBAGENT_PROFILE_SPECS
-    ):
-        lines = [
-            "[[subagents.profiles]]",
-            format_toml_assignment(("name",), name).rstrip(),
-            format_toml_assignment(("description",), description).rstrip(),
-            format_toml_assignment(("characteristics",), characteristics).rstrip(),
-            format_toml_assignment(("delegation_bias",), delegation_bias).rstrip(),
-        ]
-        if candidates:
-            lines.append("candidates = [")
-            lines.extend(
-                "  { model = "
-                f"{format_toml_value(model)}, reasoning_effort = "
-                f"{format_toml_value(reasoning_effort)} }},"
-                for model, reasoning_effort in candidates
-            )
-            lines.append("]")
-        else:
-            lines.append("candidates = []")
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
-
-
 def default_config_text() -> str:
-    template = template_text(".tapl", "config.toml")
-    if template is not None:
-        return template
-    profile_lines = default_subagent_profile_text()
-    return f"""[workflow]
-# PLAN/TASK authoring detail: auto (default), precise, normal, or minimal.
-# Auto follows RUN mode: Fast=minimal, Standard=normal, Strict=precise; no RUN=normal.
-authoring_detail = "{config.DEFAULT_AUTHORING_DETAIL}"
-
-[behavior]
-# Additional behavior profiles; all are enabled by default. [] disables additions.
-profiles = {format_toml_value(list(config.BehaviorConfig().profiles))}
-
-[recall]
-# Automatic capture, recall, and reinforcement. Manual memory management stays available.
-enabled = true
-
-[viewer]
-# Display language: auto follows the host; explicit choices are ko and en.
-language = "auto"
-# Layout size: auto adapts to the available width; small, medium, or large fixes it.
-layout = "auto"
-# One MCP executable path or name, without shell arguments. Empty uses discovery.
-mcp_path = ""
-
-# Additional browser origins allowed to call the viewer API through a trusted proxy.
-# Type: array of unique strings. Each value must be an exact http:// or https://
-# origin (scheme + host + optional port) without credentials, a path, query, or fragment.
-# Keep [] for direct localhost use only. Example: ["https://tapl.example.com"]
-allowed_origins = []
-
-[search]
-# Search backend. Allowed values:
-# - "semantic": embedding similarity for conceptually related results.
-# - "bm25": ranked lexical matching.
-# - "word": simple word matching.
-# - "hybrid": blend semantic and BM25 rankings.
-mode = "{config.DEFAULT_SEARCH_MODE}"
-
-# Embedding model for semantic and hybrid search. Run taplctl reindex after switching.
-# Choices: koen-e5-tiny-int8 (Korean/English), multilingual-e5-small-int8.
-model = "{config.DEFAULT_SEARCH_MODEL}"
-
-# Default maximum number of workflow search results.
-# Type: integer greater than or equal to 1.
-max_results = {config.DEFAULT_SEARCH_MAX_RESULTS}
-
-# Semantic weight used only by hybrid search.
-# Type: number from 0.0 to 1.0. The BM25 weight is derived as 1.0 minus this
-# value and is not configured separately. 0.65 favors concept search while
-# preserving exact keyword matches.
-hybrid_semantic_ratio = {config.DEFAULT_HYBRID_SEMANTIC_RATIO}
-
-# Semantic model provider. Allowed values:
-# - "auto": use searchd when it is running, otherwise load the model locally.
-# - "daemon": prefer searchd, use local if unavailable, or BM25 after a daemon error.
-# - "local": load the model in the current taplctl process.
-semantic_provider = "{config.DEFAULT_SEMANTIC_PROVIDER}"
-
-# Seconds searchd keeps an idle semantic model loaded.
-# Type: integer greater than or equal to 0. 0 disables automatic model unload;
-# 1800 keeps the model warm for 30 minutes after the last search.
-searchd_model_idle_timeout_seconds = {config.DEFAULT_SEARCHD_MODEL_IDLE_TIMEOUT_SECONDS}
-
-[subagents]
-# TAPL asks for SubAgent preferences on first use. Until setup is complete,
-# SubAgent delegation remains inactive even when enabled is true.
-setup_complete = false
-
-# Whether eligible tasks may be delegated after setup. Type: true or false.
-enabled = {str(config.DEFAULT_SUBAGENTS_ENABLED).lower()}
-
-# Free-form preference captured during setup. It guides the agent's choices
-# without naming provider models in TAPL defaults.
-preference = ""
-
-# Delegation strategy. Allowed values:
-# - "conservative": delegate only when net efficiency is clearly established.
-# - "balanced": prefer eligible non-trivial task groups.
-# - "aggressive": delegate every eligible group, including small tasks, unless there is a clear, material downside.
-strategy = "{config.DEFAULT_SUBAGENT_STRATEGY}"
-
-# Four model-neutral advisory task profiles are written explicitly below in
-# priority order. The first applicable profile has priority, but profiles
-# remain guidance that the agent can override.
-
-[subagents.models]
-# Delegation allowlist. Each key is a runtime-supported model ID and each value
-# is a non-empty array of unique reasoning-effort strings supported by that model.
-# It is empty until first-use setup records models available in the current
-# runtime. TAPL does not advertise a provider model list.
-
-# Edit, reorder, or replace these blocks to customize task routing after setup.
-# `delegation_bias` is one of "inherit", "prefer", "neutral", or "avoid".
-# Candidates are ordered preferences and every candidate must appear in the
-# model allowlist above. Empty candidates let the runtime select from that list.
-
-{profile_lines}
-"""
+    """Install examples only. Absent keys inherit the running version's defaults."""
+    return template_text(".tapl", "config.toml") or "# TAPL inherits defaults for all omitted settings.\n"
 
 
 def installation_config_text(path: Path, *, client: str) -> str:

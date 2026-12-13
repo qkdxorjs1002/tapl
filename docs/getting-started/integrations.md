@@ -122,14 +122,14 @@ Installation merges TAPL-owned MCP entries and hooks, preserving unrelated host 
 | Policy | Existing TAPL config behavior |
 | --- | --- |
 | `prompt` (default) | Ask when the installed version changes; preserve same-version config without prompting |
-| `merge` | Keep existing values and add missing defaults, even at the same version |
+| `merge` | Keep existing values and inherit defaults for omitted keys, even at the same version |
 | `overwrite` | Replace with runtime defaults, even at the same version; preserve the other client's delegation settings |
 
 Use `--dry-run` to preview. See [configuration](../guides/configuration.md) for file precedence and [CLI reference](../reference/cli.md) for options.
 
 ## Automatic refresh
 
-At production MCP startup and hook entry, TAPL checks version and shipped-template fingerprints for the current client's previously installed scopes. It preserves hook mode, merges missing defaults, and migrates known obsolete managed keys. Codex refresh also removes an obsolete TAPL MCP `cwd` override so the server can use the session working folder.
+At production MCP startup and hook entry, TAPL checks version and shipped-template fingerprints for the current client's previously installed scopes. It preserves hook mode, leaves omitted settings unset, and migrates known obsolete managed keys. Codex refresh also removes an obsolete TAPL MCP `cwd` override so the server can use the session working folder.
 
 Each client has separate opt-in markers under user `~/.tapl` or repository `.tapl`:
 

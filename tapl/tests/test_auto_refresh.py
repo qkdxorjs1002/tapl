@@ -65,7 +65,7 @@ class AutoRefreshTests(unittest.TestCase):
         self.assertEqual(parsed["search"]["max_results"], 3)
         self.assertEqual(parsed["subagents"]["models"], {"custom": ["high"]})
         self.assertEqual(parsed["subagents"]["strategy"], "balanced")
-        self.assertTrue(parsed["recall"]["enabled"])
+        self.assertNotIn("recall", parsed)
         self.assertEqual(parsed["workflow"]["authoring_detail"], "minimal")
 
     def test_customization_alone_does_not_trigger_refresh(self):
@@ -118,7 +118,7 @@ class AutoRefreshTests(unittest.TestCase):
     def test_partial_write_failure_keeps_completion_markers_stale_for_retry(self):
         root = self.install_scope("user")
         (root / ".tapl/version").write_text("old\n")
-        (root / ".tapl/config.toml").write_text("[search]\nmax_results = 4\n")
+        (root / ".tapl/config.toml").write_text("[search]\nmax_results = 4\n[plan_task_execute]\nplan_detail = true\n")
         before = {p: p.read_bytes() for p in (root / ".tapl/version", root / install.INSTALL_STATE_RELATIVE)}
         original = install.config_editor._atomic_write
         def failing(path, text):

@@ -40,6 +40,8 @@ python3 .github/scripts/release_version.py 2.0.1-beta4
 
 ## Build and publication flow
 
+For a default change, record the previous and new selections, automatic application policy and user-facing explanation in `tapl/taplctl/settings.py`. Keep installer examples commented. Test upgrades from the old template, fixed choices, opt-outs, individual resets and repeated merges. Before upload the ctl workflow runs `tapl/tests/test_settings_upgrade.py` against the built wheel. To include English instructions when creating the GitHub release, add `.github/release-notes/TAG.md`.
+
 The ctl workflow runs these independent checks and artifact producers concurrently:
 
 - Windows installer fixtures use a Python 3.11/3.12 matrix for PowerShell 5.1 parsing, bootstrap tests, and stdlib-only installer fixtures.

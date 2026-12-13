@@ -1400,6 +1400,7 @@ class TaplRuntimeTests(unittest.TestCase):
             [spec.key for spec in tapl_config.EDITABLE_CONFIG_KEYS],
             [
                 "behavior.profiles",
+                "behavior.exclude",
                 "behavior.delivery",
                 "workflow.authoring_detail",
                 "recall.enabled",
@@ -1859,7 +1860,8 @@ enabled = true
             fallback = tapl_install.default_config_text()
 
         self.assertEqual(tomllib.loads(fallback), tomllib.loads(template))
-        parsed_template = tomllib.loads(template)
+        self.assertEqual(tomllib.loads(template), {})
+        parsed_template = tapl_config.from_mapping({}, path=Path("unused")).as_dict()
         self.assertEqual(parsed_template["subagents"]["strategy"], "aggressive")
         self.assertEqual(
             parsed_template["subagents"]["profiles"],
@@ -1877,7 +1879,7 @@ enabled = true
             '"aggressive": delegate every eligible group, including small tasks',
             "clear, material downside",
             "non-empty array of unique reasoning-effort strings",
-            "Four model-neutral advisory task profiles",
+            "four model-neutral advisory task profiles",
             "`delegation_bias` is one of",
             "Candidates are ordered preferences",
             'name = "high-risk-cross-cutting"',
@@ -1885,7 +1887,6 @@ enabled = true
         ):
             with self.subTest(text=text):
                 self.assertIn(text, template)
-                self.assertIn(text, fallback)
 
     def test_config_loads_custom_and_disabled_subagent_settings_without_runtime_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2383,6 +2384,8 @@ searchd_start_timeout_ms = 1
             tapl_config_data = tomllib.loads(
                 (base / "home" / ".tapl" / "config.toml").read_text(encoding="utf-8")
             )
+            self.assertEqual(tapl_config_data, {})
+            tapl_config_data = tapl_config.load(base / "home" / ".tapl" / "config.toml").as_dict()
             self.assertTrue(tapl_config_data["subagents"]["enabled"])
             self.assertEqual(tapl_config_data["subagents"]["strategy"], "aggressive")
             self.assertEqual(
@@ -2585,7 +2588,7 @@ experimental = true
             self.assertFalse((repo / ".codex" / "agents").exists())
             tapl_config_data = tomllib.loads((repo / ".tapl" / "config.toml").read_text())
             self.assertEqual(
-                tapl_config_data["subagents"]["strategy"],
+                tapl_config.load(repo / ".tapl" / "config.toml").subagents.strategy,
                 "aggressive",
             )
             self.assertNotIn("plan-task-execute", tapl_config_data)
@@ -2662,6 +2665,8 @@ keep = true
             self.assertIn("overwrite with updated defaults", prompt_output.getvalue())
 
             parsed = tomllib.loads(config_path.read_text(encoding="utf-8"))
+            self.assertEqual(parsed, {})
+            parsed = tapl_config.load(config_path).as_dict()
             self.assertEqual(parsed["search"]["max_results"], tapl_config.DEFAULT_SEARCH_MAX_RESULTS)
             self.assertTrue(parsed["subagents"]["enabled"])
             self.assertEqual(parsed["subagents"]["strategy"], "aggressive")
@@ -2724,12 +2729,15 @@ keep = true
             config_result = next(
                 file for file in payload["files"] if file["path"] == str(config_path.resolve())
             )
-            self.assertEqual(config_result["action"], "merged")
+            self.assertEqual(config_result["action"], "updated")
             self.assertEqual(config_result["policy"], "merge")
 
             parsed = tomllib.loads(config_path.read_text(encoding="utf-8"))
             self.assertEqual(parsed["search"]["max_results"], 3)
             self.assertEqual(parsed["user"]["keep"], True)
+            self.assertNotIn("mode", parsed["search"])
+            self.assertNotIn("profiles", parsed["subagents"])
+            parsed = tapl_config.load(config_path).as_dict()
             self.assertEqual(parsed["search"]["mode"], tapl_config.DEFAULT_SEARCH_MODE)
             self.assertFalse(parsed["subagents"]["enabled"])
             self.assertEqual(parsed["subagents"]["strategy"], "aggressive")

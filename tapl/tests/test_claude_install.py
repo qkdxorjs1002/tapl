@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from taplctl import claude_install, cli, db, install, uninstall
+from taplctl import claude_install, cli, config, db, install, uninstall
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -222,8 +222,8 @@ def test_tapl_config_policy_matches_codex(tmp_path: Path, policy: str) -> None:
     path.write_text("[search]\nmax_results = 3\n")
     install.install_repo(repo=tmp_path, client="claude-code", tapl_config_policy=policy)
     parsed = tomllib.loads(path.read_text())
-    default = tomllib.loads(install.default_config_text())["search"]["max_results"]
-    assert parsed["search"]["max_results"] == (3 if policy == "merge" else default)
+    assert config.load(path).search.max_results == (3 if policy == "merge" else config.DEFAULT_SEARCH_MAX_RESULTS)
+    assert ("search" in parsed) == (policy == "merge")
 
 
 def test_cli_explicit_client_and_home(tmp_path: Path, capsys) -> None:
@@ -245,7 +245,8 @@ def test_overwrite_preserves_peer_subagents(tmp_path: Path, client: str, force: 
     path.write_text(install.dump_toml({"search": {"max_results": 3}, "subagents": codex, "clients": {"claude-code": {"subagents": claude}}}))
     install.install_repo(repo=tmp_path, client=client, force=force, tapl_config_policy="overwrite")
     result = tomllib.loads(path.read_text())
-    assert result["search"]["max_results"] == tomllib.loads(install.default_config_text())["search"]["max_results"]
+    assert "search" not in result
+    assert config.load(path).search.max_results == config.DEFAULT_SEARCH_MAX_RESULTS
     if client == "codex":
         assert result["clients"]["claude-code"]["subagents"] == claude
     else:

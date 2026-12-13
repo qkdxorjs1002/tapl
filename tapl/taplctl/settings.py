@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from . import auto_reindex, clients, config, config_editor
+from . import auto_reindex, behavior, clients, config, config_editor
 from .config_lock import config_write_lock
 
 
@@ -42,7 +42,7 @@ def settings_fields() -> list[dict[str, Any]]:
         key = spec.dynamic_prefix.rstrip(".") if spec.dynamic_prefix else spec.key
         if spec.dynamic_prefix:
             kind = "models"
-        elif key == "behavior.profiles":
+        elif key in {"behavior.profiles", "behavior.exclude"}:
             kind = "multi-select"
         elif key.endswith(".profiles"):
             kind = "profiles"
@@ -92,6 +92,7 @@ def _effective(data: dict[str, Any], path: Path, *, exists: bool) -> dict[str, A
     with clients.client_scope("codex"):
         loaded = config.from_mapping(data, path=path, exists=exists)
     result = loaded.as_dict()
+    result["behavior"].setdefault("exclude", [])
     # as_dict omits an intentionally empty profile list; forms must retain it.
     result["subagents"]["profiles"] = [profile.as_dict() for profile in loaded.subagents.profiles]
     claude = config._parse_subagents(_lookup(data, config.CLAUDE_SUBAGENTS_PREFIX, {}), client="claude-code")
@@ -99,6 +100,32 @@ def _effective(data: dict[str, Any], path: Path, *, exists: bool) -> dict[str, A
         **claude.as_dict(), "profiles": [profile.as_dict() for profile in claude.profiles],
     }}}
     return {field["key"]: _lookup(result, field["key"]) for field in settings_fields()}
+
+
+# Only the historical installer default identifies this upgrade. A user who
+# selected exactly nine IDs may already have deliberately unchecked Ouroboros.
+def profile_upgrade(legacy: str | None) -> dict[str, Any] | None:
+    if legacy != "combined":
+        return None
+    previous = behavior.legacy_profiles(legacy)
+    current = behavior.DEFAULT_PROFILES
+    if "ouroboros" not in current or "ouroboros" in previous:
+        return None
+    return {
+        "id": "ouroboros", "key": "behavior.profiles", "previous": list(previous),
+        "defaults": list(current), "added": ["ouroboros"], "automatic": False,
+        "message": "Ouroboros reviews plans for gaps and follow-on effects. Your old combined selection omits it.",
+    }
+
+
+def _upgrade_values(document: dict[str, Any], choice: str) -> dict[str, Any]:
+    upgrade = document.get("upgrade")
+    if not upgrade or choice not in ("follow", "add", "keep"):
+        raise ValueError("Expected a pending settings upgrade and a choice of follow, add or keep")
+    if choice == "follow":
+        return {"$inherit": [upgrade["key"]]}
+    # A fixed selection also records a decision to keep the original behavior.
+    return {upgrade["key"]: upgrade["previous"] + (upgrade["added"] if choice == "add" else [])}
 
 
 class SettingsService:
@@ -123,7 +150,10 @@ class SettingsService:
             _lookup(parsed, key, sentinel) is not sentinel
             for key in (field["key"], *_ALIASES.get(field["key"], ()))
         )]
+        upgrade = profile_upgrade(_lookup(parsed, "behavior.profile"))
         return {
+            "supports_inherit": True,
+            **({"upgrade": upgrade} if upgrade else {}),
             "path": str(path), "exists": exists,
             "revision": self._revision(path, content, exists), "fields": fields,
             "values": _effective(parsed, path, exists=exists),
@@ -145,10 +175,6 @@ class SettingsService:
         if reset_all and values:
             raise ValueError("reset_all requires empty values")
         fields = {field["key"]: field for field in settings_fields()}
-        unknown = set(values) - set(fields)
-        if unknown:
-            raise ValueError(f"unsupported settings keys: {', '.join(sorted(map(str, unknown)))}")
-        normalized = {key: _normalize(field=fields[key], value=value) for key, value in values.items()}
         with _WRITE_LOCK:
             path = self._path()
             original = config_editor._read(path)
@@ -156,6 +182,20 @@ class SettingsService:
             if expected_revision != self._revision(path, original, exists):
                 raise SettingsConflict("Settings changed or the workspace/config target differs. Reload settings before saving.")
             original_document = self._document(path, original, exists)
+            if "$upgrade" in values:
+                if len(values) != 1:
+                    raise ValueError("Apply a settings upgrade separately from other edits")
+                values = _upgrade_values(original_document, values["$upgrade"])
+            values = dict(values)
+            inherit = values.pop("$inherit", [])
+            if not isinstance(inherit, list) or not all(isinstance(k, str) and k in fields for k in inherit):
+                raise ValueError("$inherit requires an array of supported settings keys")
+            if set(inherit).intersection(values):
+                raise ValueError("Cannot set and inherit the same key")
+            unknown = set(values) - set(fields)
+            if unknown:
+                raise ValueError(f"unsupported settings keys: {', '.join(sorted(map(str, unknown)))}")
+            normalized = {key: _normalize(field=fields[key], value=value) for key, value in values.items()}
             # Unchanged form values remain implicit defaults instead of becoming
             # new overrides just because the complete form was submitted.
             changes = {key: value for key, value in normalized.items()
@@ -166,7 +206,20 @@ class SettingsService:
                 # An explicit canonical save migrates even an unchanged legacy
                 # selection; merely reading or saving another field does not.
                 changes["behavior.profiles"] = normalized["behavior.profiles"]
-            remove = tuple(key for field in fields for key in (field, *_ALIASES.get(field, ()))) if reset_all else ()
+            selection = {"behavior.profiles", "behavior.exclude"}
+            if selection <= changes.keys() or (selection.intersection(inherit) and selection.intersection(changes)):
+                raise ValueError("Choose one behavior selection mode")
+            # An explicit mode switch can preserve the effective IDs. Full form
+            # submissions contain both fields and must not pin defaults.
+            requested = selection.intersection(normalized)
+            if len(requested) == 1:
+                key = next(iter(requested))
+                if key not in original_document["overrides"]:
+                    changes[key] = normalized[key]
+            if "behavior.profiles" in inherit:
+                inherit = [*inherit, "behavior.exclude"]
+            remove = tuple(key for field in (fields if reset_all else inherit)
+                           for key in (field, *_ALIASES.get(field, ())))
             candidate = config_editor.prepare_values(original, changes, remove=remove)
             if not reset_all:
                 candidate = config_editor._preserve_inferred_setup_completion(original, candidate, path)

@@ -225,7 +225,7 @@ def _register_settings(register_tool: RegisterTool, root: Path, selected_client:
 
     @register_tool(name="tapl_save_settings", title="Save TAPL settings", annotations=WRITE)
     async def save_settings(
-        values: Annotated[dict[str, Any], Field(description="Canonical settings keys and structured values from tapl_get_settings. Save only changes explicitly requested by the user. Use {} for reset_all.")],
+        values: Annotated[dict[str, Any], Field(description="Canonical settings keys and structured values from tapl_get_settings. Use $inherit with an array of keys to remove overrides or $upgrade alone with follow, add or keep after an explicit choice. Use {} for reset_all.")],
         expected_revision: Annotated[str, Field(min_length=1, description="Exact revision from the settings document being edited; rejects changed files or targets.")],
         reset_all: Annotated[bool, Field(strict=True, description="True only for an explicitly user-confirmed reset of all supported Codex and Claude settings overrides.")] = False,
         session_id: ReaderSessionId = None,
