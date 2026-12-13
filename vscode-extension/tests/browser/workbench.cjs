@@ -148,6 +148,67 @@ test('RUN tabs keep titles and identifiers on separate lines at every screen siz
   }
 });
 
+test('settings folds nested groups independently and keeps invalid drafts and profile identity', { timeout: 30000 }, async () => {
+  const { page, errors } = await openPage();
+  try {
+    await page.locator('[data-wb-focus="nav:settings"]').click();
+    const codex = page.locator('[aria-labelledby="settings-section-subagents"]');
+    const section = codex.locator(':scope > summary');
+    const models = page.locator('[id="setting-subagents.models"]');
+    const modelGroup = codex.locator('.wb-settings-field-wide').filter({ has: models });
+    const groupTitle = modelGroup.locator(':scope > summary');
+    const save = page.locator('.wb-settings-savebar button[type=submit]');
+    await models.waitFor();
+    assert.equal(await page.locator('.wb-settings-fields details:not([open])').count(), 0);
+    await section.press('Enter');
+    assert.equal(await models.isVisible(), false);
+    assert.equal(await page.locator('[id="setting-clients.claude-code.subagents.models"]').isVisible(), true);
+    assert.equal(await save.isDisabled(), true);
+    await section.press('Space');
+
+    const addModel = models.getByRole('button', { name: /모델 추가/ });
+    await addModel.click();
+    const rows = models.locator('.wb-settings-repeater');
+    await rows.first().locator('input').first().fill('same-id');
+    await addModel.click();
+    const second = rows.nth(1);
+    await second.locator('input').first().fill('same-id');
+    await second.locator('.wb-settings-nested-title').click();
+    await second.locator(':scope > summary').click();
+    await groupTitle.click();
+    await section.click();
+    assert.equal(await section.locator('.wb-settings-warning').isVisible(), true);
+    assert.equal(await save.isDisabled(), true);
+    await section.click();
+    assert.equal(await models.isVisible(), false);
+    assert.equal(await groupTitle.locator('.wb-settings-warning').isVisible(), true);
+    await groupTitle.click();
+    assert.equal(await rows.first().locator('input').first().isVisible(), true);
+    assert.equal(await second.locator('input').first().isVisible(), false);
+    await second.locator(':scope > summary').click();
+    assert.equal(await second.locator('input').first().inputValue(), 'same-id');
+    assert.equal(await second.locator('.wb-settings-list').isVisible(), false);
+    await second.locator('.wb-settings-nested-title').click();
+    assert.equal(await second.locator('.wb-settings-list').isVisible(), true);
+
+    const profiles = codex.locator('[id="setting-subagents.profiles"] .wb-settings-repeater');
+    const firstTitle = profiles.first().locator(':scope > summary');
+    const firstName = await profiles.first().locator('input').first().inputValue();
+    await profiles.first().locator('.wb-settings-nested-title').click();
+    await firstTitle.click();
+    await profiles.nth(1).getByRole('button', { name: '위로 이동' }).click();
+    assert.equal(await profiles.first().locator('input').first().isVisible(), true);
+    const moved = profiles.nth(1);
+    assert.equal(await moved.locator('input').first().isVisible(), false);
+    await moved.locator(':scope > summary').click();
+    assert.equal(await moved.locator('input').first().inputValue(), firstName);
+    assert.equal(await moved.locator('.wb-settings-add').isVisible(), false);
+    await moved.locator('.wb-settings-nested-title').click();
+    assert.equal(await moved.locator('.wb-settings-add').isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('settings edits all CLI sections, saves model/profile changes together, and confirms reset', { timeout: 60000 }, async () => {
   const { page, errors } = await openPage();
   const configPath = path.join(workspace, '.tapl/config.toml');
@@ -160,9 +221,14 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     const delivery = page.getByRole('combobox', { name: '행동 지시 상세 수준' });
     assert.equal(await delivery.inputValue(), 'adaptive');
     assert.deepEqual(await delivery.locator('option').allTextContents(), ['자동 조절', '전문']);
+    const profile = page.locator('[id="setting-subagents.profiles"] .wb-settings-repeater').first();
+    const profileTitle = profile.locator(':scope > summary');
+    await profileTitle.click();
     await page.locator('[id="setting-viewer.language"]').selectOption('en');
     await page.locator('.wb-settings-savebar button[type=submit]').click();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
+    assert.equal(await profile.locator('input').first().isVisible(), false);
+    await profileTitle.click();
     const field = key => page.locator(`[id="setting-${key}"]`);
     await field('behavior.profiles-verification').uncheck();
     await page.getByRole('combobox', { name: 'Instruction detail' }).selectOption({ label: 'Full' });
@@ -183,7 +249,6 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await models.getByLabel('Model ID', { exact: true }).fill('qa-model.with.dot');
     await models.getByRole('button', { name: /Add entry/ }).click();
     await models.locator('.wb-settings-list input').fill('high');
-    const profile = field('subagents.profiles').locator('.wb-settings-repeater').first();
     await profile.getByRole('button', { name: /Add candidate/ }).click();
     await profile.locator('.wb-settings-candidate input').nth(0).fill('qa-model.with.dot');
     await profile.locator('.wb-settings-candidate input').nth(1).fill('high');
@@ -192,6 +257,8 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await claude.getByLabel('Model ID', { exact: true }).fill('inherit');
     await field('clients.claude-code.subagents.setup_complete').check();
     await field('clients.claude-code.subagents.strategy').selectOption('balanced');
+    await page.locator('[aria-labelledby="settings-section-subagents"] > summary').click();
+    assert.equal(await models.isVisible(), false);
     await page.locator('.wb-settings-savebar button[type=submit]').click();
     await page.getByText('Configuration saved.', { exact: true }).waitFor();
     const saved = readSettings();

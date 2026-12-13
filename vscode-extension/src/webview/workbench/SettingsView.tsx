@@ -35,6 +35,15 @@ function settingsEdits(doc: UpgradeDocument, draft: Values, inherit: string[], f
 
 type Candidate = { model: string; reasoning_effort?: string };
 type Profile = { name: string; description?: string; characteristics: string; delegation_bias: string; candidates: Candidate[] };
+function validEfforts(name: string, efforts: string[], claude: boolean): boolean {
+  return Array.isArray(efforts) && (claude || efforts.length > 0) && (!claude || name !== 'inherit' || !efforts.length) &&
+    efforts.every(effort => typeof effort === 'string' && effort.trim()) && new Set(efforts.map(effort => effort.trim())).size === efforts.length;
+}
+function validCandidates(candidates: Candidate[], claude: boolean): boolean {
+  return Array.isArray(candidates) && candidates.every(candidate => typeof candidate.model === 'string' && candidate.model.trim() &&
+    (claude ? candidate.reasoning_effort == null || typeof candidate.reasoning_effort === 'string' : typeof candidate.reasoning_effort === 'string' && candidate.reasoning_effort.trim())) &&
+    new Set(candidates.map(candidate => JSON.stringify([candidate.model.trim(), candidate.reasoning_effort?.trim() ?? '']))).size === candidates.length;
+}
 const same = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
 export function changedSettings(document: SettingsDocument, draft: Values): Values {
   return Object.fromEntries(document.fields.filter((field) => !same(draft[field.key], document.values[field.key])).map((field) => [field.key, draft[field.key]]));
@@ -53,18 +62,14 @@ export function settingsValueError(field: SettingsField, value: unknown): Transl
   const claude = field.key.startsWith('clients.claude-code.');
   if (field.type === 'models') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return 'settingsInvalidModels';
-    return Object.entries(value).every(([name, efforts]) => name.trim() && name === name.trim() && Array.isArray(efforts) &&
-      (claude || efforts.length > 0) && (!claude || name !== 'inherit' || !efforts.length) &&
-      efforts.every((effort) => typeof effort === 'string' && effort.trim()) && new Set(efforts.map((effort: string) => effort.trim())).size === efforts.length) ? undefined : 'settingsInvalidModels';
+    return Object.entries(value).every(([name, efforts]) => name.trim() && name === name.trim() && validEfforts(name, efforts, claude)) ? undefined : 'settingsInvalidModels';
   }
   if (field.type === 'profiles') {
     if (!Array.isArray(value)) return 'settingsInvalidProfiles';
     const names = value.map((entry) => typeof entry?.name === 'string' ? entry.name.trim() : '');
     if (new Set(names).size !== names.length || names.some((name) => !name)) return 'settingsInvalidProfiles';
     return value.every((profile) => typeof profile.characteristics === 'string' && (profile.description == null || typeof profile.description === 'string') && ['inherit', 'prefer', 'neutral', 'avoid'].includes(profile.delegation_bias) &&
-      Array.isArray(profile.candidates) && profile.candidates.every((candidate: Candidate) => typeof candidate.model === 'string' && candidate.model.trim() &&
-        (claude ? candidate.reasoning_effort == null || typeof candidate.reasoning_effort === 'string' : typeof candidate.reasoning_effort === 'string' && candidate.reasoning_effort.trim())) &&
-      new Set(profile.candidates.map((candidate: Candidate) => JSON.stringify([candidate.model.trim(), candidate.reasoning_effort?.trim() ?? '']))).size === profile.candidates.length) ? undefined : 'settingsInvalidProfiles';
+      validCandidates(profile.candidates, claude)) ? undefined : 'settingsInvalidProfiles';
   }
   return 'settingsInvalidValue';
 }
@@ -87,7 +92,6 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
   const [error, setError] = useState<{ key?: TranslationKey; message?: string; stale?: boolean }>();
   const [notice, setNotice] = useState<TranslationKey>();
   const [confirmation, setConfirmation] = useState<'reset' | 'reload'>();
-  const [generation, setGeneration] = useState(0);
   const [fieldGenerations, setFieldGenerations] = useState<Record<string, number>>({});
   const request = useRef<{ id: string; workspace?: string; action: 'get' | 'save' | 'reset' }>();
   const loadedWorkspace = useRef<string>();
@@ -128,9 +132,18 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     request.current = undefined; setPending(undefined);
     if (result.ok && result.settings) {
       responseWorkspace.current = result.workspace;
+      const settings = result.settings;
       setInherit([]);
-      setFollow(!result.settings.overrides.includes(profilesKey));
-      setDocument(result.settings); setDraft(result.settings.values); setEditorErrors({}); setGeneration((value) => value + 1);
+      setFollow(!settings.overrides.includes(profilesKey));
+      setDocument(settings); setDraft(settings.values); setEditorErrors({});
+      // Preserve nested disclosure state on save unless the server replaced the draft.
+      setFieldGenerations(previous => {
+        const next = { ...previous };
+        for (const { key } of settings.fields) {
+          if (current.action !== 'save' || !same(draft[key], settings.values[key])) next[key] = (next[key] ?? 0) + 1;
+        }
+        return next;
+      });
       setError(undefined); setConfirmation(undefined);
       if (current.action !== 'get') setNotice(current.action === 'save' ? 'settingsSaved' : 'settingsResetDone');
     } else {
@@ -175,7 +188,12 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     return labels[section] ? t(labels[section]) : section;
   };
   useEffect(() => { if (!props.active) setConfirmation(undefined); }, [props.active]);
-  const groups = document ? [...new Set(document.fields.map((field) => field.section))] : [];
+  const groups = new Map<string, SettingsField[]>();
+  for (const field of document?.fields ?? []) {
+    if (field.key === excludeKey) continue;
+    if (!groups.has(field.section)) groups.set(field.section, []);
+    groups.get(field.section)!.push(field);
+  }
   return <section className="wb-settings" aria-label={t('wbSettings')}>
     {props.active && <PageHeading title={t('wbSettings')} back={props.back} />}
     <p className="wb-settings-intro">{t('settingsIntro')}</p>
@@ -206,17 +224,27 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     </section>}
     {document && <><form id="wb-runtime-settings-form" onSubmit={(event) => { event.preventDefault(); if (!pending && dirty && !invalid && !error?.stale) issue('save'); }}>
       <fieldset disabled={!!pending} className="wb-settings-fields">
-        {groups.map((section) => <section className="wb-settings-card" key={section} aria-labelledby={`settings-section-${section}`}>
-          <div className="wb-settings-section-title" data-tapl-tour={section === 'viewer' ? 'display-settings' : undefined}><Icon name={section.includes('subagents') ? 'plan' : section === 'search' ? 'search' : section === 'recall' ? 'book' : 'settings'} /><h2 id={`settings-section-${section}`}>{sectionLabel(section)}</h2></div>
-          {document.fields.filter((field) => field.section === section && field.key !== excludeKey).map((field) => {
+        {Array.from(groups, ([section, fields]) => <details open className="wb-settings-card" key={section} aria-labelledby={`settings-section-${section}`}>
+          <SettingsSummary className="wb-settings-section-title" invalid={fields.some(field => !!errors[field.key])}>
+            <Icon name={section.includes('subagents') ? 'plan' : section === 'search' ? 'search' : section === 'recall' ? 'book' : 'settings'} />
+            <h2 id={`settings-section-${section}`} data-tapl-tour={section === 'viewer' ? 'display-settings' : undefined}>{sectionLabel(section)}</h2>
+          </SettingsSummary>
+          {fields.map((field) => {
             const copy = settingsFieldText(locale, field.key, field.description), id = `setting-${field.key}`;
             const defaultValue = String(document.defaults[field.key] ?? '');
             const selection = field.key === profilesKey && document.supports_inherit;
             const overridden = document.overrides.includes(field.key) || (selection && document.overrides.includes(excludeKey));
             const canReset = !same(draft[field.key], document.defaults[field.key]) ||
               (document.supports_inherit && !inherit.includes(field.key) && (overridden || (selection && !follow)));
-            return <div className={`wb-settings-field ${['models', 'profiles', 'string-list', 'multi-select'].includes(field.type) ? 'wb-settings-field-wide' : ''}`} key={field.key}>
-              <div className="wb-settings-field-copy">{field.type === 'multi-select' ? <span className="wb-settings-field-label" id={`${id}-label`}>{copy.label}</span> : <label htmlFor={id} id={`${id}-label`}>{copy.label}</label>}<code>{field.key}</code><p id={`${id}-help`}>{copy.help}</p>
+            const grouped = ['models', 'profiles', 'string-list', 'multi-select'].includes(field.type);
+            const Row = grouped ? 'details' : 'div';
+            return <Row className={grouped ? 'wb-settings-field wb-settings-field-wide' : 'wb-settings-field'} key={field.key} open={grouped || undefined}>
+              {grouped && <SettingsSummary className="wb-settings-field-copy" invalid={!!errors[field.key]}>
+                <span className="wb-settings-field-label" id={`${id}-label`}>{copy.label}</span>
+              </SettingsSummary>}
+              <div className="wb-settings-field-copy">
+                {!grouped && <label htmlFor={id} id={`${id}-label`}>{copy.label}</label>}
+                <code>{field.key}</code><p id={`${id}-help`}>{copy.help}</p>
                 <div className="wb-settings-field-meta"><span className="wb-settings-badge">{t(overridden && !inherit.includes(field.key) ? 'settingsOverride' : 'settingsDefault')}</span>
                   {canReset && <button type="button" className="wb-settings-default" onClick={() => useDefault(field.key)}>{t('settingsUseDefault')}</button>}
                 </div>
@@ -236,13 +264,13 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
                     ? (locale === 'ko' ? '선택 해제한 항목만 제외 목록에 저장합니다.' : 'Only unchecked profiles are saved as exclusions.')
                     : (locale === 'ko' ? '현재 선택을 고정합니다. 모두 해제하면 추가 지시가 꺼집니다.' : 'Pin this selection. Clearing all disables additional instructions.')}</p>
                 </div>}
-                <SettingEditor key={`${field.key}:${generation}:${fieldGenerations[field.key] ?? 0}`} field={field} value={draft[field.key]} id={id} invalid={!!errors[field.key]} onChange={(value) => update(field.key, value)} onInvalid={(invalid) => setEditorErrors((current) => current[field.key] === invalid ? current : { ...current, [field.key]: invalid })} />
+                <SettingEditor key={`${field.key}:${fieldGenerations[field.key] ?? 0}`} field={field} value={draft[field.key]} id={id} invalid={!!errors[field.key]} onChange={(value) => update(field.key, value)} onInvalid={(invalid) => setEditorErrors((current) => current[field.key] === invalid ? current : { ...current, [field.key]: invalid })} />
                 {errors[field.key] && <p id={`${id}-error`} className="wb-settings-input-error">{t(errors[field.key]!)}</p>}
-                {!['models', 'profiles', 'string-list', 'multi-select'].includes(field.type) && <small className="wb-settings-default-hint">{t('settingsDefaultValue', { value: field.type === 'select' ? settingsOptionText(locale, defaultValue) : defaultValue })}</small>}
+                {!grouped && <small className="wb-settings-default-hint">{t('settingsDefaultValue', { value: field.type === 'select' ? settingsOptionText(locale, defaultValue) : defaultValue })}</small>}
               </div>
-            </div>;
+            </Row>;
           })}
-        </section>)}
+        </details>)}
       </fieldset>
     </form>
       <div className="wb-settings-savebar">
@@ -253,6 +281,15 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     </>}
     <SettingsConfirmation open={!!confirmation && props.active} title={t(confirmation === 'reset' ? 'settingsResetTitle' : 'settingsReloadTitle')} help={t(confirmation === 'reset' ? 'settingsResetHelp' : 'settingsReloadHelp')} confirm={t(confirmation === 'reset' ? 'settingsConfirmReset' : 'settingsConfirmReload')} cancel={t('settingsCancel')} close={() => setConfirmation(undefined)} accept={() => { setConfirmation(undefined); issue(confirmation === 'reset' ? 'reset' : 'get'); }} />
   </section>;
+}
+
+function SettingsSummary({ className = '', invalid, children }: { className?: string; invalid: boolean; children: ReactNode }): JSX.Element {
+  const { t } = useI18n();
+  return <summary className={`wb-settings-summary ${className}`}>
+    {children}
+    {invalid && <span className="wb-settings-warning"><Icon name="alert" /><span className="wb-sr-only">{t('settingsInvalid')}</span></span>}
+    <Icon name="chevron" />
+  </summary>;
 }
 
 function SettingsConfirmation({ open, title, help, confirm, cancel, close, accept }: { open: boolean; title: string; help: string; confirm: string; cancel: string; close: () => void; accept: () => void }): JSX.Element | null {
@@ -275,8 +312,9 @@ function SettingEditor({ field, value, id, invalid, onChange, onInvalid }: { fie
   if (field.type === 'select') return <select {...common} className="select select-bordered" value={String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value)}>{(field.allowed ?? []).map((option) => <option key={option} value={option}>{settingsOptionText(locale, option)}</option>)}</select>;
   if (field.type === 'multi-select') return <MultiSelectEditor field={field} value={value} id={id} invalid={invalid} onChange={onChange} />;
   if (field.type === 'string-list') return <div {...common} role="group"><StringList value={Array.isArray(value) ? value : []} label={settingsFieldText(locale, field.key, field.description).label} onChange={onChange} /></div>;
-  if (field.type === 'models') return <div {...common} role="group"><ModelsEditor value={value as Record<string, string[]>} onChange={onChange} onInvalid={onInvalid} /></div>;
-  if (field.type === 'profiles') return <div {...common} role="group"><ProfilesEditor value={Array.isArray(value) ? value : []} onChange={onChange} /></div>;
+  const claude = field.key.startsWith('clients.claude-code.');
+  if (field.type === 'models') return <div {...common} role="group"><ModelsEditor value={value as Record<string, string[]>} claude={claude} onChange={onChange} onInvalid={onInvalid} /></div>;
+  if (field.type === 'profiles') return <div {...common} role="group"><ProfilesEditor value={Array.isArray(value) ? value : []} claude={claude} onChange={onChange} /></div>;
   if (field.key === 'viewer.mcp_path') return <input {...common} className="input input-bordered" type="text" value={String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value)} />;
   return <textarea {...common} className="textarea textarea-bordered" rows={3} value={String(value ?? '')} onChange={(event) => onChange(event.currentTarget.value)} />;
 }
@@ -307,9 +345,10 @@ function StringList({ value, label, onChange }: { value: string[]; label: string
   const { t } = useI18n();
   return <div className="wb-settings-list">{value.map((entry, index) => <div className="wb-settings-list-row" key={index}><input className="input input-bordered" value={entry} aria-label={`${label} ${index + 1}`} onChange={(event) => onChange(value.map((item, i) => i === index ? event.currentTarget.value : item))} /><RemoveButton label={`${t('settingsRemove')} ${index + 1}`} onClick={() => onChange(value.filter((_, i) => i !== index))} /></div>)}{!value.length && <p className="wb-settings-empty">{t('settingsEmpty')}</p>}<button type="button" className="btn btn-ghost btn-sm wb-settings-add" onClick={() => onChange([...value, ''])}>+ {t('settingsAddEntry')}</button></div>;
 }
-function ModelsEditor({ value, onChange, onInvalid }: { value: Record<string, string[]>; onChange: (value: Record<string, string[]>) => void; onInvalid: (invalid: boolean) => void }): JSX.Element {
+function ModelsEditor({ value, claude, onChange, onInvalid }: { value: Record<string, string[]>; claude: boolean; onChange: (value: Record<string, string[]>) => void; onInvalid: (invalid: boolean) => void }): JSX.Element {
   const { t } = useI18n();
-  const [rows, setRows] = useState(() => Object.entries(value ?? {}).map(([name, efforts]) => ({ name, efforts })));
+  const [rows, setRows] = useState(() => Object.entries(value ?? {}).map(([name, efforts], id) => ({ id, name, efforts })));
+  const nextId = useRef(rows.length);
   const change = (next: typeof rows) => {
     setRows(next);
     const names = next.map((row) => row.name.trim());
@@ -318,25 +357,98 @@ function ModelsEditor({ value, onChange, onInvalid }: { value: Record<string, st
     // Keep invalid duplicate rows in component state; never collapse them into the saved dictionary.
     if (!invalid) onChange(Object.fromEntries(next.map((row) => [row.name, row.efforts])));
   };
-  return <div className="wb-settings-repeaters">{rows.map((row, index) => <div className="wb-settings-repeater" key={index}>
-    <div className="wb-settings-repeater-heading"><label className="wb-settings-nested-label">{t('settingsModelId')}<input className="input input-bordered" value={row.name} aria-invalid={!row.name.trim() || rows.some((other, i) => i !== index && other.name.trim() === row.name.trim())} onChange={(event) => change(rows.map((item, i) => i === index ? { ...item, name: event.currentTarget.value } : item))} /></label><RemoveButton label={`${t('settingsRemove')} ${row.name || index + 1}`} onClick={() => change(rows.filter((_, i) => i !== index))} /></div>
-    <p className="wb-settings-nested-help">{t('settingsEffortsHelp')}</p><span className="wb-settings-nested-title">{t('settingsEfforts')}</span><StringList value={row.efforts} label={`${t('settingsEfforts')} ${row.name}`} onChange={(efforts) => change(rows.map((item, i) => i === index ? { ...item, efforts } : item))} />
-  </div>)}{!rows.length && <p className="wb-settings-empty">{t('settingsEmpty')}</p>}<button type="button" className="btn btn-secondary btn-sm" onClick={() => change([...rows, { name: '', efforts: [] }])}>+ {t('settingsAddModel')}</button></div>;
+  return <div className="wb-settings-repeaters">
+    {rows.map((row, index) => {
+      const invalidName = !row.name.trim() || row.name !== row.name.trim() || rows.some(other => other !== row && other.name.trim() === row.name.trim());
+      const invalidEfforts = !validEfforts(row.name, row.efforts, claude);
+      return <details open className="wb-settings-repeater" key={row.id}>
+        <SettingsSummary invalid={invalidName || invalidEfforts}>{row.name.trim() || `${t('settingsModelId')} ${index + 1}`}</SettingsSummary>
+        <div className="wb-settings-stack">
+          <div className="wb-settings-repeater-heading">
+            <label className="wb-settings-nested-label">{t('settingsModelId')}
+              <input className="input input-bordered" value={row.name} aria-invalid={invalidName} onChange={(event) => change(rows.map(item => item === row ? { ...item, name: event.currentTarget.value } : item))} />
+            </label>
+            <RemoveButton label={`${t('settingsRemove')} ${row.name || index + 1}`} onClick={() => change(rows.filter(item => item !== row))} />
+          </div>
+          <details open>
+            <SettingsSummary className="wb-settings-nested-title" invalid={invalidEfforts}>{t('settingsEfforts')}</SettingsSummary>
+            <p className="wb-settings-nested-help">{t('settingsEffortsHelp')}</p>
+            <StringList value={row.efforts} label={`${t('settingsEfforts')} ${row.name}`} onChange={(efforts) => change(rows.map(item => item === row ? { ...item, efforts } : item))} />
+          </details>
+        </div>
+      </details>;
+    })}
+    {!rows.length && <p className="wb-settings-empty">{t('settingsEmpty')}</p>}
+    <button type="button" className="btn btn-secondary btn-sm" onClick={() => change([...rows, { id: nextId.current++, name: '', efforts: [] }])}>+ {t('settingsAddModel')}</button>
+  </div>;
 }
-function ProfilesEditor({ value, onChange }: { value: Profile[]; onChange: (value: Profile[]) => void }): JSX.Element {
+
+function swapped<T>(items: T[], a: number, b: number): T[] {
+  const next = [...items];
+  [next[a], next[b]] = [next[b], next[a]];
+  return next;
+}
+
+function ProfilesEditor({ value, claude, onChange }: { value: Profile[]; claude: boolean; onChange: (value: Profile[]) => void }): JSX.Element {
   const { t } = useI18n();
+  // Keep native disclosure state with the profile through renames, moves and deletions.
+  const [keys, setKeys] = useState(() => value.map((_, index) => index));
+  const nextId = useRef(value.length);
   const patch = (index: number, change: Partial<Profile>) => onChange(value.map((profile, i) => i === index ? { ...profile, ...change } : profile));
-  const move = (index: number, offset: number) => { const next = [...value]; [next[index], next[index + offset]] = [next[index + offset], next[index]]; onChange(next); };
-  return <div className="wb-settings-repeaters">{value.map((profile, index) => <div className="wb-settings-repeater" key={index}>
-    <div className="wb-settings-repeater-heading"><span className="wb-settings-order">{index + 1}</span><label className="wb-settings-nested-label">{t('settingsProfileName')}<input className="input input-bordered" value={profile.name} onChange={(event) => patch(index, { name: event.currentTarget.value })} /></label><div className="wb-settings-reorder"><button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveUp')} disabled={index === 0} onClick={() => move(index, -1)}>↑</button><button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveDown')} disabled={index === value.length - 1} onClick={() => move(index, 1)}>↓</button><RemoveButton label={`${t('settingsRemove')} ${profile.name || index + 1}`} onClick={() => onChange(value.filter((_, i) => i !== index))} /></div></div>
-    <NestedLabel title={t('settingsDescription')}><textarea className="textarea textarea-bordered" value={profile.description ?? ''} rows={2} onChange={(event) => patch(index, { description: event.currentTarget.value })} /></NestedLabel>
-    <NestedLabel title={t('settingsCharacteristics')}><textarea className="textarea textarea-bordered" value={profile.characteristics} rows={2} onChange={(event) => patch(index, { characteristics: event.currentTarget.value })} /></NestedLabel>
-    <NestedLabel title={t('settingsBias')}><select className="select select-bordered" value={profile.delegation_bias} onChange={(event) => patch(index, { delegation_bias: event.currentTarget.value })}>{(['inherit', 'prefer', 'neutral', 'avoid'] as const).map((bias) => <option key={bias} value={bias}>{t(({ inherit: 'settingsInherited', prefer: 'settingsPrefer', neutral: 'settingsNeutral', avoid: 'settingsAvoid' } as const)[bias])}</option>)}</select></NestedLabel>
-    <span className="wb-settings-nested-title">{t('settingsCandidates')}</span>
-    {profile.candidates.map((candidate, candidateIndex) => <div className="wb-settings-candidate" key={candidateIndex}><span className="wb-settings-order">{candidateIndex + 1}</span><NestedLabel title={t('settingsCandidateModel')}><input className="input input-bordered" value={candidate.model} onChange={(event) => patch(index, { candidates: profile.candidates.map((entry, i) => i === candidateIndex ? { ...entry, model: event.currentTarget.value } : entry) })} /></NestedLabel><NestedLabel title={t('settingsCandidateEffort')}><input className="input input-bordered" value={candidate.reasoning_effort ?? ''} onChange={(event) => patch(index, { candidates: profile.candidates.map((entry, i) => i === candidateIndex ? { ...entry, reasoning_effort: event.currentTarget.value } : entry) })} /></NestedLabel>
-      <div className="wb-settings-reorder"><button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveUp')} disabled={candidateIndex === 0} onClick={() => { const candidates = [...profile.candidates]; [candidates[candidateIndex - 1], candidates[candidateIndex]] = [candidates[candidateIndex], candidates[candidateIndex - 1]]; patch(index, { candidates }); }}>↑</button><button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveDown')} disabled={candidateIndex === profile.candidates.length - 1} onClick={() => { const candidates = [...profile.candidates]; [candidates[candidateIndex + 1], candidates[candidateIndex]] = [candidates[candidateIndex], candidates[candidateIndex + 1]]; patch(index, { candidates }); }}>↓</button><RemoveButton label={`${t('settingsRemove')} ${t('settingsCandidateModel')} ${candidateIndex + 1}`} onClick={() => patch(index, { candidates: profile.candidates.filter((_, i) => i !== candidateIndex) })} /></div>
-    </div>)}
-    <button type="button" className="btn btn-ghost btn-sm wb-settings-add" onClick={() => patch(index, { candidates: [...profile.candidates, { model: '', reasoning_effort: '' }] })}>+ {t('settingsAddCandidate')}</button>
-  </div>)}{!value.length && <p className="wb-settings-empty">{t('settingsEmpty')}</p>}<button type="button" className="btn btn-secondary btn-sm" onClick={() => onChange([...value, { name: '', description: '', characteristics: '', delegation_bias: 'inherit', candidates: [] }])}>+ {t('settingsAddProfile')}</button></div>;
+  const move = (index: number, offset: number) => {
+    setKeys(swapped(keys, index, index + offset));
+    onChange(swapped(value, index, index + offset));
+  };
+  const remove = (index: number) => {
+    setKeys(keys.filter((_, i) => i !== index));
+    onChange(value.filter((_, i) => i !== index));
+  };
+  const add = () => {
+    setKeys([...keys, nextId.current++]);
+    onChange([...value, { name: '', description: '', characteristics: '', delegation_bias: 'inherit', candidates: [] }]);
+  };
+  return <div className="wb-settings-repeaters">
+    {value.map((profile, index) => {
+      const invalidName = !profile.name.trim() || value.some((other, i) => i !== index && other.name.trim() === profile.name.trim());
+      const invalidCandidates = !validCandidates(profile.candidates, claude);
+      const candidates = profile.candidates;
+      return <details open className="wb-settings-repeater" key={keys[index]}>
+        <SettingsSummary invalid={invalidName || invalidCandidates}>
+          <span className="wb-settings-order">{index + 1}</span>{profile.name.trim() || t('settingsProfileName')}
+        </SettingsSummary>
+        <div className="wb-settings-stack">
+          <div className="wb-settings-repeater-heading">
+            <label className="wb-settings-nested-label">{t('settingsProfileName')}
+              <input className="input input-bordered" value={profile.name} aria-invalid={invalidName} onChange={(event) => patch(index, { name: event.currentTarget.value })} />
+            </label>
+            <div className="wb-settings-reorder">
+              <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveUp')} disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
+              <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveDown')} disabled={index === value.length - 1} onClick={() => move(index, 1)}>↓</button>
+              <RemoveButton label={`${t('settingsRemove')} ${profile.name || index + 1}`} onClick={() => remove(index)} />
+            </div>
+          </div>
+          <NestedLabel title={t('settingsDescription')}><textarea className="textarea textarea-bordered" value={profile.description ?? ''} rows={2} onChange={(event) => patch(index, { description: event.currentTarget.value })} /></NestedLabel>
+          <NestedLabel title={t('settingsCharacteristics')}><textarea className="textarea textarea-bordered" value={profile.characteristics} rows={2} onChange={(event) => patch(index, { characteristics: event.currentTarget.value })} /></NestedLabel>
+          <NestedLabel title={t('settingsBias')}><select className="select select-bordered" value={profile.delegation_bias} onChange={(event) => patch(index, { delegation_bias: event.currentTarget.value })}>{(['inherit', 'prefer', 'neutral', 'avoid'] as const).map((bias) => <option key={bias} value={bias}>{t(({ inherit: 'settingsInherited', prefer: 'settingsPrefer', neutral: 'settingsNeutral', avoid: 'settingsAvoid' } as const)[bias])}</option>)}</select></NestedLabel>
+          <details open>
+            <SettingsSummary className="wb-settings-nested-title" invalid={invalidCandidates}>{t('settingsCandidates')}</SettingsSummary>
+            {candidates.map((candidate, i) => <div className="wb-settings-candidate" key={i}>
+              <span className="wb-settings-order">{i + 1}</span>
+              <NestedLabel title={t('settingsCandidateModel')}><input className="input input-bordered" value={candidate.model} onChange={(event) => patch(index, { candidates: candidates.map((entry, j) => j === i ? { ...entry, model: event.currentTarget.value } : entry) })} /></NestedLabel>
+              <NestedLabel title={t('settingsCandidateEffort')}><input className="input input-bordered" value={candidate.reasoning_effort ?? ''} onChange={(event) => patch(index, { candidates: candidates.map((entry, j) => j === i ? { ...entry, reasoning_effort: event.currentTarget.value } : entry) })} /></NestedLabel>
+              <div className="wb-settings-reorder">
+                <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveUp')} disabled={i === 0} onClick={() => patch(index, { candidates: swapped(candidates, i, i - 1) })}>↑</button>
+                <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t('settingsMoveDown')} disabled={i === candidates.length - 1} onClick={() => patch(index, { candidates: swapped(candidates, i, i + 1) })}>↓</button>
+                <RemoveButton label={`${t('settingsRemove')} ${t('settingsCandidateModel')} ${i + 1}`} onClick={() => patch(index, { candidates: candidates.filter((_, j) => j !== i) })} />
+              </div>
+            </div>)}
+            <button type="button" className="btn btn-ghost btn-sm wb-settings-add" onClick={() => patch(index, { candidates: [...candidates, { model: '', reasoning_effort: '' }] })}>+ {t('settingsAddCandidate')}</button>
+          </details>
+        </div>
+      </details>;
+    })}
+    {!value.length && <p className="wb-settings-empty">{t('settingsEmpty')}</p>}
+    <button type="button" className="btn btn-secondary btn-sm" onClick={add}>+ {t('settingsAddProfile')}</button>
+  </div>;
 }
 function NestedLabel({ title, children }: { title: string; children: ReactNode }): JSX.Element { return <label className="wb-settings-nested-label">{title}{children}</label>; }
