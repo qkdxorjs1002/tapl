@@ -17,7 +17,7 @@ from typing import Any, Iterator
 from . import (
     auto_reindex, behavior_runtime, clients, config, config_editor, context as tapl_context, db, execution_evidence,
     history, prompt, recall as memory_store, run_references, sessions, validation, workflow_engine,
-    workflow_rules,
+    requirements, workflow_rules,
 )
 from .prompt import authoring_policy_update
 from .settings import SettingsService, profile_upgrade
@@ -166,6 +166,8 @@ class WorkflowApplication:
             "authoring_policy": authoring_policy,
             "plan_task_execute": check,
         }
+        if "coverage" in state:
+            payload.update({"coverage": state["coverage"]} if full else requirements.compact(state["coverage"]))
         if include_events:
             event_fields = ("id", "run_id", "session_id", "event_type", "tool_name", "mode", "message", "created_at")
             payload["recent_events"] = [
@@ -214,6 +216,7 @@ class WorkflowApplication:
             "active_run": ({key: run.get(key) for key in (
                 "id", "session_id", "status", "work_type", "workflow_mode", "record_mode",
             )} | {"result_recorded": bool(run.get("result_summary"))}) if run else None,
+            **requirements.resume(state),
             "task_counts": state.get("task_counts") or {},
             "incomplete_tasks": state.get("incomplete_tasks", 0),
             "counts": {key: len(state.get(key) or []) for key in (
@@ -658,11 +661,13 @@ class WorkflowApplication:
             if db.incomplete_task_count(conn):
                 raise WorkflowApplicationError("Cannot finish with incomplete tasks. Settle active work or recover the batch first.")
             db.update_active_run_summary(conn, result_summary=result, commit=False)
+            coverage = db.status_payload(conn, decision_only=True).get("coverage")
             if enabled:
                 checkpoint = memory_store.require_review(conn, run_id, candidates=memory_candidates, uses=memory_uses)
             conn.commit()  # Result and pending review become visible together.
             run = conn.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
             payload = {"ok": True, "active_run": db.workflow_run_to_dict(run)}
+            payload.update(requirements.compact(coverage))
             if not enabled:
                 payload["memory"] = {"status": "disabled"}
             else:
@@ -686,7 +691,13 @@ class WorkflowApplication:
 
     def apply_plan(self, plan_id: str = "PLAN-001", **values: Any) -> dict[str, Any]:
         settings = self._settings()
-        with self._connection() as conn:
+        origin = values.get("inherit_from")
+        source = None
+        if origin:
+            source = self._history().get_item(origin["item_id"], origin["source_db"])["item"]
+            if source["run_id"] != origin["run_id"]:
+                raise WorkflowApplicationError("Inheritance source RUN does not match the item.")
+        with self._connection() as conn, db.write_transaction(conn):
             authoring_policy = self._authoring_policy(settings, {"active_run": db.workflow_run_to_dict(db.active_run(conn))})
             previous_policy = authoring_policy
             input_check = validation.validate_plan_input(
@@ -695,8 +706,9 @@ class WorkflowApplication:
             if not input_check["ok"]:
                 raise WorkflowApplicationError(_validation_message(input_check))
             existing = db.get_active_plan(conn, plan_id)
+            data = requirements.prepare_plan(conn, existing, values, source)
             item = db.upsert_plan(
-                conn,
+                conn, commit=False,
                 plan_id=plan_id,
                 title=self._field(existing, "title", values.get("title", UNSET), "Plan"),
                 status=self._field(existing, "status", values.get("status", UNSET), "Draft"),
@@ -712,6 +724,8 @@ class WorkflowApplication:
                 notes=self._field(existing, "notes", values.get("notes", UNSET)),
                 custom_fields=None if values.get("custom_fields", UNSET) is UNSET else values["custom_fields"],
             )
+            if data is not None:
+                requirements.save(conn, item["id"], data)
             state = db.status_payload(conn, decision_only=True)
             authoring_policy = self._authoring_policy(settings, state)
             check = validation.validate_workflow_state(
@@ -806,6 +820,10 @@ class WorkflowApplication:
                 owned_paths=None if values.get("owned_paths", UNSET) is UNSET else values["owned_paths"],
                 depends_on=None if values.get("depends_on", UNSET) is UNSET else values["depends_on"],
             )
+            if status == "Pending" or values.get("checks"):
+                requirements.task_data(conn, item["id"], spec_id, values.get("verification", ""),
+                                       values.get("requirement_ids"), values.get("requirement_role"),
+                                       values.get("checks"), status)
             state = db.status_payload(conn, decision_only=True)
             authoring_policy = self._authoring_policy(settings, state)
             check = validation.validate_workflow_state(
@@ -834,7 +852,7 @@ class WorkflowApplication:
         if execution_id is not None:
             with self._connection() as conn:
                 receipt = db.settle_task_execution(
-                    conn, execution_id, task_status=status, task_id=task_id,
+                    conn, execution_id, task_status=status, task_id=task_id, checks=values.get("checks"),
                     verification=values.get("verification"), result=values.get("result"),
                     blocker=values.get("blocker"), next_action=values.get("next_action"),
                     custom_fields=values.get("custom_fields"),
@@ -891,6 +909,7 @@ class WorkflowApplication:
         with self._connection() as conn, db.write_transaction(conn):
             previous = db.workflow_run_to_dict(db.active_run(conn))
             try:
+                coverage = db.status_payload(conn, decision_only=True).get("coverage")
                 row = db.archive_active_run(
                     conn, expected_run_id=expected_run_id, slug=slug, summary=summary,
                     memory_review_enabled=settings.recall.enabled,
@@ -903,6 +922,7 @@ class WorkflowApplication:
         return {
             "ok": True,
             "archive": db.row_to_dict(row),
+            **requirements.compact(coverage),
             "next_active_run": next_run,
             "queued_runs": queued,
             **prompt.run_policy_update(settings, previous, next_run),

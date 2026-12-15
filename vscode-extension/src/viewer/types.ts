@@ -128,6 +128,28 @@ export interface TaplItem {
   goal?: string;
   action?: string;
   verification?: string;
+  planned_verification?: string;
+  coverage_untracked?: boolean;
+  coverage?: Array<{
+    id: string;
+    version: number;
+    status: string;
+    text: string;
+    task_ids: string[];
+    method?: string;
+    required?: boolean;
+    omitted?: boolean;
+    excluded?: string;
+  }>;
+  checks?: Array<{
+    id: string;
+    version: number;
+    status: string;
+    evidence: string;
+    completed: boolean;
+    method?: string;
+    environment?: string;
+  }>;
   execution_mode?: string;
   executor_kind?: string;
   parallel_group?: string;

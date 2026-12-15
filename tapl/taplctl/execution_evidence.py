@@ -7,7 +7,7 @@ import hashlib
 import json
 import sqlite3
 
-from . import storage_core
+from . import requirements, storage_core
 
 
 # Ordinary host hook events use observe/enforce. Internal evidence is written
@@ -77,6 +77,8 @@ def _scope(conn: sqlite3.Connection, run: sqlite3.Row) -> str | None:
     hold = _event(conn, run, _HOLD)
     material = [run["session_id"], run["id"], rejection, hold["id"] if hold else None,
                 [list(row)[1:] for row in plans]]
+    if criteria := requirements.approval_scope(conn, run["id"]):
+        material.append(criteria)
     return _digest(json.dumps(material, ensure_ascii=False, separators=(",", ":")))
 
 

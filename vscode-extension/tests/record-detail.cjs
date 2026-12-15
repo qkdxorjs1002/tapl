@@ -243,3 +243,22 @@ test('partial detail retains result RUN identity and arbitrary nested executor f
   assert.ok(html.includes('wb-value-key">future</span>'));
   assert.ok(html.includes('wb-value-key">field</span>'));
 });
+
+test('plan coverage and task evidence distinguish scope omissions, substitutes and original checks', () => {
+  for (const locale of ['en', 'ko']) {
+    const plan = render(view({ kind: 'plan', stable_id: 'PLAN-001', coverage: [
+      { id: 'REQ-1', version: 2, status: 'unverified', text: 'Resume after approval', task_ids: ['TASK-012'], omitted: true },
+      { id: 'REQ-2', version: 1, status: 'partial', text: 'Review', task_ids: [] }
+    ] }), locale);
+    for (const key of ['wbCoverage', 'wbOmitted', 'wbUnverified', 'wbPartial']) assert.ok(plan.includes(translate(locale, key)));
+    assert.match(plan, /REQ-1 · v2/);
+    assert.match(plan, /TASK-012/);
+    const task = render(view({ planned_verification: 'Real handoff', verification: 'Screen test',
+      checks: [{ id: 'REQ-1', version: 2, status: 'passed', method: 'stub', environment: 'VM', evidence: '<script>test</script>', completed: false }]
+    }), locale);
+    for (const key of ['wbPlannedCheck', 'wbEvidence', 'wbNotCounted']) assert.ok(task.includes(translate(locale, key)));
+    for (const value of ['Real handoff', 'Screen test', 'stub · VM', '&lt;script&gt;test&lt;/script&gt;']) assert.ok(task.includes(value));
+    assert.doesNotMatch(task, /<script>/);
+    assert.ok(!render(view(), locale).includes(translate(locale, 'wbCoverage')));
+  }
+});

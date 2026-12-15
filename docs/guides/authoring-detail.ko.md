@@ -42,6 +42,8 @@ taplctl config unset workflow.authoring_detail  # 기본값 auto 복원
 
 공유 사실은 PLAN을 참조하고 JSON key와 type을 유지합니다. Dispatch가 쓴 `SubAgent Model`을 보존하고 root는 spawn 전에 manifest를 확인합니다. 중복 custom field 삭제에는 최상위 `null`만 사용합니다. 조건부 `User Notes`도 표준 필드에 없는 지속적인 사용자 사실이 있을 때만 기록합니다. 표준 객체와 dispatch 요건은 [기록](../concepts/records.ko.md)과 [SubAgent](subagents.ko.md)를 참고하세요.
 
+작성 수준과 관계없이 독립적으로 시험할 동작마다 `requirements`에 항목을 만들고 `requirement_ids`로 구현과 검증을 연결합니다. 대체 시험을 포함해 실제로 수행한 내용은 `checks`에 기록합니다. 특정 경로를 거쳐야 한다면 검증 방식을 명시하세요. [MCP 예제](../reference/mcp.ko.md#순차-수명주기-예제)를 참고하세요.
+
 ## 선택 예시와 검증
 
 관련 handler 수정과 회귀 검증이 같은 소유권·위험 경계를 가지면 유효 `normal`·`minimal`에서 함께 기록할 수 있습니다. 별도의 마이그레이션 위험이나 독립적인 검증 책임이 있으면 나눕니다. 이는 예시이며 TASK 수 목표가 아닙니다.

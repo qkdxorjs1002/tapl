@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import execution_evidence, observations, workflow_rules
+from . import execution_evidence, observations, requirements, workflow_rules
 from .batch_selection import _dispatch_custom_fields_patch, clear_selection, validate_selection
 from .workflow_rules import normalize_owned_path as _normalize_owned_path, owned_paths_overlap as _owned_paths_overlap
 from . import embedding_model, identity, sessions
@@ -993,6 +993,7 @@ def render_task_body(
 def upsert_plan(
     conn: sqlite3.Connection,
     *,
+    commit: bool = True,
     plan_id: str,
     title: str,
     status: str,
@@ -1087,7 +1088,8 @@ def upsert_plan(
         "UPDATE workflow_runs SET record_mode = 'planned', updated_at = ? WHERE id = ?",
         (utc_now(), item["run_id"]),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return item
 
 
@@ -1641,6 +1643,7 @@ def settle_task_execution(
     blocker: str | None = None,
     next_action: str | None = None,
     error: str = "",
+    checks: list[dict] | None = None,
     custom_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if task_status not in TERMINAL_TASK_STATUSES:
@@ -1768,6 +1771,8 @@ def settle_task_execution(
             (row["task_item_id"],),
         ).fetchone()
         refresh_item_fts(conn, refreshed_item)
+        if checks:
+            requirements.task_data(conn, row["task_item_id"], "", "", None, None, checks, task_status)
         _recompute_execution_batch(conn, row["batch_id"], now=now)
         conn.execute(
             "UPDATE workflow_runs SET updated_at = ? WHERE id = ?",
@@ -2568,6 +2573,9 @@ def _status_payload(conn: sqlite3.Connection, *, run_id: str | None = None,
         **execution_state,
         "findings": findings,
     }
+    coverage = requirements.project(conn, run, plans, tasks)
+    if coverage:
+        state["coverage"] = coverage
     if decision_only:
         return state
     return {
@@ -2603,7 +2611,8 @@ def run_snapshot(conn: sqlite3.Connection, run_id: str) -> dict[str, Any] | None
         if conn.execute("SELECT 1 FROM workflow_runs WHERE id = ?", (run_id,)).fetchone() is None:
             return None
         state = _status_payload(conn, run_id=run_id)
-        return {"run": state["active_run"], **{key: state[key] for key in (
+        coverage = {"coverage": state["coverage"]} if "coverage" in state else {}
+        return {"run": state["active_run"], **coverage, **{key: state[key] for key in (
             "plans", "tasks", "findings", "task_counts", "active_batches", "active_executions", "active_runs",
             "references", "reference_limits",
         )}}
@@ -2785,7 +2794,11 @@ def archive_detail(conn: sqlite3.Connection, archive_id_or_slug: str) -> dict[st
             (run_id,),
         )
     ]
+    run = conn.execute("SELECT * FROM workflow_runs WHERE id=?", (run_id,)).fetchone()
+    coverage = requirements.project(conn, run, [i for i in items if i["kind"] == "plan"],
+                                     [i for i in items if i["kind"] == "task"])
     return {
+        **({"coverage": coverage} if coverage else {}),
         "archive": row_to_dict(archive),
         "items": items,
         "events": events,
@@ -2799,6 +2812,7 @@ def item_detail(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None
           i.*,
           r.slug AS run_slug,
           r.status AS run_status,
+          r.work_type,
           r.request_summary,
           a.id AS archive_id,
           a.slug AS archive_slug,
@@ -2841,6 +2855,15 @@ def item_detail(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None
     item = row_to_dict(row)
     if item is not None and item["kind"] == "task":
         item["execution_timing"] = task_execution_timing(conn, int(item_id), as_of=utc_now())
+        requirements.project(conn, {"id": item["run_id"]}, [], [item])
+    elif item is not None and item["kind"] == "plan":
+        # Load sibling task links only, without recursing into history or search.
+        tasks = [dict(r) for r in conn.execute(
+            "SELECT i.id,i.stable_id,i.status,t.spec_id FROM items i JOIN tasks t ON i.id=t.item_id "
+            "WHERE i.run_id=? ORDER BY i.stable_id", (item["run_id"],),
+        )]
+        run = {"id": item["run_id"], "work_type": item["work_type"], "status": item["run_status"]}
+        requirements.project(conn, run, [item], tasks)
     return item
 
 

@@ -13,8 +13,8 @@ from . import memory_cues, memory_search
 from .storage_core import ACTIVE_EXECUTION_STATES, RECORD_MODES, _elapsed_seconds, utc_now
 
 
-SCHEMA_VERSION = 15
-READONLY_SCHEMA_VERSIONS = (14, 15)
+SCHEMA_VERSION = 16
+READONLY_SCHEMA_VERSIONS = (14, 15, 16)
 
 
 def schema_current(conn: sqlite3.Connection) -> bool:
@@ -61,6 +61,8 @@ def migrate(conn: sqlite3.Connection) -> None:
             backup_before_memory_migration(conn, target_version=14)
         if stored_schema_version < 15:
             backup_before_memory_migration(conn, target_version=15)
+        elif stored_schema_version == 15:
+            backup_before_memory_migration(conn, target_version=16)
 
     migrated_legacy_record_mode = migrate_legacy_workflow_mode(conn)
 
@@ -363,6 +365,11 @@ def migrate(conn: sqlite3.Connection) -> None:
                 conn.execute("INSERT INTO memory_fts(rowid,cue,note) VALUES(?,?,?)",
                              (row["id"], memory_search.indexed_cues(json.loads(row["cues_json"])), row["note"]))
         memory_cues.ensure_catalog(conn, backfill=current is None or int(current["value"]) < 15)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS item_requirements ("
+            "item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, "
+            "data TEXT NOT NULL CHECK(json_valid(data)))"
+        )
         set_schema_version(conn, SCHEMA_VERSION)
         conn.commit()
     except BaseException:

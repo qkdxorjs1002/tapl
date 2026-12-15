@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import db, workflow_rules
+from . import db, requirements, workflow_rules
 
 
 def next_recommendations(
@@ -155,6 +155,7 @@ def next_recommendations(
         return [
             recommendation(
                 "finish-run",
+                requirements.notice(state.get("coverage")) or
                 "All tasks are complete; record the final result before archiving.",
             ),
         ] + advisory_recommendations

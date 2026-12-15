@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import Any
 
-from . import config, db, prompt as tapl_prompt, workflow_rules
+from . import config, db, prompt as tapl_prompt, requirements, workflow_rules
 
 
 EXECUTABLE_STATUSES = ("Pending", "In Progress", "Blocked")
@@ -66,6 +66,9 @@ def validate_workflow_state(
     issues.extend(validate_execution_state(state, tasks))
     issues.extend(validate_task_execution_order(tasks, state))
     issues.extend(validate_execution_approval(state, tasks))
+    if message := requirements.notice(state.get("coverage")):
+        issues.append(issue("warning", "requirement_coverage", message,
+                            "Record missing evidence or report the unresolved criteria."))
     errors = [item for item in issues if item["severity"] == "error"]
     warnings = [item for item in issues if item["severity"] == "warning"]
     result = {

@@ -217,7 +217,7 @@ def mcp_write_receipt(payload: dict[str, Any], *, operation: str) -> dict[str, A
     }
     if payload.get("session_id"):
         receipt["session_id"] = payload["session_id"]
-    for key in ("authoring_policy", "policy_refresh_required", "behavior_update"):
+    for key in ("authoring_policy", "policy_refresh_required", "behavior_update", "coverage"):
         if key in payload:
             receipt[key] = payload[key]
     if payload.get("recommendations"):

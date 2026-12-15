@@ -18,7 +18,7 @@ from .record_fields import (
 )
 
 
-MCP_SERVER_INSTRUCTIONS_TEMPLATE = """TAPL is this workspace's workflow system. Its `tapl_*` MCP tools call the repo-local application. These instructions, tool descriptions, and JSON schemas are the authoritative workflow contract.
+MCP_SERVER_INSTRUCTIONS_TEMPLATE = """TAPL governs this workspace. Follow this policy and the repo-local `tapl_*` tool descriptions and schemas.
 
 ${entry_guidance}
 
@@ -58,14 +58,16 @@ ${planning_approval_guidance}
 
 ## Tasks And Execution
 
-Tasks execute their topic's stored plan, not task-design work. Set spec_id to that PLAN; task ids are unique per run.
+Track implementation via requirements, requirement_ids and checks. On steering preserve unfinished work, add tests via change, and report coverage gaps. Substitutes cannot prove required paths.
+
+TASKs execute the stored plan. Set spec_id to that PLAN. Use RUN-unique ids.
 
 - ${task_granularity_guidance}
 ${task_execution_order_guidance}
 ${subagent_delegation_guidance}
 ${context_execution_approval_guidance}
 
-- Task state must reflect current reality: only active work is In Progress, completed work has implementation and verification done, and blocked work records the blocker and next action.
+- Keep state accurate: only active work is In Progress. Complete after implementation and checks. Record blockers and next steps.
 - Keep blocked, skipped, pending, or unverified work in TAPL records.
 - Reclassify upward only when scope, risk, or uncertainty grows; update the plan/tasks and ask when required.
 
@@ -81,7 +83,7 @@ Archive when no actionable work remains, the run is superseded or stale, or the 
 
 ## Completion Report
 
-When work finishes, report changed files/behavior, verification commands/results, remaining risks or blocked work, and whether the TAPL run was archived.
+Report changed files/behavior, checks/results, risks, blockers and archive status.
 
 When the user asks to run, test, inspect, or show output, lead with the observed result and include the relevant raw output or a faithful excerpt; never substitute generic success/completion wording. Keep excerpts scoped and redact secrets.
 

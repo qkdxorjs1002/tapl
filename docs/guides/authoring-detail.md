@@ -42,6 +42,8 @@ At effective `normal` or `minimal`, routine root work needs no advisory `custom_
 
 Reference shared plan facts and preserve JSON keys and types. Keep dispatch's `SubAgent Model`; root verifies the manifest before spawning. Use top-level `null` only to delete duplicate custom fields. Conditional `User Notes` remain for durable user facts absent from standard fields. See [Records](../concepts/records.md) and [SubAgents](subagents.md) for the canonical objects and dispatch requirements.
 
+At every detail level, give each independently testable behavior its own `requirements` entry. Link implementation and verification with `requirement_ids`. Record what actually ran in `checks`, including substitutions. Keep the planned method specific when the real path matters. See the [MCP example](../reference/mcp.md#sequential-lifecycle-example).
+
 ## Selection example and verification
 
 A handler change and its regression verification can share a task at effective `normal` or `minimal` when their ownership and risk boundaries coincide. Separate migration risk or independent verification responsibility still justifies splitting. This is an example, not a target task count.

@@ -146,10 +146,65 @@ function ExecutionFields({ item }: { item: TaplItemDetail }): JSX.Element {
   return <PropertyRows fields={fields} empty={t('noExecutionMetadata')} />;
 }
 
+const coverageLabels = new Map<string, TranslationKey>([
+  ['unlinked', 'wbUnlinked'],
+  ['not_implemented', 'wbNotImplemented'],
+  ['partial', 'wbPartial'],
+  ['unverified', 'wbUnverified'],
+  ['failed', 'wbFailed'],
+  ['verified', 'wbVerified'],
+  ['excluded', 'wbExcluded'],
+  ['implemented', 'wbImplemented'],
+  ['passed', 'wbPassed'],
+  ['not_run', 'wbNotRun']
+]);
+
+function CoverageDetail({ item }: { item: TaplItemDetail }): JSX.Element | null {
+  const { t } = useI18n();
+  const label = (value: string) => {
+    const key = coverageLabels.get(value);
+    return key ? t(key) : value;
+  };
+  const fields: PropertyField[] = [];
+  if (item.kind === 'plan' && Array.isArray(item.coverage)) {
+    for (const row of item.coverage) {
+      const details = [
+        label(row.status),
+        row.omitted && t('wbOmitted'),
+        row.required === false && t('wbOptional'),
+        row.method,
+        row.excluded,
+        ...(Array.isArray(row.task_ids) ? row.task_ids : [])
+      ].filter(Boolean);
+      fields.push([
+        `${row.id} · v${row.version}`,
+        <><strong>{details.join(' · ')}</strong><div>{row.text}</div></>
+      ]);
+    }
+  }
+  if (item.kind === 'task' && Array.isArray(item.checks)) {
+    for (const check of item.checks) {
+      const details = [label(check.status), !check.completed && t('wbNotCounted'), check.method, check.environment];
+      fields.push([
+        `${check.id} · v${check.version}`,
+        <><strong>{details.filter(Boolean).join(' · ')}</strong><div>{check.evidence}</div></>
+      ]);
+    }
+  }
+  if (!fields.length && !item.coverage_untracked) return null;
+  return (
+    <ReadingSection title={t(item.kind === 'plan' ? 'wbCoverage' : 'wbEvidence')}>
+      {item.coverage_untracked && <p>{t('wbUntracked')}</p>}
+      {!!fields.length && <PropertyRows fields={fields} />}
+    </ReadingSection>
+  );
+}
+
 const taskNarrative: Array<[keyof TaplItemDetail, TranslationKey]> = [
   ['goal', 'goal'],
   ['action', 'action'],
   ['result', 'result'],
+  ['planned_verification', 'wbPlannedCheck'],
   ['verification', 'verification'],
   ['blocker', 'blocker'],
   ['next_action', 'nextAction']
@@ -288,6 +343,9 @@ export function RecordDetail({ view, send, back, tourTarget }: {
     'goal',
     'action',
     'verification',
+    'coverage',
+    'coverage_untracked',
+    'checks',
     'result',
     'blocker',
     'next_action',
@@ -342,6 +400,7 @@ export function RecordDetail({ view, send, back, tourTarget }: {
       </header>
       <div className="wb-reading-grid">
         <div className="wb-reading-body">
+          {detail && <CoverageDetail item={detail} />}
           {kindValue === 'finding' && content && (
             <ReadingSection title={t('finding')}>
               <ReadableContent content={content} />

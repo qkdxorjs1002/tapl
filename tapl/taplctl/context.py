@@ -6,7 +6,7 @@ import sqlite3
 from typing import Any
 
 from .settings import profile_upgrade
-from . import behavior, config as tapl_config, db, prompt as tapl_prompt, workflow_engine, workflow_rules
+from . import behavior, config as tapl_config, db, prompt as tapl_prompt, requirements, workflow_engine, workflow_rules
 
 
 def external_findings_guidance() -> str:
@@ -66,6 +66,7 @@ def build_context(
             if event == "UserPromptSubmit" and profile_upgrade(settings.behavior.legacy_profile) else []
         ) + next_actions(state, plan_task, event, confirmation=confirmation),
         "validation_issues": validation_issues(plan_task, covered_issue_codes),
+        "coverage_reminder": requirements.reminder(state) if not helper else "",
         "prompt_summary": prompt,
     }
 
@@ -77,6 +78,8 @@ def format_context(packet: dict[str, Any]) -> str:
         "tapl context:",
         f"- session_id: {packet.get('session_id', '')!r}; pass this exact value on every TAPL tool call.",
     ]
+    if packet.get("coverage_reminder"):
+        lines.append("- " + packet["coverage_reminder"])
     authoring_policy = packet.get("authoring_policy")
     if authoring_policy:
         lines.append(

@@ -9,7 +9,7 @@ import sqlite3
 from typing import Any
 
 from . import config as tapl_config, context as tapl_context, db, prompt as tapl_prompt, validation
-from . import observations, workflow_engine, workflow_rules
+from . import observations, requirements, workflow_engine, workflow_rules
 from .clients import client_scope, current_client, resolve_client, session_key, validate_session_key
 from .event_payloads import hook_event_payload
 
@@ -253,6 +253,8 @@ def compact_resume_message(conn: sqlite3.Connection) -> str:
     if not active:
         return "\n".join([*lines, "No active RUN."])
     lines.append(f"Active RUN: {active['id']}.")
+    if reminder := requirements.reminder(state):
+        lines.append(reminder)
     execution_ids = {
         item["task_id"]: item["execution_id"] for item in state["active_executions"]
     }

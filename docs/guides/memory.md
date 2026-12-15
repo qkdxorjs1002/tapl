@@ -204,7 +204,7 @@ Schema 15 adds the cue catalog, alias table, and memory links. The first writabl
 `.tapl/tapl-{UUID}.db.pre-v15.bak` snapshot, including committed WAL data, then
 initializes catalog labels and links without rewriting existing memories or FTS.
 The catalog and schema version change atomically; a failed initialization can be
-retried. Read-only access supports schemas 14 and 15. A schema 14 catalog is
+retried. Read-only access supports schemas 14, 15 and 16. A schema 14 catalog is
 derived from existing cues without migration, including for peer databases;
 older schemas require their owner to initialize/update them first.
 

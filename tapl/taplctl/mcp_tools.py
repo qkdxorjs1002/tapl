@@ -17,6 +17,7 @@ from .clients import client_scope, resolve_client, validate_session_key
 from .mcp_models import (
     DESTRUCTIVE, READ_ONLY, WRITE, ApprovalSource, CustomFields, ExpectedRunId,
     MemoryCandidate, MemoryReview, MemoryUse, PlanId, ReaderSessionId, ReferenceUse,
+    PlanSource, Requirement, RequirementChange, RequirementCheck, RequirementId,
     SessionId, SourceDb, SplitRunRequest, TaskId, ViewerBundle, WorkflowMode, WorkType,
 )
 from .mcp_receipts import compact_item_payload, compact_payload, mcp_next_recommendations, mcp_write_receipt
@@ -574,6 +575,9 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         title: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "title"))] = None,
         summary: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "summary"))] = None,
         objective: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "objective"))] = None,
+        requirements: Annotated[list[Requirement] | None, Field(max_length=200, description="Plan-scoped acceptance criteria. Full snapshot unless change is supplied.")] = None,
+        change: RequirementChange | None = None,
+        inherit_from: PlanSource | None = None,
         requirements_trace: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "requirements_trace"))] = None,
         selected_approach: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "selected_approach"))] = None,
         affected_files: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "affected_files"))] = None,
@@ -586,7 +590,12 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         status: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "status"))] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved."""
+        """Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved.
+
+        Give each acceptance criterion an id, text and optional method. Add test requests
+        with change(kind=add) and verification_only. Use revise for corrections, replace or
+        cancel with explicit exclude ids for withdrawals, inquiry for questions. Keep active work.
+        Use inherit_from only for explicit continuation after inspecting the archived original."""
 
         return await call_application_write(
             application,
@@ -597,6 +606,9 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
                 summary=summary,
                 objective=objective,
                 requirements_trace=requirements_trace,
+                requirements=[r.model_dump() for r in requirements] if requirements is not None else None,
+                change=change.model_dump() if change else None,
+                inherit_from=inherit_from.model_dump() if inherit_from else None,
                 selected_approach=selected_approach,
                 affected_files=affected_files,
                 execution_order=execution_order,
@@ -618,6 +630,8 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         goal: Annotated[str, Field(description=tapl_prompt.field_help("task", "goal"), min_length=1)],
         action: Annotated[str, Field(description=tapl_prompt.field_help("task", "action"), min_length=1)],
         verification: Annotated[str, Field(description=tapl_prompt.field_help("task", "verification"), min_length=1)],
+        requirement_ids: Annotated[list[RequirementId] | None, Field(max_length=200, description="Criteria owned by this task in spec_id.")] = None,
+        requirement_role: Literal["implement", "verify", "both"] | None = None,
         execution_mode: Annotated[Literal["sequential", "parallel"], Field(description="Sequential or explicitly parallel execution.")] = "sequential",
         executor_kind: Annotated[Literal["main", "subagent"], Field(description="Main agent or actual delegated subagent executor.")] = "main",
         parallel_group: Annotated[str | None, Field(description="Shared non-empty group for compatible parallel tasks.")] = None,
@@ -626,7 +640,7 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work."""
+        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests."""
 
         return await call_application_write(
             application,
@@ -638,6 +652,8 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
             action=action,
             verification_text=verification,
             **compact_payload(
+                requirement_ids=requirement_ids,
+                requirement_role=requirement_role,
                 execution_mode=execution_mode,
                 executor_kind=executor_kind,
                 parallel_group=parallel_group,
@@ -689,11 +705,12 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
         task_id: TaskId,
         verification: Annotated[str, Field(description=tapl_prompt.field_help("task", "verification"), min_length=1)],
         result: Annotated[str, Field(description=tapl_prompt.field_help("task", "result"), min_length=1)],
+        checks: Annotated[list[RequirementCheck] | None, Field(max_length=200)] = None,
         execution_id: Annotated[str | None, Field(description="Exact execution id required for a dispatched parallel task.")] = None,
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Mark a task Completed only after implementation and verification; settle parallel work with its exact execution id."""
+        """Mark a task Completed only after implementation and verification; settle parallel work with its exact execution id. Report checks per requirement with evidence, actual method and environment. Only use passed for observed behavior."""
 
         return await call_application_write(
             application,
@@ -703,6 +720,7 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
             **compact_payload(
                 verification=verification,
                 result=result,
+                checks=[c.model_dump() for c in checks] if checks else None,
                 execution_id=execution_id,
                 custom_fields=custom_fields,
             ),
@@ -714,6 +732,7 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
         task_id: TaskId,
         blocker: Annotated[str, Field(description=tapl_prompt.field_help("task", "blocker"), min_length=1)],
         next_action: Annotated[str, Field(description=tapl_prompt.field_help("task", "next_action"), min_length=1)],
+        checks: Annotated[list[RequirementCheck] | None, Field(max_length=200)] = None,
         execution_id: Annotated[str | None, Field(description="Exact execution id required for a dispatched parallel task.")] = None,
         verification: Annotated[str | None, Field(description=f"Current verification evidence, if changed. {tapl_prompt.RECORD_TEXT_HELP}")] = None,
         custom_fields: CustomFields = None,
@@ -729,6 +748,7 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
             **compact_payload(
                 blocker=blocker,
                 next_action=next_action,
+                checks=[c.model_dump() for c in checks] if checks else None,
                 execution_id=execution_id,
                 verification=verification,
                 custom_fields=custom_fields,

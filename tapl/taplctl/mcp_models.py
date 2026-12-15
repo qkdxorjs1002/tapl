@@ -152,3 +152,49 @@ class SplitRunRequest(BaseModel):
         default_factory=list,
         description="Keys of earlier requests that must finish before this run activates.",
     )
+
+
+RequirementId = Annotated[str, Field(pattern=r"^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$")]
+RequirementText = Annotated[str, Field(max_length=1500, pattern=r"\S")]
+
+
+class Requirement(BaseModel):
+    """One independently checkable behavior. Use a separate id for each acceptance criterion."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: RequirementId
+    text: RequirementText
+    required: bool = True
+    verification_only: bool = False
+    method: str = Field(default="", max_length=80, description="If set, only matching check methods qualify.")
+
+
+class RequirementChange(BaseModel):
+    """Scoped delta. An omitted requirement is never implicitly cancelled."""
+
+    model_config = ConfigDict(extra="forbid")
+    run_id: ExpectedRunId
+    id: Annotated[str, Field(min_length=1, max_length=96, pattern=r"\S")]
+    kind: Literal["add", "revise", "replace", "cancel", "inquiry"]
+    summary: RequirementText
+    exclude: list[RequirementId] = Field(default_factory=list, max_length=200)
+
+
+class PlanSource(BaseModel):
+    """Explicit continuation of an exact archived plan. No execution approval is inherited."""
+
+    model_config = ConfigDict(extra="forbid")
+    source_db: str = Field(min_length=1)
+    run_id: ExpectedRunId
+    item_id: int = Field(gt=0)
+
+
+class RequirementCheck(BaseModel):
+    """Report only observed evidence, including any substitutes or skipped checks."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: RequirementId
+    status: Literal["implemented", "partial", "passed", "failed", "not_run"]
+    evidence: RequirementText
+    method: str = Field(default="", max_length=80)
+    environment: str = Field(default="", max_length=240)

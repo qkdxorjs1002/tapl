@@ -157,7 +157,7 @@ When the browser Viewer is ready, a successful `tapl_summarize_run` includes `vi
 | --- | --- | --- |
 | `tapl_summarize_run` | `summary` (1–2000 characters), `work_type`, `workflow_mode` | `recall_query` (at most 500 characters; prefer 3–8 core terms). Omission or empty uses the first eight summary tokens. At most three relevant automatic hints once per RUN. |
 | `tapl_split_run` | `requests` (2–20 objects) | Each object has `key`, `summary`, `work_type`, `workflow_mode`, optional `depends_on=[]` referencing earlier keys. For explicitly separate RUN lifecycles before planning. |
-| `tapl_apply_plan` | None in schema | `plan_id="PLAN-001"`, `title`, `summary`, `objective`, `requirements_trace`, `selected_approach`, `affected_files`, `execution_order`, `risks`, `validation`, `approval_needs`, `notes`, `custom_fields`, `status`. Workflow validation still requires an adequate plan. |
+| `tapl_apply_plan` | None in schema | `requirements`, `change`, `inherit_from`, `plan_id="PLAN-001"`, `title`, `summary`, `objective`, `requirements_trace`, `selected_approach`, `affected_files`, `execution_order`, `risks`, `validation`, `approval_needs`, `notes`, `custom_fields`, `status`. Workflow validation still requires an adequate plan. |
 | `tapl_add_finding` | `title` | `source=""`, `finding=""`, `impact=""`, `related_ids=""`. Record decision-relevant evidence and source. |
 | `tapl_approve_execution` | `prompt` | `source="explicit_user"` or `"request_user_input"`. For `request_user_input`, pass the `approval_scope` captured before asking. |
 | `tapl_reject_execution` | `prompt` | Same `source` values; preserves the explicit rejection. |
@@ -177,11 +177,11 @@ When execution is still undecided, use `state_summary.execution_confirmation` fr
 
 | Tool | Required arguments | Optional arguments and behavior |
 | --- | --- | --- |
-| `tapl_create_task` | `task_id`, `title`, `spec_id`, `goal`, `action`, `verification` | `execution_mode="sequential"`, `executor_kind="main"`, `parallel_group`, `owned_paths`, `depends_on`, `custom_fields`. Creates Pending work. |
+| `tapl_create_task` | `task_id`, `title`, `spec_id`, `goal`, `action`, `verification` | `requirement_ids`, `requirement_role`, `execution_mode="sequential"`, `executor_kind="main"`, `parallel_group`, `owned_paths`, `depends_on`, `custom_fields`. Creates Pending work. |
 | `tapl_start_task` | `task_id` | `custom_fields`. Starts dependency-ready sequential work. |
 | `tapl_dispatch_tasks` | `task_ids` (at least two), `execution_metadata` for new batches | `batch_id`, `failure_policy="continue"`. Atomic parallel dispatch; returns execution manifest. |
-| `tapl_complete_task` | `task_id`, `verification`, `result` | `execution_id`, `custom_fields`. Complete after implementation and verification. |
-| `tapl_block_task` | `task_id`, `blocker`, `next_action` | `execution_id`, `verification`, `custom_fields`. Preserves concrete blocker and next action. |
+| `tapl_complete_task` | `task_id`, `verification`, `result` | `checks`, `execution_id`, `custom_fields`. Complete after implementation and verification. |
+| `tapl_block_task` | `task_id`, `blocker`, `next_action` | `checks`, `execution_id`, `verification`, `custom_fields`. Preserves concrete blocker and next action. |
 | `tapl_skip_task` | `task_id`, `result` | `execution_id`, `custom_fields`. Records intentional omission reason. |
 | `tapl_cancel_batch` | `batch_id`, `reason` | `block_tasks=true`; false returns tasks to Pending. Cancels active executions. |
 | `tapl_recover_batch` | `batch_id`, `reason` | Returns interrupted active tasks to Pending for safe retry. |
@@ -191,6 +191,15 @@ Task content, search index, timing and dependencies commit together. Missing or 
 Parallel tasks require `execution_mode="parallel"`, `executor_kind="subagent"`, the same plan and nonempty `parallel_group`, completed dependencies, exclusive non-overlapping `owned_paths`, and execution approval. Root dispatches atomically, checks each stored `SubAgent Model`, then spawns actual agents. `execution_metadata` maps task IDs to runtime selection objects, including an allowed `model`/`reasoning_effort` pair for each task and the selection rationale. For Claude Code, record `reasoning_effort=""` when unspecified and `model="inherit"` for confirmed host-controlled selection; omit the corresponding native Agent parameters. Root alone writes TAPL state and settles each task with its exact manifest **`execution_id`**. On interruption/spawn failure, recover or cancel the batch before retrying. A stable `batch_id` supports idempotent retry for the same RUN/task set; it is not a way to reuse a different batch.
 
 After a successful start or dispatch, the agent emits one localized TASK notice when execution begins and another when verification begins. A retry of the same start or dispatch does not repeat the notice.
+
+### Requirement coverage and follow-up requests
+
+All new fields are optional for existing clients. Supply up to 200 entries per list.
+
+- `tapl_apply_plan` accepts `requirements` with unique PLAN-local `id` (for example `REQ-1`), `text`, `required=true`, `verification_only=false` and `method=""`. A nonempty method must match the actual check exactly. TAPL renders `requirements_trace` from these entries. Plain traces still work. Unique lines such as `REQ-1: Open the panel` can be tracked. Free prose has no inferred pass status.
+- A list without `change` is a snapshot. Missing IDs stay in scope with an `omitted` warning. For steering, send the delta with `change={run_id,id,kind,summary,exclude?}`. Use one unique change ID per instruction, even in one turn. An identical retry has no effect. Use `add` for extra criteria, `revise` for corrections, `replace` or `cancel` with explicit `exclude` IDs and a reason in `summary`. For `inquiry` send only the change and routing fields. `inherit_from={source_db,run_id,item_id}` imports definitions from an archived PLAN into a new PLAN. Compare against the original before continuing. Approvals and evidence stay with the original RUN.
+- `tapl_create_task` binds `requirement_ids` to current versions in `spec_id`. Choose `requirement_role` from `implement`, `verify` or `both` (default). `planned_verification` retains the initial `verification`. On completion or blocking, `checks` records one entry per ID with `id`, `status`, `evidence` and optional `method` and `environment`. Use `implemented`, `partial`, `passed`, `failed` or `not_run`. Only completed tasks contribute evidence. Verification-only tasks cannot establish implementation. A `verification_only` criterion just needs a passing check. New implementation or a new criterion version requires fresh verification.
+- `state_summary.coverage` previews up to four remaining criteria and four warnings. `review_input` flags a newer prompt to reconcile. Inspect `tapl_get_status(full=true)` or `tapl_get_item` for details. `tapl_finish_run` and `tapl_finish_archive` return coverage for the original RUN when available. Gaps are advisory in every mode. Archived details remain available through `tapl_get_archive`.
 
 ## Sequential lifecycle example
 
@@ -212,7 +221,7 @@ await call("tapl_apply_plan", {
   plan_id: "PLAN-001", title: "Correct CLI documentation", status: "Finalized",
   summary: "Align the example with current command help.",
   objective: "Readers can run the documented command.",
-  requirements_trace: "REQ-001: Current command and matching translations.",
+  requirements: [{ id: "REQ-001", text: "Current command and matching translations.", method: "cli-help" }],
   selected_approach: "Edit the topic's English and Korean examples.",
   affected_files: "docs/reference/cli.md; docs/reference/cli.ko.md",
   execution_order: "TASK-001 edit; TASK-002 verify.",
@@ -223,11 +232,13 @@ await call("tapl_apply_plan", {
 // Explicit precise authoring: include the canonical custom_fields on each executable task.
 await call("tapl_create_task", {
   task_id: "TASK-001", title: "Update the examples", spec_id: "PLAN-001",
+  requirement_ids: ["REQ-001"], requirement_role: "implement",
   goal: "Use current CLI arguments.", action: "Edit both language examples.",
   verification: "Compare both examples with command help.", custom_fields: metadata
 });
 await call("tapl_create_task", {
   task_id: "TASK-002", title: "Verify documentation", spec_id: "PLAN-001",
+  requirement_ids: ["REQ-001"], requirement_role: "verify",
   goal: "Confirm consistent public guidance.", action: "Check links and language parity.",
   verification: "Run link checks and git diff --check.",
   depends_on: ["TASK-001"], custom_fields: metadata
@@ -240,12 +251,14 @@ await call("tapl_start_task", { task_id: "TASK-001" });
 // Perform the authorized edits and verify them before completing:
 await call("tapl_complete_task", {
   task_id: "TASK-001", verification: "Both examples match current CLI help.",
+  checks: [{ id: "REQ-001", status: "implemented", evidence: "Edited both examples" }],
   result: "Updated the English and Korean command examples."
 });
 await call("tapl_start_task", { task_id: "TASK-002" });
 // Perform the declared checks before completing:
 await call("tapl_complete_task", {
   task_id: "TASK-002", verification: "Links and language parity checked; diff check passed.",
+  checks: [{ id: "REQ-001", status: "passed", evidence: "Compared both examples with CLI help", method: "cli-help" }],
   result: "Documentation validation passed."
 });
 await call("tapl_finish_run", {

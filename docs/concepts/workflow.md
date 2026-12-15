@@ -87,6 +87,10 @@ History can be searched across the workspace, while active workflow ownership re
 
 ## Verification and closure
 
+For implementation work, track each acceptance criterion separately. When the user adds tests during a task, keep the active task and earlier criteria. Record the addition in the same PLAN and link the tests to a verification task. For a scope change, use existing authorization where it applies, record approval for the updated scope and restart the sequential task. Recover an active parallel batch before dispatching it again. A status inquiry leaves scope and approval intact.
+
+TAPL compares recorded checks with the current criteria. For example, a passing screen test using a fixed response leaves a required handoff unverified. Fast, Standard and Strict report these gaps as **warnings only**, including with `enforce`. Existing approval, task, batch and memory review rules still apply. Report the gaps alongside the result. Test correctness and evidence authenticity remain the agent’s responsibility.
+
 Stop defers automatic archiving while memory review is required or capture failed in part or in full. Follow the review guidance in `tapl_finish_run` to correct errors or give a reason for skipping. Setting `recall.enabled=false` disables this review.
 
 The agent checks task results against the plan's validation, records the final result with `tapl_finish_run`, and reviews memory candidates or explicitly skips capture with a reason. It inspects the finish receipt and resolves pending memory errors before `tapl_finish_archive`. The work result is saved separately from memory processing; see [associative memory](../guides/memory.md).

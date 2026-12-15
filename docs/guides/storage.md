@@ -39,7 +39,9 @@ A busy database, unsupported/invalid source, existing destination, or destinatio
 
 Readonly viewers can inspect an existing legacy database before migration. They do not migrate it. Refresh the Viewer after migration because its source filename changes. An explicit administrative `--db PATH` continues to select that exact file.
 
-Read-only access accepts schemas 14 and 15 without migration. Schema 15 adds the reusable memory cue catalog, aliases, and memory links; writable upgrades back up to `.pre-v15.bak` and preserve existing memory content and indexes. Schema 14 catalogs are derived during reads. Catalog merges write only to the local database; peer catalogs remain read-only, and merging preserves existing memory content and search indexes. See [Memory configuration and upgrades](memory.md#configuration-and-upgrades).
+Read-only access accepts schemas 14, 15 and 16 without migration. Schema 15 adds the reusable memory cue catalog, aliases, and memory links; writable upgrades back up to `.pre-v15.bak` and preserve existing memory content and indexes. Schema 14 catalogs are derived during reads. Catalog merges write only to the local database; peer catalogs remain read-only, and merging preserves existing memory content and search indexes. See [Memory configuration and upgrades](memory.md#configuration-and-upgrades).
+
+Schema 16 stores PLAN criteria and revisions, TASK links, original verification and checks in `item_requirements`. Upgrading a writable schema 15 database creates a one-time `.pre-v16.bak` backup. Earlier schemas retain their existing versioned backups. Existing records do not gain inferred test results. To roll back, stop writers, preserve later work separately and restore the pre-upgrade backup with a compatible runtime. Restart MCP and Viewer processes after updating.
 
 ## Querying multiple databases
 

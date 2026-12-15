@@ -154,7 +154,7 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 | --- | --- | --- |
 | `tapl_summarize_run` | `summary` (1–2000자), `work_type`, `workflow_mode` | `recall_query` (최대 500자, 핵심 용어 3–8개 권장). 생략하거나 비어 있으면 요약의 앞 토큰을 최대 8개 사용합니다. RUN당 한 번 관련 자동 힌트를 최대 3개 제공합니다. |
 | `tapl_split_run` | `requests` (객체 2–20개) | 객체마다 `key`, `summary`, `work_type`, `workflow_mode`, 선택 `depends_on=[]`가 있으며 앞선 키만 참조합니다. 계획 전 명시적으로 분리한 RUN 수명주기에 사용합니다. |
-| `tapl_apply_plan` | schema상 없음 | `plan_id="PLAN-001"`, `title`, `summary`, `objective`, `requirements_trace`, `selected_approach`, `affected_files`, `execution_order`, `risks`, `validation`, `approval_needs`, `notes`, `custom_fields`, `status`. 워크플로 검증에는 충분한 계획이 필요합니다. |
+| `tapl_apply_plan` | schema상 없음 | `requirements`, `change`, `inherit_from`, `plan_id="PLAN-001"`, `title`, `summary`, `objective`, `requirements_trace`, `selected_approach`, `affected_files`, `execution_order`, `risks`, `validation`, `approval_needs`, `notes`, `custom_fields`, `status`. 워크플로 검증에는 충분한 계획이 필요합니다. |
 | `tapl_add_finding` | `title` | `source=""`, `finding=""`, `impact=""`, `related_ids=""`. 판단에 필요한 근거와 출처를 기록합니다. |
 | `tapl_approve_execution` | `prompt` | `source="explicit_user"` 또는 `"request_user_input"`. `request_user_input`은 질문 전에 받은 `approval_scope`를 전달합니다. |
 | `tapl_reject_execution` | `prompt` | 같은 `source` 값. 명시적 거절을 보존합니다. |
@@ -174,11 +174,11 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |
-| `tapl_create_task` | `task_id`, `title`, `spec_id`, `goal`, `action`, `verification` | `execution_mode="sequential"`, `executor_kind="main"`, `parallel_group`, `owned_paths`, `depends_on`, `custom_fields`. Pending 작업 생성. |
+| `tapl_create_task` | `task_id`, `title`, `spec_id`, `goal`, `action`, `verification` | `requirement_ids`, `requirement_role`, `execution_mode="sequential"`, `executor_kind="main"`, `parallel_group`, `owned_paths`, `depends_on`, `custom_fields`. Pending 작업 생성. |
 | `tapl_start_task` | `task_id` | `custom_fields`. 의존성이 준비된 순차 작업 시작. |
 | `tapl_dispatch_tasks` | `task_ids` (최소 2개), 새 배치마다 `execution_metadata` | `batch_id`, `failure_policy="continue"`. 원자적 병렬 dispatch 후 실행 manifest 반환. |
-| `tapl_complete_task` | `task_id`, `verification`, `result` | `execution_id`, `custom_fields`. 구현과 검증 후 완료. |
-| `tapl_block_task` | `task_id`, `blocker`, `next_action` | `execution_id`, `verification`, `custom_fields`. 구체적 차단 사유와 다음 행동 보존. |
+| `tapl_complete_task` | `task_id`, `verification`, `result` | `checks`, `execution_id`, `custom_fields`. 구현과 검증 후 완료. |
+| `tapl_block_task` | `task_id`, `blocker`, `next_action` | `checks`, `execution_id`, `verification`, `custom_fields`. 구체적 차단 사유와 다음 행동 보존. |
 | `tapl_skip_task` | `task_id`, `result` | `execution_id`, `custom_fields`. 의도적 제외 사유 기록. |
 | `tapl_cancel_batch` | `batch_id`, `reason` | `block_tasks=true`; false이면 Pending으로 반환. 활성 실행 취소. |
 | `tapl_recover_batch` | `batch_id`, `reason` | 중단된 활성 작업을 안전한 재시도를 위해 Pending으로 반환. |
@@ -188,6 +188,15 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 병렬 작업은 `execution_mode="parallel"`, `executor_kind="subagent"`, 같은 계획과 비어 있지 않은 `parallel_group`, 완료된 의존 작업, 겹치지 않는 독점 `owned_paths`, 실행 승인이 필요합니다. Root가 원자적으로 dispatch하고 기록된 `SubAgent Model`을 확인한 뒤 실제 에이전트를 생성합니다. `execution_metadata`는 작업 ID별 런타임 선택 객체이며 각 작업에 허용된 `model`/`reasoning_effort` 쌍과 선택 근거를 포함합니다. Claude Code의 미지정 effort는 `reasoning_effort=""`, 확인받은 호스트 제어 선택은 `model="inherit"`로 기록하고 해당 native Agent 인자는 생략합니다. TAPL 상태 쓰기는 root만 담당하며 각 작업은 manifest의 정확한 **`execution_id`**로 정리합니다. 중단·생성 실패 시 기존 배치를 복구하거나 취소한 뒤 재시도합니다. 안정된 `batch_id`는 같은 RUN·작업 집합의 멱등 재시도에 사용하며 다른 배치를 재사용하는 수단이 아닙니다.
 
 시작 또는 dispatch에 성공한 뒤 실행과 검증에 들어갈 때 Agent가 단계별로 사용자 언어로 TASK 알림을 한 번씩 표시합니다. 같은 시작 또는 dispatch를 재시도해도 알림은 반복하지 않습니다.
+
+### 요구사항별 검증과 후속 요청
+
+기존 클라이언트는 새 필드를 생략해도 됩니다. 목록마다 한 번에 최대 200개를 보낼 수 있습니다.
+
+- `tapl_apply_plan`의 `requirements`에는 PLAN 안에서 고유한 `id` (예: `REQ-1`), `text`, `required=true`, `verification_only=false`, `method=""`를 사용합니다. 방식을 지정하면 실제 검증 방식과 정확히 일치해야 합니다. TAPL이 이 목록으로 `requirements_trace`를 만듭니다. 기존 텍스트도 지원합니다. `REQ-1: 패널 열기`처럼 줄마다 고유한 ID를 붙이면 추적할 수 있습니다. 자유 서술만으로 통과를 추정하지 않습니다.
+- `change` 없이 목록을 보내면 전체 기준으로 대조합니다. 빠진 ID는 유지하고 `omitted` 경고를 표시합니다. 스티어링은 변경분과 `change={run_id,id,kind,summary,exclude?}`를 함께 보냅니다. 같은 턴에서도 지시마다 고유한 변경 ID를 사용합니다. 같은 내용을 재전송해도 중복 적용하지 않습니다. 추가는 `add`, 정정은 `revise`, 대체·취소는 `replace` 또는 `cancel`과 함께 `exclude`에 대상 ID, `summary`에 사유를 적습니다. 문의는 `inquiry` 변경과 라우팅 필드만 보냅니다. `inherit_from={source_db,run_id,item_id}`로 보관된 PLAN의 기준을 새 PLAN에 가져올 수 있습니다. 원본과 비교한 뒤 진행하세요. 승인과 근거는 원래 RUN에 남습니다.
+- `tapl_create_task`의 `requirement_ids`는 `spec_id`에 속한 현재 버전과 연결합니다. `requirement_role`은 `implement`, `verify`, `both` (기본값) 중에서 선택합니다. `planned_verification`에 최초 `verification`을 보존합니다. 완료·차단 시 `checks`에 ID마다 `id`, `status`, `evidence`와 선택 항목인 `method`, `environment`를 기록합니다. 상태는 `implemented`, `partial`, `passed`, `failed`, `not_run`입니다. 완료된 작업의 근거만 집계합니다. 검증 전용 작업은 구현 근거로 쓰지 않습니다. `verification_only` 기준은 검증 통과만 필요합니다. 구현이나 기준 버전이 바뀌면 다시 검증합니다.
+- `state_summary.coverage`에 남은 기준과 경고를 각각 최대 4개 표시합니다. `review_input`은 최근 입력과 계획을 대조하라는 안내입니다. 상세 정보는 `tapl_get_status(full=true)` 또는 `tapl_get_item`에서 확인합니다. `tapl_finish_run`과 `tapl_finish_archive`는 집계가 있으면 원래 RUN의 결과를 반환합니다. 누락은 모든 모드에서 경고로 표시하며 보관 후에도 `tapl_get_archive`에서 조회할 수 있습니다.
 
 ## 순차 수명주기 예제
 
@@ -209,7 +218,7 @@ await call("tapl_apply_plan", {
   plan_id: "PLAN-001", title: "CLI 문서 수정", status: "Finalized",
   summary: "현재 명령 도움말에 예제를 맞춥니다.",
   objective: "독자가 문서의 명령을 실행할 수 있게 합니다.",
-  requirements_trace: "REQ-001: 현재 명령과 양언어 예제 일치.",
+  requirements: [{ id: "REQ-001", text: "현재 명령과 양언어 예제 일치.", method: "cli-help" }],
   selected_approach: "해당 주제의 영문·국문 예제를 수정합니다.",
   affected_files: "docs/reference/cli.md; docs/reference/cli.ko.md",
   execution_order: "TASK-001 편집 후 TASK-002 검증.",
@@ -220,11 +229,13 @@ await call("tapl_apply_plan", {
 // precise를 직접 선택한 이 예제에서는 실행 작업마다 앞의 표준 custom_fields를 포함합니다.
 await call("tapl_create_task", {
   task_id: "TASK-001", title: "예제 갱신", spec_id: "PLAN-001",
+  requirement_ids: ["REQ-001"], requirement_role: "implement",
   goal: "현재 CLI 인자를 사용합니다.", action: "양언어 예제를 편집합니다.",
   verification: "두 예제를 명령 도움말과 비교합니다.", custom_fields: metadata
 });
 await call("tapl_create_task", {
   task_id: "TASK-002", title: "문서 검증", spec_id: "PLAN-001",
+  requirement_ids: ["REQ-001"], requirement_role: "verify",
   goal: "공개 안내의 일관성을 확인합니다.", action: "링크와 양언어 대응을 확인합니다.",
   verification: "링크 검사와 git diff --check를 실행합니다.",
   depends_on: ["TASK-001"], custom_fields: metadata
@@ -237,12 +248,14 @@ await call("tapl_start_task", { task_id: "TASK-001" });
 // 승인된 편집과 검증을 수행한 뒤 완료:
 await call("tapl_complete_task", {
   task_id: "TASK-001", verification: "양언어 예제가 현재 CLI 도움말과 일치합니다.",
+  checks: [{ id: "REQ-001", status: "implemented", evidence: "양언어 예제 수정" }],
   result: "영문·국문 명령 예제를 갱신했습니다."
 });
 await call("tapl_start_task", { task_id: "TASK-002" });
 // 선언한 검사를 수행한 뒤 완료:
 await call("tapl_complete_task", {
   task_id: "TASK-002", verification: "링크·양언어 대응 확인 및 diff 검사 통과.",
+  checks: [{ id: "REQ-001", status: "passed", evidence: "두 예제를 CLI 도움말과 대조", method: "cli-help" }],
   result: "문서 검증을 통과했습니다."
 });
 await call("tapl_finish_run", {
