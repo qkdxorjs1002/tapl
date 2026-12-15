@@ -99,7 +99,7 @@ Repeated snapshots reuse unchanged map data and viewport geometry. Record conten
 
 ## Read details and structured fields
 
-Open a PLAN to see **Requirement coverage** for each ID, version, status, required method and linked tasks. An omission from the latest snapshot is marked separately. Open a related TASK to compare **Planned verification**, the current verification text and **Recorded evidence** with the actual method and environment. Older records without these fields retain their original view.
+Open a PLAN to see **Requirement coverage** for each ID, version, status, required method and linked tasks. An omission from the latest snapshot is marked separately. Open a related TASK to compare **Planned verification**, the current verification text and **Recorded evidence** with the actual method and environment. **Recorded before the blocker** identifies evidence eligible for evaluation on a Blocked task. Check the PLAN for the current verdict. Older records without these fields retain their original view.
 
 PLAN, TASK and FINDING details use a reading column with a separate properties rail. PLAN purpose, requirements, approach, scope, sequence, risks, validation and approval needs appear when recorded. PLAN has no separate Content section; original body text remains inspectable in collapsed additional fields. TASK goal, action, result, verification, blocker and next action are likewise visible; FINDING content and impact remain readable. Related-record links use actual references within the source RUN. Generated TASK Markdown that exactly repeats structured fields is shown once.
 

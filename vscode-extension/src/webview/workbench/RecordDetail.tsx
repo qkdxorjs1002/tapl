@@ -184,7 +184,9 @@ function CoverageDetail({ item }: { item: TaplItemDetail }): JSX.Element | null 
   }
   if (item.kind === 'task' && Array.isArray(item.checks)) {
     for (const check of item.checks) {
-      const details = [label(check.status), !check.completed && t('wbNotCounted'), check.method, check.environment];
+      const eligible = check.eligible ?? check.completed;
+      const note = !eligible ? t('wbNotCounted') : !check.completed ? t('wbBeforeBlock') : undefined;
+      const details = [label(check.status), note, check.method, check.environment];
       fields.push([
         `${check.id} · v${check.version}`,
         <><strong>{details.filter(Boolean).join(' · ')}</strong><div>{check.evidence}</div></>

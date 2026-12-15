@@ -1700,6 +1700,10 @@ def settle_task_execution(
                                           blocker=blocker, next_action=next_action)
         if task_status == "Completed":
             execution_evidence.require_active_execution(conn, task_id=row["task_id"])
+        eligible_block = bool(
+            task_status == "Blocked" and checks
+            and execution_evidence.can_record_blocked_checks(conn, row["task_id"])
+        )
         resolved_verification = row["verification"] if verification is None else verification
         resolved_result = row["result"] if result is None else result
         resolved_blocker = row["blocker"] if blocker is None else blocker
@@ -1772,7 +1776,8 @@ def settle_task_execution(
         ).fetchone()
         refresh_item_fts(conn, refreshed_item)
         if checks:
-            requirements.task_data(conn, row["task_item_id"], "", "", None, None, checks, task_status)
+            requirements.task_data(conn, row["task_item_id"], "", "", None, None, checks, task_status,
+                                   eligible_block=eligible_block)
         _recompute_execution_batch(conn, row["batch_id"], now=now)
         conn.execute(
             "UPDATE workflow_runs SET updated_at = ? WHERE id = ?",

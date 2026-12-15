@@ -262,3 +262,18 @@ test('plan coverage and task evidence distinguish scope omissions, substitutes a
     assert.ok(!render(view(), locale).includes(translate(locale, 'wbCoverage')));
   }
 });
+
+test('a valid check before a blocker remains visible without implying task completion', () => {
+  const check = { id: 'REQ-1', version: 1, status: 'passed', evidence: 'Screen 1', completed: false };
+  for (const locale of ['en', 'ko']) {
+    const html = render(view({ checks: [{ ...check, eligible: true }] }), locale);
+    assert.ok(html.includes(translate(locale, 'wbBeforeBlock')));
+    assert.ok(html.includes(translate(locale, 'blocked')));
+    assert.ok(!html.includes(translate(locale, 'wbNotCounted')));
+    for (const entry of [check, { ...check, eligible: false }, { ...check, eligible: false, completed: true }]) {
+      const excluded = render(view({ checks: [entry] }), locale);
+      assert.ok(excluded.includes(translate(locale, 'wbNotCounted')));
+      assert.ok(!excluded.includes(translate(locale, 'wbBeforeBlock')));
+    }
+  }
+});

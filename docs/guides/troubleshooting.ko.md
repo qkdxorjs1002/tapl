@@ -55,7 +55,7 @@ taplctl config get
 
 수명주기 오류를 DB 삭제나 다른 세션 식별자 사용으로 우회하지 마세요. 작업에 구체적 차단 사유와 다음 행동을 유지합니다. 유효한 전이는 [워크플로](../concepts/workflow.ko.md)와 [MCP 참조](../reference/mcp.ko.md)를 참고하세요.
 
-TASK 완료 후에도 `requirement_coverage` 경고가 남으면 `tapl_get_status(full=true)` 또는 보관한 PLAN에서 ID·버전·역할·요구한 방식과 실제 근거를 비교하세요. 바뀐 기준은 새 근거가 필요합니다. 빠진 검증은 해당 기준에 연결한 후속 작업에서 보완합니다. `review_input`이 보이면 최근 지시와 계획을 대조해 변경 또는 문의로 기록하세요. [MCP 레퍼런스](../reference/mcp.ko.md)를 참고하세요.
+TASK 완료 후에도 `requirement_coverage` 경고가 남으면 `tapl_get_status(full=true)` 또는 보관한 PLAN에서 ID·버전·역할·요구한 방식과 실제 근거를 비교하세요. 바뀐 기준은 새 근거가 필요합니다. 빠진 검증은 해당 기준에 연결한 후속 작업에서 보완합니다. `review_input`이 보이면 최근 지시와 계획을 대조해 변경·문의·범위 유지 중 해당하는 결과를 기록하세요. 검증 작업이 차단되면 유효한 결과가 있는 기준을 확인하고 의존성을 해결한 뒤 작업을 재개하세요. 진행을 위해 차단된 작업을 건너뛰면 미완료 항목을 놓칠 수 있습니다. [MCP 레퍼런스](../reference/mcp.ko.md)를 참고하세요.
 
 ## 해결되지 않은 문제 보고
 

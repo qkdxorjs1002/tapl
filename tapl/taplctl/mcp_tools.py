@@ -594,7 +594,11 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
 
         Give each acceptance criterion an id, text and optional method. Add test requests
         with change(kind=add) and verification_only. Use revise for corrections, replace or
-        cancel with explicit exclude ids for withdrawals, inquiry for questions. Keep active work.
+        cancel with explicit exclude ids for withdrawals, inquiry for questions and confirm
+        for reviewed input with no scope change. Keep active work. For new test requests add a
+        verification_only criterion, then renew scope approval and restart any active task.
+        Extend a Pending check with tapl_create_task and all relevant requirement_ids, keeping
+        independent tests before tasks with unavailable dependencies.
         Use inherit_from only for explicit continuation after inspecting the archived original."""
 
         return await call_application_write(
@@ -640,7 +644,7 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests."""
+        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies."""
 
         return await call_application_write(
             application,
@@ -738,7 +742,9 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Mark a task Blocked with a concrete blocker and next action; use instead of leaving inactive work In Progress."""
+        """Record the blocker and next action. Preserve valid checks per ID, even on mixed outcomes.
+        A Blocked task stays incomplete. Do not finish or archive the RUN while blocked.
+        """
 
         return await call_application_write(
             application,
@@ -764,7 +770,7 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Mark work Skipped when it is intentionally out of scope or superseded, preserving the reason."""
+        """Skip only out-of-scope or superseded work. Never skip an unresolved dependency to advance or finish."""
 
         return await call_application_write(
             application,
@@ -884,7 +890,7 @@ def _register_finish(register_tool: RegisterTool, application: WorkflowApplicati
         memory_review: Annotated[MemoryReview | None, Field(description="Explicit capture or skip review; skip requires a concise reason. Omission without candidates leaves review_required.")] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Record the verified final result after no actionable tasks remain and before archiving.
+        """Record the final result before archiving only when incomplete_tasks=0. Blocked tasks prevent finishing.
 
         For planning-only scope, call this only after the user explicitly chooses to finish or archive the run.
         """

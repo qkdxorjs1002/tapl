@@ -175,7 +175,7 @@ class RequirementChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     run_id: ExpectedRunId
     id: Annotated[str, Field(min_length=1, max_length=96, pattern=r"\S")]
-    kind: Literal["add", "revise", "replace", "cancel", "inquiry"]
+    kind: Literal["add", "revise", "replace", "cancel", "inquiry", "confirm"]
     summary: RequirementText
     exclude: list[RequirementId] = Field(default_factory=list, max_length=200)
 

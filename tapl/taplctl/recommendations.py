@@ -144,7 +144,10 @@ def next_recommendations(
         reasons = {
             "start-task": f"Start {ids} immediately before execution.",
             "dispatch-parallel-tasks": f"Dispatch {ids} with a current, allowed model selection for each task.",
-            "resolve-blocker": f"Resolve the blocker for {ids}, then resume, replan or skip it.",
+            "resolve-blocker": (
+                f"{ids} is blocked. Resolve and resume when possible. Otherwise report gaps and leave the RUN open. "
+                "Do not skip a blocker to advance, finish or archive."
+            ),
             "revise-task": f"Check the plan, dependencies, delegation setup and owned paths for {ids} before execution.",
         }
         return [recommendation(action, reasons[action])] + advisory_recommendations

@@ -55,7 +55,7 @@ taplctl config get
 
 Do not fix lifecycle errors by deleting the database or changing another session's identity. Preserve the concrete blocker and next action in the task. [Workflow](../concepts/workflow.md) and the [MCP reference](../reference/mcp.md) explain valid transitions.
 
-If a completed TASK still shows `requirement_coverage`, inspect `tapl_get_status(full=true)` or the archived PLAN. Compare the ID, version, role, required method and recorded check. A changed criterion needs fresh evidence. Use a linked follow-up task for missing verification. For `review_input`, compare recent instructions with the plan and record the change or inquiry. See the [MCP reference](../reference/mcp.md).
+If a completed TASK still shows `requirement_coverage`, inspect `tapl_get_status(full=true)` or the archived PLAN. Compare the ID, version, role, required method and recorded check. A changed criterion needs fresh evidence. Use a linked follow-up task for missing verification. For `review_input`, compare recent instructions with the plan and record the change, inquiry or confirmation. If a verification task is Blocked, check which criteria already have valid results. Resolve the dependency and resume the task before finishing. Skipping a blocker just to advance can conceal unfinished work. See the [MCP reference](../reference/mcp.md).
 
 ## Report an unresolved issue
 

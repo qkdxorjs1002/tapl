@@ -58,7 +58,7 @@ ${planning_approval_guidance}
 
 ## Tasks And Execution
 
-Track implementation via requirements, requirement_ids and checks. On steering preserve unfinished work, add tests via change, and report coverage gaps. Substitutes cannot prove required paths.
+Track requirements, requirement_ids and checks. Add requested tests to the PLAN via change before testing. Keep unfinished scope. Split independent tests from external dependencies, run them first and disclose gaps. Substitutes cannot prove required paths.
 
 TASKs execute the stored plan. Set spec_id to that PLAN. Use RUN-unique ids.
 

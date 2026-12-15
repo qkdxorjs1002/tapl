@@ -801,6 +801,10 @@ class WorkflowApplication:
             )
             if not input_check["ok"]:
                 raise WorkflowApplicationError(_validation_message(input_check))
+            eligible_block = bool(
+                status == "Blocked" and values.get("checks")
+                and execution_evidence.can_record_blocked_checks(conn, task_id)
+            )
             item = db.upsert_task(
                 conn,
                 task_id=task_id,
@@ -823,7 +827,7 @@ class WorkflowApplication:
             if status == "Pending" or values.get("checks"):
                 requirements.task_data(conn, item["id"], spec_id, values.get("verification", ""),
                                        values.get("requirement_ids"), values.get("requirement_role"),
-                                       values.get("checks"), status)
+                                       values.get("checks"), status, eligible_block=eligible_block)
             state = db.status_payload(conn, decision_only=True)
             authoring_policy = self._authoring_policy(settings, state)
             check = validation.validate_workflow_state(

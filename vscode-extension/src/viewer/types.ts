@@ -147,6 +147,7 @@ export interface TaplItem {
     status: string;
     evidence: string;
     completed: boolean;
+    eligible?: boolean;
     method?: string;
     environment?: string;
   }>;

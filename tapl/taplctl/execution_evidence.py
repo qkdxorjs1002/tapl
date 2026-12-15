@@ -173,6 +173,15 @@ def require_active_execution(conn: sqlite3.Connection, *, task_id: str | None = 
         _require_active_execution(conn, task_id)
 
 
+def can_record_blocked_checks(conn: sqlite3.Connection, task_id: str) -> bool:
+    """Test the execution before settlement. A blocker can always be recorded."""
+    try:
+        require_active_execution(conn, task_id=task_id)
+    except ValueError:
+        return False
+    return True
+
+
 def _require_active_execution(conn: sqlite3.Connection, task_id: str | None = None) -> None:
     run = storage_core.active_run(conn)
     if run is None:

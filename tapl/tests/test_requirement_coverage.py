@@ -14,13 +14,14 @@ DELEGATE = {"id": "REQ-2", "text": "Delegate recovery and resume after approval"
 BROWSER = {"id": "REQ-3", "text": "Five browser scenarios", "verification_only": True}
 
 
-def workspace(path, mode="strict"):
+def workspace(path, mode="strict", *, initial_prompt=True):
     path.mkdir(exist_ok=True)
     (path / ".git").mkdir()
     db.initialize_workspace(path)
     (path / ".tapl/config.toml").write_text("[recall]\nenabled=false\n")
     app = WorkflowApplication(path, session_id="scenario")
-    submit(app)
+    if initial_prompt:
+        submit(app)
     app.summarize_run("Panel and recovery", work_type="implementation", workflow_mode=mode)
     return app
 
@@ -255,35 +256,44 @@ def test_mcp_large_plan_bounded_receipts_and_detail(tmp_path):
     assert app.get_status()["coverage"]["open"] == 99
 
 
-def test_five_simulated_browser_passes_do_not_prove_real_delegation(tmp_path):
+@pytest.mark.parametrize("mixed_block", [False, True])
+def test_five_simulated_browser_passes_do_not_prove_real_delegation(tmp_path, mixed_block):
     outcomes = []
-    for steer in (False, True):
-        app = workspace(tmp_path / str(steer))
+    for timing in ("inline", "early", "late"):
+        app = workspace(tmp_path / timing)
         initial = [PANEL, dict(DELEGATE, text="Delegate to reviewer"),
                    {"id": "REQ-4", "text": "Separate chat"}, {"id": "REQ-5", "text": "Choose tool"},
                    {"id": "REQ-6", "text": "Apply after approval and resume", "method": "resume"}]
-        app.apply_plan(status="Finalized", requirements=initial + ([] if steer else [BROWSER]))
+        app.apply_plan(status="Finalized", requirements=initial + ([BROWSER] if timing == "inline" else []))
+        change = {"id": "add", "kind": "add", "summary": "Test 5 screens"}
+        if timing == "early":
+            submit(app)
+            app.apply_plan(requirements=[BROWSER], change=change)
         approve(app)
         create(app, 1, [r["id"] for r in initial])
         app.start_task("TASK-001")
-        if steer:
+        if timing == "late":
             submit(app)
-            app.apply_plan(requirements=[BROWSER], change={"id": "add", "kind": "add", "summary": "Test 5 screens"})
+            app.apply_plan(requirements=[BROWSER], change=change)
             approve(app)
             app.start_task("TASK-001")
         create(app, 2, ["REQ-2", "REQ-3", "REQ-6"], role="verify")
         finish(app, 1, [evidence("REQ-1"), evidence("REQ-2", "partial"), evidence("REQ-4"),
                         evidence("REQ-5"), evidence("REQ-6", "implemented")])
         app.start_task("TASK-002")
-        finish(app, 2, [evidence("REQ-2", method="stub"), dict(evidence("REQ-3"), evidence="5/5"),
-                        evidence("REQ-6", method="stub")])
+        checks = [evidence("REQ-2", method="stub"), dict(evidence("REQ-3"), evidence="5/5"),
+                  evidence("REQ-6", method="stub")]
+        if mixed_block:
+            block(app, "TASK-002", checks)
+        else:
+            finish(app, 2, checks)
         report = app.get_status(full=True)["coverage"]
         assert (report["total"], report["open"]) == (6, 2)
         assert [(w["id"], w["reason"]) for w in report["warnings"]] == [
             ("REQ-2", "partial"), ("REQ-6", "unverified"),
         ]
         outcomes.append(report["requirements"])
-    assert outcomes[0] == outcomes[1]
+    assert outcomes[0] == outcomes[1] == outcomes[2]
 
 
 def test_free_text_survives_test_addition_and_stays_untracked(tmp_path):
@@ -334,3 +344,157 @@ def test_replacement_is_explicit_and_old_evidence_cannot_resurface(tmp_path):
     assert report["total"] == 3 and report["open"] == 1
     app.apply_plan(change=dict(change, id="restore", kind="revise"), requirements=[DELEGATE])
     assert app.get_status(full=True)["coverage"]["requirements"][1]["status"] == "unlinked"
+
+
+def block(app, task_id, checks, **kwargs):
+    return app.settle_task(task_id, status="Blocked", blocker="No external service",
+                           next_action="Retry the integration", checks=checks, **kwargs)
+
+
+@pytest.mark.parametrize("mode", ["fast", "standard", "strict"])
+def test_block_keeps_independent_results_and_open_work(tmp_path, mode):
+    app = workspace(tmp_path, mode)
+    app.apply_plan(status="Finalized", requirements=[PANEL, DELEGATE, BROWSER])
+    approve(app)
+    create(app, 1, ["REQ-1", "REQ-2"], role="implement")
+    app.start_task("TASK-001")
+    finish(app, 1, [evidence("REQ-1", "implemented"), evidence("REQ-2", "partial")])
+    create(app, 2, ["REQ-1", "REQ-2", "REQ-3"], role="verify")
+    app.start_task("TASK-002")
+    block(app, "TASK-002", [evidence("REQ-1"), evidence("REQ-2", method="stub"), evidence("REQ-3")])
+    state = app.get_status(full=True)
+    assert [r["status"] for r in state["coverage"]["requirements"]] == ["verified", "partial", "verified"]
+    assert state["coverage"]["warnings"] == [{"id": "REQ-2", "plan_id": "PLAN-001", "reason": "partial"}]
+    assert state["incomplete_tasks"] == 1
+    assert all(not c["completed"] and c["eligible"] for c in state["tasks"][1]["checks"])
+    assert app.get_next_actions()["state_summary"]["coverage"]["open"] == 1
+    with pytest.raises(WorkflowApplicationError, match="incomplete"):
+        app.finish_run("Premature", expected_run_id=state["active_run"]["id"])
+    app.start_task("TASK-002")
+    finish(app, 2, [evidence("REQ-1", "failed")])
+    assert [r["status"] for r in app.get_status(full=True)["coverage"]["requirements"]] == [
+        "failed", "partial", "verified",
+    ]
+
+
+@pytest.mark.parametrize("start", [True, False])
+def test_stale_or_unstarted_block_cannot_claim_a_pass(tmp_path, start):
+    app = workspace(tmp_path)
+    app.apply_plan(status="Finalized", requirements=[PANEL])
+    approve(app)
+    create(app, 1, ["REQ-1"])
+    if start:
+        app.start_task("TASK-001")
+        app.apply_plan(title="Changed approval scope")
+        approve(app)
+    block(app, "TASK-001", [evidence("REQ-1")])
+    state = app.get_status(full=True)
+    assert not state["tasks"][0]["checks"][0]["eligible"]
+    assert state["coverage"]["open"] == 1
+    assert state["tasks"][0]["status"] == "Blocked"
+
+
+@pytest.mark.parametrize("initial_prompt", [True, False])
+def test_follow_up_warning_precedes_tasks_and_cannot_disappear_on_metadata_edit(tmp_path, initial_prompt):
+    app = workspace(tmp_path, initial_prompt=initial_prompt)
+    app.apply_plan(status="Finalized", requirements=[PANEL])
+    submit(app)
+    app.apply_plan(notes="Read the plan")
+    report = app.get_next_actions()["state_summary"]["coverage"]
+    assert report["review_input"] and report["warning_count"] == 1
+    assert report["warnings"][0]["reason"] == "review_input"
+    assert "tapl_apply_plan" in report["guidance"]
+    app.apply_plan(requirements=[BROWSER], change=dict(id="s1", kind="add", summary="Screens"))
+    assert not app.get_status()["coverage"].get("review_input")
+    submit(app)
+    app.apply_plan(requirements=[BROWSER], change=dict(id="s1", kind="add", summary="Screens"))
+    assert app.get_status()["coverage"]["review_input"]
+    approve(app)
+    app.apply_plan(change=dict(id="ack", kind="confirm", summary="No scope change"))
+    assert not app.get_status()["coverage"].get("review_input")
+    assert app.get_next_actions()["state_summary"]["execution_approval"]["approved"]
+    with pytest.raises(ValueError, match="cannot modify"):
+        app.apply_plan(title="Unexpected", change=dict(id="ack2", kind="confirm", summary="Change title"))
+
+
+def test_parallel_block_binds_evidence_to_current_execution(tmp_path):
+    app = workspace(tmp_path)
+    (tmp_path / ".tapl/config.toml").write_text(
+        '[subagents]\nenabled=true\nsetup_complete=true\n[subagents.models]\n"model-A"=["high"]\n'
+    )
+    app.apply_plan(status="Finalized", requirements=[PANEL, DELEGATE])
+    approve(app)
+    for n in (1, 2):
+        create(app, n, [f"REQ-{n}"], execution_mode="parallel", executor_kind="subagent",
+               parallel_group="build", owned_paths=[f"module-{n}"])
+    metadata = {key: {"model": "model-A", "reasoning_effort": "high"} for key in ("TASK-001", "TASK-002")}
+    manifest = app.dispatch_tasks(list(metadata), execution_metadata=metadata)
+    executions = {row["task_id"]: row["execution_id"] for row in manifest["executions"]}
+    with pytest.raises(ValueError):
+        block(app, "TASK-001", [evidence("REQ-1")], execution_id=executions["TASK-002"])
+    block(app, "TASK-001", [evidence("REQ-1")], execution_id=executions["TASK-001"])
+    block(app, "TASK-002", [evidence("REQ-2", method="stub")], execution_id=executions["TASK-002"])
+    assert app.get_status()["coverage"]["open"] == 1
+    assert app.get_status()["coverage"]["warnings"][0]["id"] == "REQ-2"
+
+
+def test_blocked_outcomes_follow_current_version_method_and_role(tmp_path):
+    app = workspace(tmp_path)
+    app.apply_plan(status="Finalized", requirements=[PANEL, DELEGATE, BROWSER])
+    approve(app)
+    create(app, 1, ["REQ-1", "REQ-2", "REQ-3"], role="verify")
+    app.start_task("TASK-001")
+    block(app, "TASK-001", [evidence("REQ-1"), evidence("REQ-2", method="stub"),
+                             evidence("REQ-3", "failed")])
+    assert [r["status"] for r in app.get_status(full=True)["coverage"]["requirements"]] == [
+        "not_implemented", "not_implemented", "failed",
+    ]
+    app.start_task("TASK-001")
+    block(app, "TASK-001", [evidence("REQ-3")])
+    assert app.get_status()["coverage"]["open"] == 2
+    app.apply_plan(requirements=[PANEL, DELEGATE, dict(BROWSER, text="Different screens")])
+    assert app.get_status()["coverage"]["open"] == 3
+
+
+def test_reconcile_is_advisory_even_after_success_and_archive(tmp_path):
+    app = workspace(tmp_path)
+    app.apply_plan(status="Finalized", requirements=[PANEL])
+    approve(app)
+    create(app, 1, ["REQ-1"])
+    app.start_task("TASK-001")
+    submit(app)
+    finish(app, 1, [evidence("REQ-1")])
+    state = app.get_status()
+    assert state["coverage"]["open"] == 0
+    assert state["coverage"]["warnings"][0]["reason"] == "review_input"
+    run_id = state["active_run"]["id"]
+    assert app.finish_run("Result", expected_run_id=run_id)["coverage"]["review_input"]
+    receipt = app.finish_archive("partial-review", expected_run_id=run_id)
+    assert app.get_archive(receipt["archive"]["id"])["coverage"]["review_input"]
+
+
+def test_steering_can_extend_pending_checks_before_external_block(tmp_path):
+    app = workspace(tmp_path)
+    app.apply_plan(status="Finalized", requirements=[PANEL, DELEGATE])
+    approve(app)
+    create(app, 1, ["REQ-1", "REQ-2"], role="implement")
+    create(app, 2, ["REQ-1"], role="verify")
+    create(app, 3, ["REQ-2"], role="verify")
+    app.start_task("TASK-001")
+    submit(app)
+    report = app.get_next_actions()["state_summary"]["coverage"]
+    assert [row["task_id"] for row in report["pending_verification_tasks"]] == ["TASK-002", "TASK-003"]
+    app.apply_plan(requirements=[BROWSER], change=dict(id="steer", kind="add", summary="Screens"))
+    assert "tapl_create_task" in app.get_next_actions()["state_summary"]["coverage"]["guidance"]
+    approve(app)
+    app.start_task("TASK-001")
+    create(app, 2, ["REQ-1", "REQ-3"], role="verify")
+    finish(app, 1, [evidence("REQ-1", "implemented"), evidence("REQ-2", "partial")])
+    app.start_task("TASK-002")
+    finish(app, 2, [evidence("REQ-1"), evidence("REQ-3")])
+    app.start_task("TASK-003")
+    block(app, "TASK-003", [evidence("REQ-2", "not_run", "handoff")])
+    receipt = app.get_next_actions()
+    assert receipt["state_summary"]["coverage"]["open"] == 1
+    assert receipt["state_summary"]["coverage"]["warning_count"] == 1
+    assert any(r["name"] == "resolve-blocker" for r in receipt["recommendations"])

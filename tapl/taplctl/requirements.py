@@ -11,6 +11,13 @@ from typing import Any
 from . import storage_core
 
 Record = dict[str, Any]
+REVIEW_GUIDANCE = (
+    "Compare new user input with the plan now. Use tapl_apply_plan with change and new requirements "
+    "for added tests before executing them. Record inquiry for a question or confirm for unchanged scope. "
+    "After a scope change renew approval and restart the active task or recover its batch. "
+    "Use tapl_create_task to extend an existing Pending verification task before external dependencies."
+)
+
 _TRACE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59})(?:[ \t]*[:：][ \t]*|[ \t]+)(.+)$", re.M)
 
 
@@ -82,6 +89,8 @@ def prepare_plan(conn, existing, values: Record, source: Record | None) -> Recor
     if not run:
         return None
     data = read(conn, existing["id"]) if existing else {}
+    latest_prompt = prompt_id(conn, run["id"])
+    old_criteria = data.get("criteria", [])
     change = values.get("change") or {}
     incoming = values.get("requirements")
     structured = incoming is not None
@@ -104,7 +113,7 @@ def prepare_plan(conn, existing, values: Record, source: Record | None) -> Recor
             # A delayed duplicate must not overwrite a subsequent plan.
             values.clear()
             return None
-    if existing and not data.get("criteria") and (structured or change) and change.get("kind") != "inquiry":
+    if existing and not data.get("criteria") and (structured or change) and change.get("kind") not in ("inquiry", "confirm"):
         previous_trace = existing["requirements_trace"] or ""
         legacy = parse_trace(previous_trace)
         if legacy and len({r["id"] for r in legacy}) == len(legacy):
@@ -131,9 +140,9 @@ def prepare_plan(conn, existing, values: Record, source: Record | None) -> Recor
     if change:
         if kind in ("cancel", "replace") and not change.get("exclude"):
             raise ValueError("Explicit replacement or cancellation must name an existing criterion.")
-        if kind == "inquiry" and (not existing or set(values) != {"change"}):
-            raise ValueError("An inquiry cannot modify a plan.")
-        history.append({"id": change["id"], "digest": _digest(values), "change": change, "prompt": prompt_id(conn, run["id"])})
+        if kind in ("inquiry", "confirm") and (not existing or set(values) != {"change"} or change.get("exclude")):
+            raise ValueError("An inquiry or confirmation cannot modify a plan.")
+        history.append({"id": change["id"], "digest": _digest(values), "change": change, "prompt": latest_prompt})
     missing = set(data.get("omitted", []))
     if incoming is not None:
         if len({r["id"] for r in incoming}) != len(incoming):
@@ -163,7 +172,10 @@ def prepare_plan(conn, existing, values: Record, source: Record | None) -> Recor
         data.setdefault("previous", []).append(old)
         current[key] = dict(old, version=old["version"] + 1, excluded=change["summary"])
         missing.discard(key)
-    data.update(criteria=list(current.values()), omitted=sorted(missing), prompt=prompt_id(conn, run["id"]))
+    data.update(criteria=list(current.values()), omitted=sorted(missing))
+    # Saving a title, notes or the same criteria is not acknowledgement of later input.
+    if "prompt" not in data or data["criteria"] != old_criteria or kind in ("inquiry", "confirm"):
+        data["prompt"] = latest_prompt
     if kind == "add" and supplied is not None and not structured and not incoming:
         data["unstructured_source"] = True
         data["original_trace"] = "\n".join(filter(None, (data.get("original_trace"), supplied)))
@@ -172,7 +184,8 @@ def prepare_plan(conn, existing, values: Record, source: Record | None) -> Recor
     return data
 
 
-def task_data(conn, item_id: int, plan_id: str, verification: str, ids, role, checks, status) -> None:
+def task_data(conn, item_id: int, plan_id: str, verification: str, ids, role, checks, status,
+              *, eligible_block: bool = False) -> None:
     data = read(conn, item_id)
     if status == "Pending":
         data.setdefault("planned_verification", verification)
@@ -203,6 +216,8 @@ def task_data(conn, item_id: int, plan_id: str, verification: str, ids, role, ch
             data.setdefault("checks", []).append({
                 **check, "order": order, "version": data["bindings"].get(check["id"], 0),
                 "role": data["role"], "completed": status == "Completed",
+                "eligible": bool((status == "Completed" or eligible_block)
+                                 and data["bindings"].get(check["id"]) and check.get("evidence", "").strip()),
             })
     if status == "Pending" or checks:
         save(conn, item_id, data)
@@ -219,7 +234,7 @@ def _evaluate(req: Record, tasks: list[Record]) -> tuple[str, list[str]]:
         linked.append(task["stable_id"])
         for check in task.get("checks", []):
             if (check["id"] == req["id"] and check["version"] == req["version"]
-                    and check["completed"] and check.get("evidence", "").strip()):
+                    and check.get("eligible", check["completed"]) and check.get("evidence", "").strip()):
                 outcomes.append(check)
     if not linked:
         return "unlinked", []
@@ -255,15 +270,16 @@ def project(conn, run, plans, tasks) -> Record | None:
     for task in tasks:
         task.update(saved.get(task["id"], {}))
     results, warnings, changes = [], [], []
-    last_prompt = 0
+    # Zero is a recorded plan made before the first observed prompt. Legacy plans have no marker.
+    last_prompt = None
     implementation = run["work_type"] in ("mixed", "implementation") if plans else False
     final = bool(dict(run).get("result_summary") or dict(run).get("status") == "archived")
-    running = any(t["status"] in ("Pending", "In Progress", "Blocked") for t in tasks)
+    running = any(t["status"] in ("Pending", "In Progress") for t in tasks)
     for plan in plans:
         data = saved.get(plan["id"])
         if not data:
             continue
-        last_prompt = max(last_prompt, data["prompt"])
+        last_prompt = max(last_prompt or 0, data["prompt"])
         plan_id = plan["stable_id"]
         related = [t for t in tasks if t["spec_id"] == plan_id]
         if data["changes"]:
@@ -281,7 +297,7 @@ def project(conn, run, plans, tasks) -> Record | None:
                 continue
             reason = "omitted" if req["id"] in data["omitted"] else status
             if reason == "omitted" or (status != "verified" and (tasks or final) and (
-                not running or (linked and all(t["status"] in ("Completed", "Skipped")
+                not running or (linked and all(t["status"] in ("Completed", "Skipped", "Blocked")
                                                for t in related if t["stable_id"] in linked))
             )):
                 warnings.append({"plan_id": plan_id, "id": req["id"], "reason": reason})
@@ -292,7 +308,7 @@ def project(conn, run, plans, tasks) -> Record | None:
             plan["requirement_history"] = data
             plan["coverage"] = rows
         results.extend(rows)
-    review_input = bool(implementation and tasks and last_prompt and prompt_id(conn, run["id"]) > last_prompt)
+    review_input = bool(implementation and last_prompt is not None and prompt_id(conn, run["id"]) > last_prompt)
     if not results and not warnings and not changes and not review_input:
         return None
     required = [r for r in results if r.get("required", True) and r["status"] != "excluded"]
@@ -302,6 +318,7 @@ def project(conn, run, plans, tasks) -> Record | None:
         report["latest_change"] = max(changes, key=lambda c: c[0])[1]
     if review_input:
         report["review_input"] = True
+        warnings.append({"plan_id": None, "id": None, "reason": "review_input"})
     return report
 
 
@@ -313,6 +330,8 @@ def compact(report: Record | None) -> Record:
                and r["status"] not in ("verified", "excluded")]
     result["remaining"] = [{k: r[k] for k in ("plan_id", "id", "status")} |
                            {"text": r["text"][:96], "method": r.get("method", "")[:80]} for r in pending[:4]]
+    if report.get("review_input"):
+        result["guidance"] = REVIEW_GUIDANCE
     result["warning_count"] = len(report["warnings"])
     result["warnings"] = report["warnings"][:4]
     if "latest_change" in report:
@@ -324,8 +343,9 @@ def compact(report: Record | None) -> Record:
 def notice(report: Record | None) -> str:
     if not report:
         return ""
-    ids = ", ".join(f"{r['plan_id']}/{r['id']} ({r['reason']})" for r in report["warnings"][:4])
-    review = " Reconcile recent user input with the plan." if report.get("review_input") else ""
+    ids = ", ".join(f"{r['plan_id']}/{r['id']} ({r['reason']})"
+                    for r in report["warnings"][:4] if r.get("plan_id"))
+    review = " " + REVIEW_GUIDANCE if report.get("review_input") else ""
     if not ids:
         return review.strip()
     return (f"Coverage warning ({len(report['warnings'])}): {ids}. Review evidence with "
@@ -338,6 +358,16 @@ def resume(state: Record) -> Record:
         return {}
     summary = snapshot["coverage"]
     summary["goal"] = (state["active_run"].get("request_summary") or "")[:180]
+    pending_checks = [
+        {"plan_id": task["spec_id"], "task_id": task["stable_id"]}
+        for task in state["tasks"] if task["status"] == "Pending" and task.get("role") == "verify"
+    ]
+    if pending_checks and (summary.get("review_input") or any(
+        row["status"] == "unlinked" for row in summary["remaining"]
+    )):
+        summary["pending_verification_tasks"] = pending_checks[:4]
+        summary.setdefault("guidance", "Extend matching Pending checks via tapl_create_task, keeping prior IDs. "
+                           "Run independent tests before tasks that may block.")
     summary["active_tasks"] = [t["stable_id"] for t in state["tasks"] if t["status"] == "In Progress"][:4]
     if not summary["active_tasks"]:
         summary["unfinished_tasks"] = [t["stable_id"] for t in state["tasks"]
