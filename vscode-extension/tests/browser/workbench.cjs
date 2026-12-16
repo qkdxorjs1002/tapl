@@ -209,6 +209,25 @@ test('settings folds nested groups independently and keeps invalid drafts and pr
   } finally { await page.close(); }
 });
 
+test('settings explains both update choices and how to re-enable them after clearing profiles', { timeout: 30000 }, async () => {
+  const { page, errors } = await openPage();
+  try {
+    await page.locator('[data-wb-focus="nav:settings"]').click();
+    const follow = page.getByRole('checkbox', { name: '업데이트 시 새 기본 프로필 자동 적용' });
+    const help = page.locator(`[id="${await follow.getAttribute('aria-describedby')}"]`);
+    assert.match(await help.innerText(), /직접 해제한 프로필은 계속 꺼져/);
+    await follow.uncheck();
+    assert.match(await help.innerText(), /지금 선택한 프로필만 사용/);
+    await page.getByRole('button', { name: '전체 해제', exact: true }).click();
+    assert.ok(await follow.isDisabled());
+    assert.match(await help.innerText(), /하나 이상 선택/);
+    await page.getByRole('checkbox', { name: '모니터링', exact: true }).check();
+    await follow.check();
+    assert.doesNotMatch(await help.innerText(), /하나 이상 선택/);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('settings edits all CLI sections, saves model/profile changes together, and confirms reset', { timeout: 60000 }, async () => {
   const { page, errors } = await openPage();
   const configPath = path.join(workspace, '.tapl/config.toml');
@@ -227,6 +246,10 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await page.locator('[id="setting-viewer.language"]').selectOption('en');
     await page.locator('.wb-settings-savebar button[type=submit]').click();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
+    const follow = page.getByRole('checkbox', { name: 'Automatically enable new default profiles on update' });
+    const help = page.locator(`[id="${await follow.getAttribute('aria-describedby')}"]`);
+    assert.match(await help.innerText(), /Profiles you turned off stay off/);
+    assert.match(await help.innerText(), /only the profiles you selected/);
     assert.equal(await profile.locator('input').first().isVisible(), false);
     await profileTitle.click();
     const field = key => page.locator(`[id="setting-${key}"]`);

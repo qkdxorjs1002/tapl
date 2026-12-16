@@ -107,7 +107,14 @@ taplctl config unset behavior.profiles
 
 The CLI value uses TOML array syntax. Unknown IDs, duplicate IDs and non-string values are rejected before saving. Input order does not set instruction priority: the runtime uses the fixed catalog order.
 
-In **Administration → Settings → Behavior instruction profiles**, toggle individual checkboxes or use **Select all** / **Clear all**, then save. With **Include future default profiles** enabled, only unchecked IDs are saved as exclusions. Turn it off to pin the selection. **Clear all** always saves a fixed empty selection. **Use default** removes both selection modes on save. These checkboxes are distinct from the structured `subagents.profiles` routing editor.
+In **Management → Settings → Behavior instruction profiles**, select the profiles you want and save. **Automatically enable new default profiles on update** controls what happens when a TAPL release adds a default profile.
+
+Suppose you turn off only **Monitoring**, then update TAPL to a version that adds one new default profile.
+
+- **On** — The new profile turns on automatically. Monitoring stays off. TAPL saves only the profiles you turned off in `behavior.exclude`.
+- **Off** — Both the new profile and Monitoring stay off. TAPL saves your current selection in `behavior.profiles`. Select the new profile yourself to use it.
+
+**Select all** selects every profile currently listed. **Clear all** also turns off automatic inclusion and saves an empty list. Select at least one profile before turning automatic inclusion back on. **Use default** removes both the fixed list and the exclusions on save, so TAPL follows the latest defaults. These settings are independent of model routing in `subagents.profiles`.
 
 **Instruction detail** defaults to **Adaptive** (`adaptive`), which delivers a summary or the full text of each selected module according to work type and workflow mode. **Full** (`full`) delivers every selected module in full. Both preserve the common permission boundary and respect disabled features. See [delivery rules](../development/behavior-instructions.md#delivery-rules).
 

@@ -233,6 +233,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
             const copy = settingsFieldText(locale, field.key, field.description), id = `setting-${field.key}`;
             const defaultValue = String(document.defaults[field.key] ?? '');
             const selection = field.key === profilesKey && document.supports_inherit;
+            const noProfilesSelected = selection && !(draft[profilesKey] as string[]).length;
             const overridden = document.overrides.includes(field.key) || (selection && document.overrides.includes(excludeKey));
             const canReset = !same(draft[field.key], document.defaults[field.key]) ||
               (document.supports_inherit && !inherit.includes(field.key) && (overridden || (selection && !follow)));
@@ -252,17 +253,26 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
               <div className="wb-settings-control">
                 {selection && <div className="wb-settings-field-copy wb-settings-follow">
                   <input id="setting-behavior.exclude" type="checkbox" checked={follow}
-                    disabled={!(draft[profilesKey] as string[]).length}
+                    aria-describedby="setting-behavior.exclude-help" disabled={noProfilesSelected}
                     onChange={event => {
                       setFollow(event.target.checked);
                       setInherit(keys => keys.filter(key => key !== profilesKey));
                     }} />
                   <label htmlFor="setting-behavior.exclude">
-                    {locale === 'ko' ? '향후 기본 프로필도 자동 적용' : 'Include future default profiles'}
+                    {locale === 'ko' ? '업데이트 시 새 기본 프로필 자동 적용' : 'Automatically enable new default profiles on update'}
                   </label>
-                  <p>{follow
-                    ? (locale === 'ko' ? '선택 해제한 항목만 제외 목록에 저장합니다.' : 'Only unchecked profiles are saved as exclusions.')
-                    : (locale === 'ko' ? '현재 선택을 고정합니다. 모두 해제하면 추가 지시가 꺼집니다.' : 'Pin this selection. Clearing all disables additional instructions.')}</p>
+                  <p id="setting-behavior.exclude-help">
+                    {locale === 'ko'
+                      ? '켜면 TAPL 업데이트로 추가된 기본 프로필을 자동으로 사용합니다. 직접 해제한 프로필은 계속 꺼져 있습니다.'
+                      : 'When on, TAPL enables new default profiles as updates add them. Profiles you turned off stay off.'}
+                    <br />
+                    {locale === 'ko'
+                      ? '끄면 업데이트 후에도 지금 선택한 프로필만 사용합니다.'
+                      : 'When off, TAPL keeps only the profiles you selected, even after an update.'}
+                    {noProfilesSelected && <><br />{locale === 'ko'
+                      ? '이 설정을 변경하려면 아래에서 프로필을 하나 이상 선택하세요.'
+                      : 'Select at least one profile below to change this setting.'}</>}
+                  </p>
                 </div>}
                 <SettingEditor key={`${field.key}:${fieldGenerations[field.key] ?? 0}`} field={field} value={draft[field.key]} id={id} invalid={!!errors[field.key]} onChange={(value) => update(field.key, value)} onInvalid={(invalid) => setEditorErrors((current) => current[field.key] === invalid ? current : { ...current, [field.key]: invalid })} />
                 {errors[field.key] && <p id={`${id}-error`} className="wb-settings-input-error">{t(errors[field.key]!)}</p>}
