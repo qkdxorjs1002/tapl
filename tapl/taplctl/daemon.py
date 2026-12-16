@@ -194,7 +194,7 @@ class Backend:
                         listener.close()
                         break
             finally:
-                (self.root / "endpoint.json").unlink(missing_ok=True)
+                ipc.remove_endpoint(self.root)
                 if os.name != "nt":
                     path.unlink(missing_ok=True)
         if self.clients:

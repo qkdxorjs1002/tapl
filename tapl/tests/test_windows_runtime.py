@@ -16,7 +16,7 @@ import venv
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from taplctl import config, db, embeddings, install, searchd, uninstall, updater, viewer_runtime
+from taplctl import config, daemon_ipc, db, embeddings, install, searchd, uninstall, updater, viewer_runtime
 from taplctl.command_runtime import windows_hook_command, windows_hook_tokens
 
 
@@ -56,6 +56,47 @@ def test_windows_resolves_native_executable_before_public_cmd(tmp_path, monkeypa
     assert command == str(native)
     assert install.sibling_tapl_command(command, "tapl-mcp") == str(scripts / "tapl-mcp.exe")
     assert install.resolved_taplctl_command("custom") == "custom"
+
+
+def test_windows_endpoint_recovers_from_transient_sharing_violations(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    endpoint = {"pid": 1234, "port": 5678}
+    for name, operation in (
+        ("replace", lambda: daemon_ipc.publish(tmp_path, endpoint)),
+        ("read_text", lambda: daemon_ipc.read_endpoint(tmp_path)),
+        ("unlink", lambda: daemon_ipc.remove_endpoint(tmp_path)),
+    ):
+        original = getattr(Path, name)
+        attempts = 0
+
+        def busy_once(*args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise PermissionError(13, "sharing violation")
+            return original(*args, **kwargs)
+
+        with mock.patch.object(Path, name, busy_once):
+            result = operation()
+            assert attempts == 2
+        if name == "read_text":
+            assert result == endpoint
+    assert not (tmp_path / "endpoint.json").exists()
+
+
+def test_endpoint_permission_failure_is_bounded_and_never_launches_another_daemon(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "runtime_dir", lambda: tmp_path)
+    launch = mock.Mock()
+    monkeypatch.setattr(daemon_ipc, "_launch", launch)
+    monkeypatch.setattr(daemon_ipc, "time", mock.Mock())
+    with mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "denied")) as read:
+        for windows in (True, False):
+            monkeypatch.setattr(daemon_ipc, "WINDOWS", windows)
+            read.reset_mock()
+            with pytest.raises(PermissionError, match="denied"):
+                daemon_ipc.connect({})
+            assert read.call_count == (26 if windows else 1)
+    launch.assert_not_called()
 
 
 def test_windows_daemon_is_explicitly_unavailable_and_uses_local_fallback(tmp_path, monkeypatch):

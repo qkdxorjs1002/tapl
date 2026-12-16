@@ -22,6 +22,7 @@ from .command_runtime import background_process_options
 START_TIMEOUT = 10.0
 PROTOCOL = 1
 MAX_HEADER = 64 * 1024
+WINDOWS = os.name == "nt"
 
 
 def _paths() -> dict[str, str]:
@@ -38,12 +39,12 @@ def runtime_dir() -> Path:
            _paths()]
     name = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20]
     root = Path.home() / ".tapl" / "run" / name
-    if os.name != "nt" and len(os.fsencode(root / "mcp.sock")) >= 103:
+    if not WINDOWS and len(os.fsencode(root / "mcp.sock")) >= 103:
         root = Path("/tmp") / f"tapl-{os.getuid()}-{name}"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or (
-        os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077)
+        not WINDOWS and (info.st_uid != os.getuid() or info.st_mode & 0o077)
     ):
         raise PermissionError(f"TAPL runtime directory must be private: {root}")
     return root
@@ -56,7 +57,7 @@ def exclusive(path: Path, timeout: float):
     with path.open("a+b") as handle:
         while True:
             try:
-                if os.name == "nt":
+                if WINDOWS:
                     import msvcrt
                     handle.seek(0)
                     msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
@@ -71,12 +72,36 @@ def exclusive(path: Path, timeout: float):
         yield
 
 
+def _endpoint_io(operation):
+    # Windows can expose the destination of a rename while the replacing
+    # handle still denies access. Retry only the file operation, never a dial.
+    retries = 25 if WINDOWS else 0
+    while True:
+        try:
+            return operation()
+        except PermissionError:
+            if not retries:
+                raise
+            retries -= 1
+            time.sleep(0.04)
+
+
+def read_endpoint(root: Path) -> dict:
+    path = root / "endpoint.json"
+    return json.loads(_endpoint_io(lambda: path.read_text(encoding="utf-8")))
+
+
+def remove_endpoint(root: Path) -> None:
+    path = root / "endpoint.json"
+    _endpoint_io(lambda: path.unlink(missing_ok=True))
+
+
 def publish(root: Path, endpoint: dict) -> None:
     temporary = root / "endpoint.new"
     temporary.unlink(missing_ok=True)
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
         out.write(json.dumps(endpoint).encode())
-    temporary.replace(root / "endpoint.json")
+    _endpoint_io(lambda: temporary.replace(root / "endpoint.json"))
 
 
 def proof(secret: str, nonce: str) -> bytes:
@@ -84,17 +109,17 @@ def proof(secret: str, nonce: str) -> bytes:
 
 
 def _dial(root: Path, header: dict) -> tuple[socket.socket, dict]:
-    endpoint = json.loads((root / "endpoint.json").read_text(encoding="utf-8"))
-    if os.name == "nt":
+    endpoint = read_endpoint(root)
+    if WINDOWS:
         sock = socket.create_connection(("127.0.0.1", endpoint["port"]), timeout=1)
     else:
         sock = socket.socket(socket.AF_UNIX)
     try:
         sock.settimeout(START_TIMEOUT)
-        if os.name != "nt":
+        if not WINDOWS:
             sock.connect(str(root / "mcp.sock"))
         with sock.makefile("rb") as stream:
-            if os.name == "nt":
+            if WINDOWS:
                 # A stale port can be reused by an unrelated local service.
                 nonce = secrets.token_hex(32)
                 sock.sendall(json.dumps({"nonce": nonce}).encode() + b"\n")

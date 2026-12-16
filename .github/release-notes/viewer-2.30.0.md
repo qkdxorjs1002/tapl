@@ -1,6 +1,6 @@
 ## Share the TAPL backend from VS Code
 
-With taplctl 3.4.1, the extension connects directly to the shared daemon using a single-use, workspace-specific Viewer ticket. The launcher exits after the handoff. Older installations continue to use stdio.
+With taplctl 3.4.2, the extension connects directly to the shared daemon using a single-use, workspace-specific Viewer ticket. The launcher exits after the handoff. Older installations continue to use stdio.
 
 - Concurrent requests for the same folder share one connection. Removing a folder or leaving a connection idle for 60 seconds releases it after pending requests finish.
 - Reopening the dashboard waits for the previous connection to close. The extension protects pending writes during the transition.

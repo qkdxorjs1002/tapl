@@ -12,6 +12,8 @@ Each Agent stdio connection starts a lightweight `tapl-mcp` proxy. Initializatio
 
 The connection fixes the starting folder, host and Agent or Viewer role. Each call uses the selected workspace's database and its own session rules. Closing one connection leaves other workspaces running. The daemon drops an unused workspace binding after 10 minutes if it is still running. It can exit 60 seconds after the last connection closes, once pending Viewer connections, the [automatic browser Viewer](../guides/viewer.md) and background indexing have finished. Hook commands run per event.
 
+On Windows, if the daemon's connection file (`endpoint.json`) is locked, TAPL retries only the file operation for about one second. It reports an error if the file remains inaccessible.
+
 After a disconnect, check the current RUN before repeating a write. The proxy reconnects on a subsequent call and never resends a tool invocation. See [troubleshooting](../guides/troubleshooting.md) for standalone mode.
 
 ## Common contract
