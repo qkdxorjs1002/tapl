@@ -146,7 +146,9 @@ Use the downloaded entry script, with the release/channel options you intend to 
 
 `-Reinstall` and `-Uninstall` cannot be combined. To switch releases, including a downgrade, run the entry script with `-Version TAG`; add `-Reinstall` when reinstalling the same release. Reinstall examples without a channel flag use the stable default.
 
-Before removing executables, [disconnect each installed client and scope](integrations.md#disconnect-or-reconnect). Removal preserves TAPL settings, workflow databases, and unrelated files. Legacy installations without a file inventory require `-Reinstall` first; modified managed files stop removal for inspection.
+Before removing executables, [disconnect each installed client and scope](integrations.md#disconnect-or-reconnect) and close apps using TAPL and any open Viewers. If Windows reports a file in use, retry `-Uninstall` after the [shared daemon](../reference/mcp.md#shared-daemon) exits. The daemon waits 60 seconds after the last disconnect and longer if background work is still running.
+
+Removal preserves TAPL settings, workflow databases, and unrelated files. Legacy installations without a file inventory require `-Reinstall` first. Modified managed files stop removal for inspection.
 
 `TAPL_INSTALL_ROOT` and `TAPL_BIN_DIR` override installation and launcher directories. `TAPL_INSTALL_MANIFEST_URL` selects a custom manifest; a release installer still requires a manifest for its own version. The installer verifies the manifest and wheel SHA-256 before use.
 

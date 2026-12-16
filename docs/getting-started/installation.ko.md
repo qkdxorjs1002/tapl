@@ -146,7 +146,9 @@ install.cmd -Version TAG
 
 `-Reinstall`과 `-Uninstall`은 함께 사용할 수 없습니다. 이전 버전으로의 전환을 포함해 릴리스를 바꾸려면 진입 스크립트에 `-Version TAG`를 사용하세요. 같은 릴리스를 다시 설치할 때는 `-Reinstall`을 추가합니다. 채널 옵션이 없는 재설치 예제는 기본값인 안정 채널을 사용합니다.
 
-실행 파일을 제거하기 전에 [설치한 클라이언트와 연결 범위를 각각 해제](integrations.ko.md#연결-해제와-재연결)하세요. 제거 시 TAPL 설정, 워크플로 DB와 무관한 파일은 보존합니다. 파일 목록이 없는 구형 설치는 먼저 `-Reinstall`이 필요하며, 관리 파일이 수정되어 있으면 점검을 위해 제거를 중단합니다.
+실행 파일을 제거하기 전에 [설치한 클라이언트와 연결 범위를 각각 해제](integrations.ko.md#연결-해제와-재연결)하고 TAPL을 사용하는 앱과 Viewer를 닫으세요. Windows에서 파일을 사용 중이라고 나오면 [공유 데몬](../reference/mcp.ko.md#shared-daemon)이 종료된 뒤 `-Uninstall`을 다시 실행하세요. 마지막 연결이 끊기고 60초가 지나도 백그라운드 작업이 남아 있으면 데몬은 작업이 끝날 때까지 기다립니다.
+
+제거 시 TAPL 설정, 워크플로 DB와 무관한 파일은 보존합니다. 파일 목록이 없는 구형 설치는 먼저 `-Reinstall`이 필요하며, 관리 파일이 수정되어 있으면 점검을 위해 제거를 중단합니다.
 
 `TAPL_INSTALL_ROOT`와 `TAPL_BIN_DIR`로 설치·launcher 위치를 바꿀 수 있습니다. `TAPL_INSTALL_MANIFEST_URL`은 사용자 지정 manifest를 선택하지만, 릴리스 설치 스크립트에는 여전히 자기 버전의 manifest가 필요합니다. 설치 스크립트는 사용 전에 manifest와 wheel SHA-256을 검증합니다.
 

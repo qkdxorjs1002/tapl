@@ -40,6 +40,21 @@ def shell_commands(command, env):
         yield ["/bin/sh", "-c", command]
 
 
+def wait_for_windows_daemon(home, env):
+    # Closing stdio only stops the proxy. Wait for the isolated daemon's
+    # normal idle exit so Windows can remove server.lock and loaded DLLs.
+    endpoints = list((home / ".tapl" / "run").glob("*/endpoint.json"))
+    assert len(endpoints) == 1, f"Expected one shared daemon, got {len(endpoints)}"
+    endpoint = endpoints[0]
+    pid = int(json.loads(endpoint.read_text(encoding="utf-8"))["pid"])
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         f"Wait-Process -Id {pid} -Timeout 90 -ErrorAction Stop"],
+        cwd=home, env=env, check=True, timeout=100,
+    )
+    assert not endpoint.exists(), "Daemon exited without removing its endpoint"
+
+
 def rpc_smoke(command, repo, env, session_id):
     process = subprocess.Popen([command], cwd=repo, env=env, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -183,6 +198,8 @@ def main():
             assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"], decision
 
         rpc_smoke(mcp["command"], repo, env, session_id)
+        if os.name == "nt":
+            wait_for_windows_daemon(home, env)
         for output in run_hook("PreToolUse", **edit):
             decision = json.loads(output or "{}").get("hookSpecificOutput", {})
             assert decision.get("permissionDecision") != "deny", decision
