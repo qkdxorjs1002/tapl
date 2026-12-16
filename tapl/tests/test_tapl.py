@@ -343,7 +343,8 @@ class TaplRuntimeTests(unittest.TestCase):
 
         self.assertTrue(receipt["ok"])
         self.assertNotIn("request_summary", receipt["active_run"])
-        self.assertEqual(receipt["recommendations"][0]["tool"], "tapl_get_status")
+        self.assertTrue(receipt["policy_refresh_required"])
+        self.assertEqual([r["tool"] for r in receipt["recommendations"]], ["tapl_get_next", "tapl_get_status"])
 
     def test_tapl_mcp_stdio_entrypoint_negotiates_and_calls_tools(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

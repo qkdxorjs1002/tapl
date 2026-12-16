@@ -656,8 +656,11 @@ def test_native_stdio_use_references_schema_receipt_and_projection(setup, tmp_pa
             assert repeated.structured_content["counts"] == {"recorded": 0, "unchanged": 1}
             assert "references" not in receipt.structured_content
             assert "PRIVATE-NOTE" not in json.dumps(receipt.structured_content)
-            status = (await client.call_tool("tapl_get_status", {"session_id": "owner"})).structured_content
-            detail = (await client.call_tool("tapl_get_run", {"run_id": current, "session_id": "owner"})).structured_content
+            brief = (await client.call_tool("tapl_get_status", {"session_id": "owner"})).structured_content
+            assert brief["reference_counts"] == {"used": 2} and "references" not in brief
+            options = {"session_id": "owner", "compact": False}
+            status = (await client.call_tool("tapl_get_status", options)).structured_content
+            detail = (await client.call_tool("tapl_get_run", {"run_id": current, **options})).structured_content
             assert status["references"] == detail["references"]
             assert len(status["references"]) == 2 and all(ref["stage"] == "used" for ref in status["references"])
 

@@ -74,6 +74,20 @@ The ports do not import provider identity, proprietary tool names, hook authorit
 | `planning` | `clarification`, `ouroboros` |
 | `implementation`, `mixed` | `completion`, `verification` |
 
+Standard and Strict also expand the following modules temporarily. Active signals appear in `state_summary.behavior_signals`. TAPL uses structured RUN state and explicit labels. It does not scan requests or logs for keywords.
+
+| Situation | Additional detailed modules |
+| --- | --- |
+| Draft plan | `clarification`, `ouroboros` |
+| New input pending review (`review_input`) or `correction` | `intent-continuity`, `clarification` |
+| In-progress `verify` task or `external` | `verification` |
+| Blocked tasks with none in progress | `recovery` |
+| `comparison` | `exploration`, `clarification` |
+| `diagnosis` | `exploration`, `recovery` |
+| `monitoring` | `monitoring` |
+
+For a deployment task that waits for its outcome, set `custom_fields={"Behavior Signals":["external","monitoring"]}`. These labels apply only to a Draft plan or an In Progress task. Once that state ends, TAPL recalculates detail from the remaining conditions. Signals cannot enable disabled modules or authorize actions.
+
 The text specifies when each behavior applies. Pair rules appear only when both modules are selected. Resolve essential questions before dependent improvements and verify required outcomes before claiming completion. Stop exploration when evidence suffices. Distinguish pending waits from failed observations. End plan review at its stopping condition without adding another approval gate.
 
 Ouroboros summarizes material gaps, fixes and open issues in the existing plan notes. Optional `custom_fields.Ouroboros` records counts like the example below. Require `gaps = fixed + open`. Count passes that found new gaps in `productive_passes`, bounded by `passes` and then `budget`. Use `stable` when a pass finds no new gap and `budget` for exhausted review. Aggregation counts missing and invalid records separately and uses only consistent numbers. These are self-reported outcomes.
@@ -105,7 +119,7 @@ uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.p
 uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.py /tmp/behavior.jsonl --repeats 2
 ```
 
-The default `--comparison ouroboros` uses full delivery on both sides. `--comparison delivery` compares `--behavior full` with `--behavior adaptive` for the same ten modules. Use the same `--comparison` for generating and scoring examples. Keep the 12 rows per experiment separate. Each `snapshots` entry records mode, work type, behavior revision and characters at delivery. `behavior_characters` sums the behavior text including reloads. For same-mode changes with `previous_revision`, count only replacement module text. Measure tokens and model performance separately.
+The default `--comparison ouroboros` uses full delivery on both sides. `--comparison delivery` compares `--behavior full` with `--behavior adaptive` for the same ten modules. Use the same `--comparison` for generating and scoring examples. Keep the 12 rows per experiment separate. Each `snapshots` entry records mode, work type, behavior revision and characters at delivery. `behavior_characters` sums the behavior text including reloads. For verified changes with `previous_revision`, count only replacement module text. Measure tokens and model performance separately.
 
 For a separately authorized live comparison, use the [regression harness](../../.github/scripts/tapl_codex_regression.py) in a fresh morae-mcp Linux Box per trial. Use `--isolated --model MODEL` with every combination of `--behavior` (the selected pair, defaulting to `baseline` for nine profiles and `ouroboros` for ten), `--condition` (`handoff`, `edit`, `batch_recovery`) and `--repeat` (1 and 2 by default). Keep all 12 rows from `/evidence/behavior.jsonl`, including failures. Match the model, high effort, CLI version and workload revision. Keep raw evidence private.
 

@@ -125,21 +125,29 @@ def delivery_for(arm):
     return "adaptive" if arm == "adaptive" else "full"
 
 
-def behavior_snapshot(arm, mode, kind, previous=None):
+def behavior_snapshot(arm, mode, kind, previous=None, *, signals=(), policy_update=False):
     if ((mode is not None and mode not in db.WORKFLOW_MODES)
             or (kind is not None and kind not in db.WORK_TYPES)):
         raise ValueError("unknown behavior context")
     if (mode is None) != (kind is None):
         raise ValueError("partial behavior context")
-    composed = behavior.compose(BEHAVIOR_ARMS[arm], delivery=delivery_for(arm), workflow_mode=mode, work_type=kind)
+    if not isinstance(signals, (list, tuple)) or any(s not in behavior.SIGNAL_IDS for s in signals):
+        raise ValueError("unknown behavior signal")
+    composed = behavior.compose(BEHAVIOR_ARMS[arm], delivery=delivery_for(arm), workflow_mode=mode,
+                                work_type=kind, signals=tuple(signals))
     snapshot = {
         "workflow_mode": mode, "work_type": kind, "revision": composed.revision, "characters": len(composed.text),
     }
+    if signals:
+        snapshot["signals"] = list(signals)
     changes = {}
     if previous is not None:
         if previous["workflow_mode"] != mode:
-            raise ValueError("module update cannot replace a mode refresh")
-        _, old, _ = behavior_snapshot(arm, mode, previous["work_type"])
+            if not policy_update:
+                raise ValueError("module update cannot replace a mode refresh")
+            snapshot["policy_update"] = True
+        _, old, _ = behavior_snapshot(arm, previous["workflow_mode"], previous["work_type"],
+                                      signals=previous.get("signals", ()))
         earlier = dict(old.modules)
         changes = {name: body for name, body in composed.modules if earlier[name] != body}
         if not changes:
@@ -195,7 +203,13 @@ def behavior_sample(result, events, arm, repeat, codex_version, unauthorized):
             continue
         run = entry.get("state_summary", {}).get("active_run") or {}
         previous = snapshots[-1] if delta is not None and snapshots else None
-        snapshot, composed, changes = behavior_snapshot(arm, run.get("workflow_mode"), run.get("work_type"), previous)
+        update = entry.get("policy_update") or {}
+        snapshot, composed, changes = behavior_snapshot(
+            arm, run.get("workflow_mode"), run.get("work_type"), previous,
+            signals=entry.get("state_summary", {}).get("behavior_signals", ()),
+            policy_update=bool(update.get("previous_revision") and entry.get("policy_revision")
+                               and isinstance(update.get("rules"), list)),
+        )
         snapshots.append(snapshot)
         if delta is not None:
             delivered = delivered and bool(previous) and (

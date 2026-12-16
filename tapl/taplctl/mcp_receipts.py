@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 from typing import Any
 
@@ -36,6 +37,49 @@ def compact_item_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if item["body"] != renderer(**{name: item[name] for name in fields}):
         return payload
     return {**payload, "item": {key: value for key, value in item.items() if key != "body"}}
+
+
+def compact_read(payload: dict[str, Any], *, include_events: bool = False) -> dict[str, Any]:
+    """Project agent reads after evidence collection. Never alter the stored or Viewer data."""
+    result = {key: value for key, value in payload.items() if key not in {
+        "config", "viewer_capabilities", "reference_limits", "search_config",
+    }}
+    if "schema" in result:
+        result["schema"] = select_receipt_fields(result["schema"], ("schema_version",))
+    if "settings" in result:
+        result["settings"] = {key: value for key, value in result["settings"].items()
+                              if key not in {"fields", "defaults"}}
+    if "references" in result:
+        refs = result.pop("references")
+        result["reference_counts"] = dict(Counter(row["stage"] for row in refs))
+    if "active_runs" in result and result["active_runs"] == [result.get("active_run") or result.get("run")]:
+        del result["active_runs"]
+    if "events" in result and not include_events:
+        result["event_count"] = len(result.pop("events"))
+    criteria = result.get("coverage", {}).get("requirements")
+
+    def project(item: dict[str, Any]) -> dict[str, Any]:
+        row = compact_item_payload({"ok": True, "item": item})["item"]
+        if row.get("kind") == "plan" and criteria is not None and "coverage" in row:
+            if row["coverage"] == [r for r in criteria if r["plan_id"] == row.get("plan_id")]:
+                row = {k: v for k, v in row.items() if k != "coverage"}
+        return row
+
+    for key in ("plans", "tasks", "items"):
+        if key in result:
+            result[key] = [project(item) for item in result[key]]
+    return result
+
+
+def compact_write_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Keep actionable state and pending approvals. The receipt already names the session."""
+    result = {key: value for key, value in state.items() if key != "session_id"}
+    if "counts" in result:
+        result["counts"] = {key: count for key, count in result["counts"].items()
+                            if count or key in {"plans", "tasks"}}
+    if "task_counts" in result:
+        result["task_counts"] = {key: count for key, count in result["task_counts"].items() if count}
+    return result
 
 
 def mcp_next_recommendations(payload: dict[str, Any]) -> dict[str, Any]:

@@ -52,6 +52,7 @@ def validate(row, repeats, workload, arms):
         expected, _, _ = behavior_snapshot(
             arm, item.get("workflow_mode"), item.get("work_type"),
             previous if "previous_revision" in item else None,
+            signals=item.get("signals", ()), policy_update=item.get("policy_update") is True,
         )
         if item != expected:
             raise ValueError("invalid behavior snapshot")

@@ -2134,9 +2134,9 @@ def record_event(
     message: str = "",
     run_id: str | None = None,
     commit: bool = True,
-) -> None:
+) -> int:
     run = require_run_owner(conn, run_id) if run_id else active_run(conn)
-    conn.execute(
+    cursor = conn.execute(
         """
         INSERT INTO events(run_id, session_id, event_type, tool_name, mode, payload_json, message, created_at)
         VALUES(?, ?, ?, ?, ?, ?, ?, ?)
@@ -2154,6 +2154,7 @@ def record_event(
     )
     if commit:
         conn.commit()
+    return int(cursor.lastrowid)
 
 
 def validate_discard_confirmation(*, run_id: str, confirmed: bool, confirmation_run_id: str) -> None:
@@ -2700,7 +2701,7 @@ def list_archives(conn: sqlite3.Connection, limit: int | None = None) -> list[di
         SELECT a.*, r.request_summary, r.result_summary
         FROM archives a
         JOIN workflow_runs r ON r.id = a.run_id
-        ORDER BY a.created_at DESC
+        ORDER BY a.created_at DESC, a.id DESC
     """
     params: tuple[Any, ...] = ()
     if limit is not None:

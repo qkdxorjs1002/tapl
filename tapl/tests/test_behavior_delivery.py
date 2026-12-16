@@ -380,3 +380,123 @@ def test_adaptive_entry_including_classification_and_refresh_is_smaller(tmp_path
         return len(json.dumps(responses, ensure_ascii=False, separators=(",", ":")))
 
     assert measure("adaptive") < measure("full")
+
+
+@pytest.mark.parametrize("host", ["codex", "claude-code"])
+def test_classification_delta_reconstructs_policy_and_does_not_copy_preferences(workspace, host):
+    private = Path.home() / ".tapl/behavior.toml"
+    private.parent.mkdir(mode=0o700, exist_ok=True)
+    private.write_text('active="daily"\n[profiles.daily]\ninstructions="only_in_full_policy"')
+    owner = "claude-code:retained" if host == "claude-code" else "retained"
+
+    async def exercise():
+        async with Client(mcp_server.create_server(workspace_root=workspace, client=host)) as client:
+            async def call(tool, **args):
+                r = await client.call_tool("tapl_" + tool, {"session_id": owner, **args})
+                assert not r.is_error, r.content
+                return r.structured_content
+
+            previous = await call("get_next")
+            assert "only_in_full_policy" in previous["workflow_policy"]
+            old_modules = dict(behavior.compose().modules)
+            for mode, kind in [("fast", "answer"), ("standard", "analysis"), ("strict", "implementation")]:
+                receipt = await call("summarize_run", summary="Inspect", work_type=kind, workflow_mode=mode,
+                                     known_policy_revision=previous["policy_revision"])
+                assert "policy_refresh_required" not in receipt
+                assert "only_in_full_policy" not in json.dumps(receipt)
+                assert not any(r["name"].startswith("refresh-") for r in receipt["recommendations"])
+                patch = receipt["policy_update"]
+                assert patch["previous_revision"] == previous["policy_revision"]
+                lines = previous["workflow_policy"].split("\n")
+                for edit in reversed(patch["rules"]):
+                    lines[edit["start"]:edit["stop"]] = edit["lines"]
+                text = "\n".join(lines)
+                delta = receipt["behavior_update"]
+                assert delta["previous_revision"] == previous["config"]["behavior"]["revision"]
+                for name, replacement in delta["modules"].items():
+                    text = text.replace(old_modules[name], replacement, 1)
+                    old_modules[name] = replacement
+                fresh = await call("get_next")
+                assert fresh["policy_revision"] == receipt["policy_revision"]
+                assert fresh["workflow_policy"] == text
+                assert fresh["authoring_policy"] == receipt["authoring_policy"]
+                assert fresh["config"]["behavior"]["revision"] == delta["revision"]
+                assert fresh["subagent_guidance"] == previous["subagent_guidance"]
+                assert len(json.dumps(receipt)) < len(json.dumps(fresh))
+                previous = fresh
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("cause", ["owner", "compaction", "config", "unknown"])
+def test_unverified_classification_requires_full_refresh(workspace, cause):
+    async def exercise():
+        async with Client(mcp_server.create_server(workspace_root=workspace)) as client:
+            entry = (await client.call_tool("tapl_get_next", {"session_id": "one"})).structured_content
+            if cause == "compaction":
+                with db.connect(db.default_db_path(workspace), session_id="one") as conn:
+                    db.record_event(conn, event_type="PostCompact")
+            if cause == "config":
+                select(workspace, ("monitoring",))
+            receipt = (await client.call_tool("tapl_summarize_run", {
+                "session_id": "two" if cause == "owner" else "one",
+                "known_policy_revision": "invalid" if cause == "unknown" else entry["policy_revision"],
+                "summary": "Explain", "work_type": "answer", "workflow_mode": "fast",
+            })).structured_content
+            assert receipt["policy_refresh_required"]
+            assert receipt["recommendations"][0]["tool"] == "tapl_get_next"
+            assert not {"policy_update", "behavior_update", "policy_revision"} & receipt.keys()
+
+    asyncio.run(exercise())
+
+
+def test_temporary_detail_tracks_draft_and_current_task_across_sessions(workspace):
+    async def exercise():
+        async with Client(mcp_server.create_server(workspace_root=workspace)) as client:
+            async def call(tool, **args):
+                response = await client.call_tool("tapl_" + tool, {"session_id": "reader", **args})
+                assert not response.is_error, response.content
+                return response.structured_content
+
+            await call("summarize_run", summary="Review", work_type="investigation", workflow_mode="standard")
+            base = await call("get_next")
+            draft = await call("apply_plan", title="Review", status="Draft", objective="Compare outcomes")
+            assert set(draft["behavior_update"]["modules"]) == {"clarification", "ouroboros"}
+            plan = await call("apply_plan", status="Finalized")
+            assert plan["behavior_update"]["revision"] == base["config"]["behavior"]["revision"]
+            created = await call("create_task", task_id="TASK-001", title="Monitor", spec_id="PLAN-001",
+                                 goal="Check", action="Wait", verification="Observe",
+                                 custom_fields={"Behavior Signals": ["monitoring", "external", "unexpected", {}]})
+            assert "behavior_update" not in created
+            await call("approve_execution", source="explicit_user", prompt="Run")
+            started = await call("start_task", task_id="TASK-001")
+            assert set(started["behavior_update"]["modules"]) == {"monitoring", "verification"}
+            assert started["state_summary"]["behavior_signals"] == ["external", "monitoring"]
+            assert (await call("get_next"))["config"]["behavior"]["revision"] == started["behavior_update"]["revision"]
+            assert "monitoring" not in (await call("get_next", session_id="other"))["config"]["behavior"]["expanded"]
+            blocked = await call("block_task", task_id="TASK-001", blocker="Offline", next_action="Retry later")
+            assert blocked["behavior_update"]["expanded"] == ["exploration", "recovery"]
+            assert (await call("get_next"))["config"]["behavior"]["revision"] == blocked["behavior_update"]["revision"]
+
+    asyncio.run(exercise())
+
+
+def test_signal_boundaries_and_recovery():
+    from taplctl import behavior_runtime
+
+    task = {"status": "In Progress", "role": "verify", "custom_fields": {
+        "Behavior Signals": ["comparison", "diagnosis", "monitoring", "external", "communication"],
+    }}
+    state = {"active_run": {"id": "one", "work_type": "investigation"}, "tasks": [task],
+             "coverage": {"review_input": True}}
+    signals = behavior_runtime.run_context(state)["signals"]
+    assert behavior.expanded_profiles(work_type="investigation", signals=signals) == (
+        "intent-continuity", "clarification", "verification", "exploration", "recovery", "monitoring",
+    )
+    assert behavior.expanded_profiles(("initiative",), signals=signals) == ()
+    assert behavior.expanded_profiles(workflow_mode="fast", signals=signals) == ()
+    assert behavior.expanded_profiles((), signals=signals) == ()
+    assert behavior.compose(delivery="full", signals=signals) == behavior.compose(delivery="full")
+    task["status"] = "Completed"
+    state["coverage"].clear()
+    assert "signals" not in behavior_runtime.run_context(state)

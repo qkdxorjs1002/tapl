@@ -15,7 +15,7 @@ import sqlite3
 from typing import Any, Iterator
 
 from . import (
-    auto_reindex, behavior_runtime, clients, config, config_editor, context as tapl_context, db, execution_evidence,
+    auto_reindex, behavior, behavior_runtime, clients, config, config_editor, context as tapl_context, custom_behavior, db, execution_evidence,
     history, prompt, recall as memory_store, run_references, sessions, validation, workflow_engine,
     requirements, workflow_rules,
 )
@@ -196,11 +196,17 @@ class WorkflowApplication:
             })
         return state, settings, actions
 
-    def get_next_actions(self) -> dict[str, Any]:
-        """Compute fresh receipt recommendations without rendering policy/config."""
-
-        state, _, actions = self._next_context()
+    def get_next_actions(
+        self, *, previous: dict[str, Any] | None = None, known_policy_revision: str | None = None,
+        workflow_policy: str | None = None,
+    ) -> dict[str, Any]:
+        """Render a policy change only when the observed workflow context changes."""
+        state, settings, actions = self._next_context(include_epoch=bool(known_policy_revision))
+        transition = {}
+        if previous is not None and (known_policy_revision or previous != behavior_runtime.run_context(state)):
+            transition = self._policy_transition(state, settings, previous, known_policy_revision, workflow_policy)
         return {
+            **transition,
             "ok": True, "session_id": state.get("session_id", ""), "recommendations": actions,
             "authoring_policy": state["authoring_policy"],
             "state_summary": self._next_state_summary(state),
@@ -211,12 +217,14 @@ class WorkflowApplication:
         """Project the same fresh snapshot used by next-action recommendations."""
         run = state.get("active_run")
         approval = (state.get("approvals") or {}).get("execution") or {}
+        signals = behavior_runtime.run_context(state).get("signals")
         return {
             "session_id": state.get("session_id", ""),
             "active_run": ({key: run.get(key) for key in (
                 "id", "session_id", "status", "work_type", "workflow_mode", "record_mode",
             )} | {"result_recorded": bool(run.get("result_summary"))}) if run else None,
             **requirements.resume(state),
+            **({"behavior_signals": list(signals)} if signals else {}),
             "task_counts": state.get("task_counts") or {},
             "incomplete_tasks": state.get("incomplete_tasks", 0),
             "counts": {key: len(state.get(key) or []) for key in (
@@ -255,6 +263,66 @@ class WorkflowApplication:
             "subagents": runtime_subagents,
         }
 
+    def _policy_snapshot(
+        self, settings: config.TaplConfig, state: dict[str, Any], context: dict[str, Any],
+        workflow_policy: str | None, *, selection: custom_behavior.Selection | None = None,
+    ) -> tuple[dict[str, Any], str, str, behavior.Composition]:
+        authoring_policy = config.authoring_policy(settings.workflow.authoring_detail, context.get("workflow_mode"))
+        composition, behavior_info = behavior_runtime.render(settings, context, selection=selection)
+        base = workflow_policy if workflow_policy is not None else prompt.mcp_server_instructions(
+            subagents=settings.subagents, authoring_detail=authoring_policy["effective"],
+        )
+        policy = {
+            "authoring_policy": authoring_policy,
+            "workflow_policy": prompt.workflow_policy(base, composition=composition),
+            "config": self._execution_config(settings, behavior_info),
+            "subagent_guidance": prompt.subagent_current_guidance(
+                settings.subagents, authoring_detail=authoring_policy["effective"],
+            ),
+        }
+        revision = hashlib.sha256(
+            json.dumps([policy, state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
+                       separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        return policy, revision, base, composition
+
+    def behavior_context(self) -> dict[str, Any]:
+        """Retain only transition facts for the duration of an MCP write."""
+        with self._connection() as conn:
+            return behavior_runtime.run_context(db.status_payload(conn, decision_only=True))
+
+    def _policy_transition(
+        self, state: dict[str, Any], settings: config.TaplConfig, previous: dict[str, Any],
+        known_policy_revision: str | None, workflow_policy: str | None,
+    ) -> dict[str, Any]:
+        current = behavior_runtime.run_context(state)
+        if not current.get("id") or previous.get("id") not in (None, current["id"]):
+            return {"policy_refresh_required": True}
+        if not known_policy_revision:
+            if previous.get("workflow_mode") != current.get("workflow_mode"):
+                return {"policy_refresh_required": True}
+            return {"behavior_update": behavior_runtime.detail_update(settings, previous, current)}
+
+        # Reconstruct the only acceptable predecessor with today's config, host, owner
+        # and compaction epoch. No per-client policy or preference cache survives a write.
+        selection = behavior_runtime.resolve_selection(settings)
+        old, prior, old_base, before = self._policy_snapshot(
+            settings, state, previous, workflow_policy, selection=selection,
+        )
+        if prior != known_policy_revision:
+            return {"policy_refresh_required": True}
+        new, revision, base, after = self._policy_snapshot(
+            settings, state, current, workflow_policy, selection=selection,
+        )
+        if old["subagent_guidance"] != new["subagent_guidance"] or before.profiles != after.profiles:
+            return {"policy_refresh_required": True}
+        delta = behavior_runtime.module_update(before, after)
+        return {
+            "policy_revision": revision,
+            "policy_update": prompt.policy_update(prior, old_base, base, old["authoring_policy"], new["authoring_policy"]),
+            **({"behavior_update": delta} if delta else {}),
+        }
+
     def get_next(
         self,
         *,
@@ -266,26 +334,9 @@ class WorkflowApplication:
         if catalog_complete and available_models is None:
             raise WorkflowApplicationError("catalog_complete=true requires an explicit available_models catalog")
         state, settings, actions = self._next_context(include_epoch=True)
-        authoring_policy = state["authoring_policy"]
-        composition, behavior_info = behavior_runtime.render(settings, state.get("active_run"))
-        policy = {
-            "authoring_policy": authoring_policy,
-            "workflow_policy": prompt.workflow_policy(
-                prompt.mcp_server_instructions(
-                    subagents=settings.subagents, authoring_detail=authoring_policy["effective"],
-                )
-                if workflow_policy is None else workflow_policy,
-                composition=composition,
-            ),
-            "config": self._execution_config(settings, behavior_info),
-            "subagent_guidance": prompt.subagent_current_guidance(
-                settings.subagents, authoring_detail=authoring_policy["effective"],
-            ),
-        }
-        revision = hashlib.sha256(
-            json.dumps([policy, state["session_id"], state["compaction_epoch"]], sort_keys=True, ensure_ascii=False,
-                       separators=(",", ":"), allow_nan=False).encode("utf-8")
-        ).hexdigest()
+        policy, revision, _, _ = self._policy_snapshot(
+            settings, state, behavior_runtime.run_context(state), workflow_policy,
+        )
         payload = {
             "ok": True,
             "session_id": state.get("session_id", ""),

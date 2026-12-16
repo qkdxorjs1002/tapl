@@ -282,9 +282,10 @@ def test_stop_auto_archive_reports_current_policy_and_refresh(workspace, has_chi
     assert result['ok'] and result['archive']
     assert result['authoring_policy'] == expected('auto', 'strict' if has_child else None)
     assert result['authoring_policy'] == app.get_status()['authoring_policy']
-    assert result['policy_refresh_required']
-    assert result['recommendations'][0]['tool'] == 'tapl_get_next'
-    assert 'Call tapl_get_next without known_policy_revision' in result['message']
+    assert bool(result.get('policy_refresh_required')) is has_child
+    if has_child:
+        assert result['recommendations'][0]['tool'] == 'tapl_get_next'
+    assert ('Call tapl_get_next without known_policy_revision' in result['message']) is has_child
 
 
 def test_archive_refresh_survives_next_action_failure(workspace):
@@ -327,5 +328,5 @@ def test_discard_reverts_to_no_run_policy(workspace):
     run = app.summarize_run('Review contract', work_type='analysis', workflow_mode='strict')['active_run']
     result = app.discard_run(run_id=run['id'], confirmed=True, confirmation_run_id=run['id'])
     assert result['authoring_policy'] == expected('auto', None)
-    assert result['policy_refresh_required']
+    assert "policy_refresh_required" not in result
     assert app.get_status()['active_run'] is None

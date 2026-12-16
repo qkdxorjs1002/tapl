@@ -72,9 +72,15 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Read all CLI-editable preferences, defaults, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files.",
+        "description": "Read effective CLI preferences, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false for field definitions and defaults.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "session_id": {
               "anyOf": [
                 {
@@ -111,6 +117,12 @@
         "description": "Atomically save or reset preferences only as an explicit user settings action. Never call during ordinary workflow entry. A changed configuration may schedule a rebuild of the workspace's local semantic search index. Workflow approvals, RUNs and tasks are unaffected. Reject stale revisions; reload after conflicts instead of retrying writes.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false for field definitions and defaults.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "expected_revision": {
               "description": "Exact revision from the settings document being edited; rejects changed files or targets.",
               "minLength": 1,
@@ -169,6 +181,12 @@
         "description": "Inspect run/task/approval/batch details missing from get_next's state_summary or a write receipt, especially for resume/recovery. Conditional detail lookup, not a mandatory entry or pre-write check; no follow-up get_next is needed solely because this read ran.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false for full references, configuration, schema diagnostics and duplicate fields.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "events_limit": {
               "default": 12,
               "description": "Maximum recent events to include.",
@@ -179,7 +197,7 @@
             },
             "full": {
               "default": false,
-              "description": "Include full plan, task, and finding bodies.",
+              "description": "Include complete typed fields and raw content. Set compact=false too for rendered duplicates.",
               "title": "Full",
               "type": "boolean"
             },
@@ -239,6 +257,12 @@
         "description": "Read the specified active or historical RUN without changing session selection or ownership.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false for full references and rendered duplicates.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "run_id": {
               "maxLength": 256,
               "minLength": 1,
@@ -299,7 +323,7 @@
         "inputSchema": {
           "properties": {
             "compact": {
-              "default": false,
+              "default": true,
               "description": "Limit RUNs to this page and the scoped RUN. Keep 160 request characters and omit result_summary and active_runs.",
               "title": "Compact",
               "type": "boolean"
@@ -579,6 +603,12 @@
         "description": "Validate plan detail, task contracts, dependencies, execution order, and approval state after updates.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false to include configuration.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "session_id": {
               "anyOf": [
                 {
@@ -615,6 +645,12 @@
         "description": "Return the current lifecycle context, guidance, next actions, and validation issues.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false to include configuration.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "event": {
               "default": "Manual",
               "description": "Lifecycle event name used to select contextual workflow guidance.",
@@ -657,6 +693,12 @@
         "description": "Search original active and archived records when emitted memory cues are insufficient or prior evidence is needed.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Set false for search configuration.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "limit": {
               "anyOf": [
                 {
@@ -1356,7 +1398,7 @@
         "inputSchema": {
           "properties": {
             "compact": {
-              "default": false,
+              "default": true,
               "description": "Omit generated body only when exactly reconstructible from retained canonical fields; preserve custom and raw content.",
               "title": "Compact",
               "type": "boolean"
@@ -1420,6 +1462,12 @@
         "description": "List recent archived workflow runs for native clients and viewers.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": true,
+              "description": "Return pages of 10 by default with summary previews. Set false for full rows and no implicit limit.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "limit": {
               "anyOf": [
                 {
@@ -1434,6 +1482,13 @@
               "default": null,
               "description": "Maximum recent archives to return.",
               "title": "Limit"
+            },
+            "offset": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             },
             "session_id": {
               "anyOf": [
@@ -1468,7 +1523,7 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Read an archive with its workflow items and events.",
+        "description": "Read archived items. Events are counted unless requested.",
         "inputSchema": {
           "properties": {
             "archive_id": {
@@ -1476,6 +1531,17 @@
               "minLength": 1,
               "title": "Archive Id",
               "type": "string"
+            },
+            "compact": {
+              "default": true,
+              "description": "Set false for rendered bodies and events.",
+              "title": "Compact",
+              "type": "boolean"
+            },
+            "include_events": {
+              "default": false,
+              "title": "Include Events",
+              "type": "boolean"
             },
             "session_id": {
               "anyOf": [
@@ -1527,9 +1593,22 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Classify the RUN. If viewer_url is returned, append it verbatim as a localized Markdown link.",
+        "description": "Classify the RUN. Pass known_policy_revision when the complete matching policy, guidance and config remain available. If viewer_url is returned, append it verbatim as a localized Markdown link.",
         "inputSchema": {
           "properties": {
+            "known_policy_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Pass the latest retained policy revision for verified rule updates. Omit after compaction or uncertainty. Read all policy_update and behavior_update text.",
+              "title": "Known Policy Revision"
+            },
             "recall_query": {
               "anyOf": [
                 {
@@ -1790,7 +1869,7 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved.\n\nGive each acceptance criterion an id, text and optional method. Add test requests\nwith change(kind=add) and verification_only. Use revise for corrections, replace or\ncancel with explicit exclude ids for withdrawals, inquiry for questions and confirm\nfor reviewed input with no scope change. Keep active work. For new test requests add a\nverification_only criterion, then renew scope approval and restart any active task.\nExtend a Pending check with tapl_create_task and all relevant requirement_ids, keeping\nindependent tests before tasks with unavailable dependencies.\nUse inherit_from only for explicit continuation after inspecting the archived original.",
+        "description": "Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved. A Draft can set custom_fields[\"Behavior Signals\"] to a list of comparison, diagnosis or correction labels.\n\nGive each acceptance criterion an id, text and optional method. Add test requests\nwith change(kind=add) and verification_only. Use revise for corrections, replace or\ncancel with explicit exclude ids for withdrawals, inquiry for questions and confirm\nfor reviewed input with no scope change. Keep active work. For new test requests add a\nverification_only criterion, then renew scope approval and restart any active task.\nExtend a Pending check with tapl_create_task and all relevant requirement_ids, keeping\nindependent tests before tasks with unavailable dependencies.\nUse inherit_from only for explicit continuation after inspecting the archived original.",
         "inputSchema": {
           "$defs": {
             "PlanSource": {
@@ -2169,7 +2248,7 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies.",
+        "description": "Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies. Set custom_fields[\"Behavior Signals\"] to applicable labels for execution, e.g. [\"monitoring\",\"external\"] for release waits. Options are comparison, diagnosis, correction, monitoring (waits) and external (actions or costs).",
         "inputSchema": {
           "properties": {
             "action": {
@@ -3770,9 +3849,15 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Read all CLI-editable preferences, defaults, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files.",
+        "description": "Read effective CLI preferences, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": false,
+              "description": "Set false for field definitions and defaults.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "session_id": {
               "anyOf": [
                 {
@@ -3809,6 +3894,12 @@
         "description": "Atomically save or reset preferences only as an explicit user settings action. Never call during ordinary workflow entry. A changed configuration may schedule a rebuild of the workspace's local semantic search index. Workflow approvals, RUNs and tasks are unaffected. Reject stale revisions; reload after conflicts instead of retrying writes.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": false,
+              "description": "Set false for field definitions and defaults.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "expected_revision": {
               "description": "Exact revision from the settings document being edited; rejects changed files or targets.",
               "minLength": 1,
@@ -3867,6 +3958,12 @@
         "description": "Read the specified active or historical RUN without changing session selection or ownership.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": false,
+              "description": "Set false for full references and rendered duplicates.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "run_id": {
               "maxLength": 256,
               "minLength": 1,
@@ -4025,6 +4122,12 @@
         "description": "Search original active and archived records when emitted memory cues are insufficient or prior evidence is needed.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": false,
+              "description": "Set false for search configuration.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "limit": {
               "anyOf": [
                 {
@@ -4266,6 +4369,12 @@
         "description": "List recent archived workflow runs for native clients and viewers.",
         "inputSchema": {
           "properties": {
+            "compact": {
+              "default": false,
+              "description": "Return pages of 10 by default with summary previews. Set false for full rows and no implicit limit.",
+              "title": "Compact",
+              "type": "boolean"
+            },
             "limit": {
               "anyOf": [
                 {
@@ -4280,6 +4389,13 @@
               "default": null,
               "description": "Maximum recent archives to return.",
               "title": "Limit"
+            },
+            "offset": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             },
             "session_id": {
               "anyOf": [
@@ -4314,7 +4430,7 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Read an archive with its workflow items and events.",
+        "description": "Read archived items. Events are counted unless requested.",
         "inputSchema": {
           "properties": {
             "archive_id": {
@@ -4322,6 +4438,17 @@
               "minLength": 1,
               "title": "Archive Id",
               "type": "string"
+            },
+            "compact": {
+              "default": false,
+              "description": "Set false for rendered bodies and events.",
+              "title": "Compact",
+              "type": "boolean"
+            },
+            "include_events": {
+              "default": false,
+              "title": "Include Events",
+              "type": "boolean"
             },
             "session_id": {
               "anyOf": [

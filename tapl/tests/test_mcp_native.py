@@ -171,15 +171,15 @@ def test_mcp_exposes_native_application_tools() -> None:
     }
 
 
-def test_mcp_record_page_compacts_only_on_request(tmp_path: Path) -> None:
+def test_mcp_record_page_compacts_by_default(tmp_path: Path) -> None:
     with closing(db.connect(db.default_db_path(tmp_path))) as conn:
         db.ensure_active_run(conn, request_summary="Run " * 100, work_type="analysis", workflow_mode="fast")
         db.upsert_item(conn, kind="finding", stable_id="FIND-001", title="Original")
 
     async def exercise() -> None:
         async with Client(mcp_server.create_server(workspace_root=tmp_path)) as client:
-            full = (await client.call_tool("tapl_list_records", {})).structured_content
-            brief = (await client.call_tool("tapl_list_records", {"compact": True})).structured_content
+            full = (await client.call_tool("tapl_list_records", {"compact": False})).structured_content
+            brief = (await client.call_tool("tapl_list_records", {})).structured_content
             assert full["records"] == brief["records"] and len(brief["records"]) == 1
             assert "active_runs" in full and "active_runs" not in brief
             assert len(full["runs"][0]["request_summary"]) > 160
@@ -366,3 +366,94 @@ def test_mcp_native_sequential_lifecycle_never_spawns_cli() -> None:
     assert calls[6].structured_content["operation"] == "task_complete"
     assert calls[7].structured_content["active_run"]["present"] is True
     assert calls[-1].structured_content["active_run"] is None
+
+def test_agent_read_defaults_preserve_originals_and_viewer(tmp_path: Path) -> None:
+    root = _workspace(str(tmp_path))
+
+    async def exercise() -> None:
+        async with Client(mcp_server.create_server(workspace_root=root)) as client:
+            async def call(name, **args):
+                result = await client.call_tool("tapl_" + name, args)
+                assert not result.is_error, result.content
+                return result.structured_content
+
+            run = await call("summarize_run", summary="Inspect", work_type="analysis", workflow_mode="standard")
+            run_id = run["active_run"]["id"]
+            plan = await call("apply_plan", title="Read", status="Finalized", objective="Inspect the data",
+                              requirements=[{"id": "REQ-1", "text": "Check the original"}])
+            await call("get_item", item_id=plan["item"]["id"])
+            for name, args in [("get_status", {"full": True}), ("get_run", {"run_id": run_id})]:
+                short = await call(name, **args)
+                original = await call(name, **args, compact=False)
+                assert sum(short["reference_counts"].values()) == len(original["references"])
+                assert "references" not in short and "body" not in short["plans"][0]
+                assert original["plans"][0]["body"] and original["plans"][0]["coverage"]
+                assert "coverage" not in short["plans"][0] and short["coverage"] == original["coverage"]
+                assert short["plans"][0]["objective"] == "Inspect the data"
+                assert short["plans"][0]["source_db"] == original["plans"][0]["source_db"]
+                if name == "get_status":
+                    assert set(short["schema"]) == {"schema_version"}
+                    assert "config" not in short and "active_runs" not in short
+                    assert original["active_runs"] and original["config"]
+            for name in ("validate_state", "get_context"):
+                full = await call(name, compact=False)
+                assert full.pop("config")
+                assert (await call(name)) == full
+            settings = (await call("get_settings"))["settings"]
+            detailed = (await call("get_settings", compact=False))["settings"]
+            assert detailed.pop("fields") and detailed.pop("defaults")
+            assert settings == detailed and settings["revision"] and settings["values"]
+            assert (await call("save_settings", expected_revision="stale", values={}))["code"] == "settings_conflict"
+        async with Client(mcp_server.create_server(workspace_root=root, viewer_mode=True)) as viewer:
+            for tool in (await viewer.list_tools()).tools:
+                flag = tool.input_schema["properties"].get("compact")
+                if flag:
+                    assert flag["default"] is False
+            full = (await viewer.call_tool("tapl_get_run", {"run_id": run_id})).structured_content
+            assert "references" in full and full["plans"][0]["body"]
+            assert (await viewer.call_tool("tapl_get_settings", {})).structured_content["settings"]["fields"]
+
+    asyncio.run(exercise())
+
+
+def test_archive_default_pages_and_explicit_events(tmp_path: Path) -> None:
+    root = _workspace(str(tmp_path))
+    with closing(db.connect(db.default_db_path(root))) as conn:
+        for i in range(13):
+            run = db.ensure_active_run(conn, request_summary=f"Request {i}")
+            db.upsert_item(conn, kind="finding", stable_id="FIND-001", title="Original", body="Evidence")
+            db.archive_active_run(conn, expected_run_id=run["id"], slug=f"archive-{i}",
+                                  summary="Text" * 60, memory_review_enabled=False)
+
+    async def exercise() -> None:
+        async with Client(mcp_server.create_server(workspace_root=root)) as client:
+            async def call(name="list_archives", **args):
+                result = await client.call_tool("tapl_" + name, args)
+                assert not result.is_error, result.content
+                return result.structured_content
+
+            first, last, full = await call(), await call(offset=10), await call(compact=False)
+            assert first["has_more"] and not last["has_more"]
+            assert len(first["archives"]) == 10 and len(last["archives"]) == 3
+            assert [r["id"] for r in first["archives"] + last["archives"]] == [r["id"] for r in full["archives"]]
+            assert len(first["archives"][0]["summary"]) <= 161 and "request_summary" in full["archives"][0]
+            archive = dict(archive_id="archive-1")
+            brief = await call("get_archive", **archive)
+            original = await call("get_archive", **archive, compact=False)
+            assert "events" not in brief and brief["event_count"] == len(original["events"])
+            assert brief["items"][0]["body"] == "Evidence"
+            assert (await call("get_archive", **archive, include_events=True))["events"] == original["events"]
+
+    asyncio.run(exercise())
+
+def test_compact_projection_keeps_foreign_runs_and_counts_reference_stages():
+    from taplctl.mcp_receipts import compact_read
+
+    run = {"id": "x", "writable": True, "source_db": "local"}
+    other = {**run, "writable": False, "source_db": "other"}
+    payload = {"active_run": run, "active_runs": [run, other], "references": [
+        {"stage": stage} for stage in ["retrieved", "retrieved", "opened", "used"]
+    ]}
+    brief = compact_read(payload)
+    assert brief["reference_counts"] == {"retrieved": 2, "opened": 1, "used": 1}
+    assert brief["active_runs"] == [run, other] and len(payload["references"]) == 4

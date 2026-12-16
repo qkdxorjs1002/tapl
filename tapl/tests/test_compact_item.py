@@ -118,7 +118,7 @@ def test_compact_preserves_error_and_malformed_envelopes(payload: dict) -> None:
 
 
 @pytest.mark.parametrize("kind", ["plan", "task", "finding"])
-def test_get_item_mcp_default_and_false_are_exact_full_responses(tmp_path: Path, kind: str) -> None:
+def test_get_item_mcp_default_is_compact_and_false_is_lossless(tmp_path: Path, kind: str) -> None:
     payload = _payload("task" if kind == "finding" else kind)
     payload["item"]["kind"] = kind
     original = copy.deepcopy(payload)
@@ -134,21 +134,18 @@ def test_get_item_mcp_default_and_false_are_exact_full_responses(tmp_path: Path,
             tool = next(tool for tool in tools if tool.name == "tapl_get_item")
             assert tool.annotations.read_only_hint
             assert tool.input_schema["required"] == ["item_id"]
-            assert tool.input_schema["properties"]["compact"]["default"] is False
+            assert tool.input_schema["properties"]["compact"]["default"] is True
             assert tool.input_schema["properties"]["compact"]["type"] == "boolean"
             async with Client(server) as client:
-                for arguments in ({"item_id": 1}, {"item_id": 1, "compact": False}):
-                    result = await client.call_tool("tapl_get_item", arguments)
-                    assert not result.is_error
-                    assert result.structured_content == original
-                compact = await client.call_tool("tapl_get_item", {"item_id": 1, "compact": True})
-                assert not compact.is_error
                 expected = copy.deepcopy(original)
                 if kind != "finding":
                     del expected["item"]["body"]
-                assert compact.structured_content == expected
+                for options in ({"compact": False}, {}, {"compact": True}):
+                    result = await client.call_tool("tapl_get_item", {"item_id": 1, **options})
+                    assert not result.is_error
+                    assert result.structured_content == (expected if options.get("compact", True) else original)
                 # A compact read cannot change a subsequent full read.
-                full = await client.call_tool("tapl_get_item", {"item_id": 1})
+                full = await client.call_tool("tapl_get_item", {"item_id": 1, "compact": False})
                 assert full.structured_content == original
 
         asyncio.run(exercise())
@@ -207,14 +204,14 @@ def test_compact_reads_real_stored_records_without_losing_content(tmp_path: Path
     async def exercise():
         async with Client(mcp_server.create_server(workspace_root=tmp_path)) as client:
             for item_id, original in zip(ids, originals):
-                full = (await client.call_tool("tapl_get_item", {"item_id": item_id})).structured_content
+                default = (await client.call_tool("tapl_get_item", {"item_id": item_id})).structured_content
                 compact = (await client.call_tool("tapl_get_item", {"item_id": item_id, "compact": True})).structured_content
                 again = (await client.call_tool("tapl_get_item", {"item_id": item_id, "compact": False})).structured_content
-                assert full == original == again
+                assert original == again
                 expected = copy.deepcopy(original)
                 if original["item"]["kind"] in {"plan", "task"}:
                     del expected["item"]["body"]
-                assert compact == expected
+                assert default == compact == expected
             with db.connect(db.default_db_path(tmp_path)) as conn:
                 conn.execute("UPDATE items SET body=? WHERE id=?", ("User-authored extra content", ids[1]))
             custom = (await client.call_tool("tapl_get_item", {"item_id": ids[1], "compact": True})).structured_content

@@ -36,6 +36,21 @@ _MODULES = {
 }
 PROFILE_IDS = tuple(_MODULES)
 
+# Situation hints can request more detail from selected built-ins only.
+_SIGNAL_PROFILES = {
+    "draft": ("clarification", "ouroboros"),
+    "correction": ("intent-continuity", "clarification"),
+    "comparison": ("exploration", "clarification"),
+    "diagnosis": ("exploration", "recovery"),
+    "monitoring": ("monitoring",),
+    "external": ("verification",),
+    "verification": ("verification",),
+    "blocked": ("recovery",),
+}
+
+
+SIGNAL_IDS = tuple(_SIGNAL_PROFILES)
+
 # Adding a module to the catalog must never opt in existing selections or new installs.
 _LEGACY_IDS = (
     "intent-continuity",
@@ -172,14 +187,17 @@ def expanded_profiles(
     delivery: str = DEFAULT_DELIVERY,
     workflow_mode: str | None = None,
     work_type: str | None = None,
+    signals: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Determine which selected modules need full text without reading any resources."""
     selected = _selection(selection)
     if validate_delivery(delivery) == "full":
         return selected
+    extra = {name for signal in signals for name in _SIGNAL_PROFILES.get(signal, ())}
     return tuple(
         profile for profile in selected
         if _MODULES[profile].expands(workflow_mode or "standard", work_type or "mixed")
+        or (workflow_mode != "fast" and profile in extra)
     )
 
 
@@ -189,11 +207,14 @@ def compose(
     delivery: str = DEFAULT_DELIVERY,
     workflow_mode: str | None = None,
     work_type: str | None = None,
+    signals: tuple[str, ...] = (),
     custom_instructions: tuple[str, ...] = (),
 ) -> Composition:
     """Render one policy snapshot from selected modules and already approved preferences."""
     selected = _selection(selection)
-    expanded = expanded_profiles(selected, delivery=delivery, workflow_mode=workflow_mode, work_type=work_type)
+    expanded = expanded_profiles(
+        selected, delivery=delivery, workflow_mode=workflow_mode, work_type=work_type, signals=signals,
+    )
     if not selected:
         revision = hashlib.sha256(b"").hexdigest()
         return Composition((), "", revision, _guidance((), revision), (), (), ())

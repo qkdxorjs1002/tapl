@@ -126,8 +126,15 @@ def _handle_event(
     helper = bool(payload.get("agent_id"))
     repeated_stop = claude and payload.get("stop_hook_active") is True
 
+    prompt_event = None
     if event == "UserPromptSubmit" and not helper:
         db.ensure_active_run(conn, request_summary=db.DEFAULT_REQUEST_SUMMARY)
+        # Bind the incoming prompt before computing review_input and its behavior revision.
+        # The event and final reminder share the lifecycle's writer transaction.
+        prompt_event = db.record_event(
+            conn, event_type=event, tool_name=tool_name, mode=mode,
+            payload=hook_event_payload(event, payload), commit=False,
+        )
 
     compact_start = event == "SessionStart" and payload.get("source") == "compact"
     if not claude and (event == "PostCompact" or compact_start):
@@ -216,6 +223,8 @@ def _handle_event(
         )
     if event in observations.TOOL_EVENTS or (event == "Stop" and ignore_event):
         observations.record(conn, run_id=record_run_id, event=event, tool=tool_name, mode=mode, message=message)
+    elif prompt_event is not None:
+        conn.execute("UPDATE events SET message=? WHERE id=?", (message, prompt_event))
     elif not ignore_event:
         db.record_event(
             conn, event_type=event, tool_name=tool_name, mode=mode,

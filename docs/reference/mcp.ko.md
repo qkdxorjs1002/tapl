@@ -57,16 +57,18 @@ PLAN ID는 `PLAN-001` 또는 legacy `SPEC-001`, TASK ID는 `TASK-001` 형태로 
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |
 | `tapl_get_next` | 없음 | `known_policy_revision`; 명시적 설정 확인용 `available_models`, `catalog_complete=false`. 정책·실행 설정·상태 요약·다음 행동을 반환합니다. |
-| `tapl_get_status` | 없음 | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). `full=false`, `include_events=false`, `events_limit=12` (0–100). 조회·재개·복구용 상세이며 `full=true`는 기록 본문도 포함합니다. |
+| `tapl_get_status` | 없음 | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). `full=false`, `include_events=false`, `events_limit=12` (0–100). 조회·재개·복구용 상세이며 `full=true`는 구조화된 본문과 원문을 포함합니다. |
 | `tapl_validate_state` | 없음 | 계획 상세, 작업 계약, 의존성, 실행 순서, 승인을 검증합니다. |
 | `tapl_get_context` | 없음 | `event="Manual"`로 수명주기 지침을 선택합니다. |
 | `tapl_configure_subagents` | `user_confirmed`, `enabled`, `strategy`, `models`, `available_models` | `preference=""`, `profiles`. 확인받은 설정을 적용 설정 경로에 저장하며 에이전트가 [영문 선호 요약](../guides/subagents.ko.md#최초-설정)을 전달합니다. `strategy`: `conservative`, `balanced`, `aggressive`. |
 
 MCP 초기화는 짧은 진입 안내를 제공합니다. 단순하지 않거나 불확실한 작업을 시작하기 전에 `tapl_get_next`를 **한 번** 호출해 전체 `workflow_policy`, `subagent_guidance`, `config`를 유지합니다. SessionStart bootstrap과 hook 진입은 같은 호출을 공유합니다. 일반 진입에서는 모델 목록 인자를 생략합니다. `state_summary`에는 RUN 식별·분류, 결과 기록 여부, 작업·대기·배치 수, 실행 승인이 들어 있습니다. 부족한 상세나 조회 권고가 있을 때만 `tapl_get_status`를 사용합니다.
 
+에이전트의 상태·이력 조회와 설정 읽기·저장은 `compact=true`가 기본입니다. Viewer는 기존 상세 응답을 유지합니다. `tapl_get_status`는 스키마 버전만 남기고 `tapl_get_run`과 함께 참조를 단계별 `reference_counts`로 집계합니다. 현재 RUN과 같은 단일 목록, 중복 요구사항, 표준 필드로 정확히 복원되는 생성 본문을 생략합니다. `tapl_get_status(full=true, compact=false)`로 설정·모델 진단·전체 참조와 렌더링한 본문을 확인할 수 있습니다. `tapl_validate_state`, `tapl_get_context`, `tapl_search_history`도 `compact=false`일 때 설정을 포함합니다. 쓰기 응답의 작업별 건수에서 빠진 상태는 0건입니다.
+
 `config`에는 현재 실행에 필요한 설정만 포함합니다. 출처 경로·존재 여부, 해당 클라이언트 식별, `workflow.authoring_detail`, `behavior.profiles`, `recall.enabled`, 현재 SubAgent 설정 완료·활성화 상태를 제공합니다. 설정이 완료되고 위임이 활성화됐으면 승인된 선호·전략·모델/effort 허용 목록·프로필과 해당 Claude 선택 의미도 포함합니다. 비활성·설정 대기 상태에는 그 상태에 필요한 플래그·식별·지침만 반환합니다. 저장된 `available_models` 목록, 검색·Viewer 설정은 생략합니다. 실제 선택값과 선호는 구조화된 설정에 한 번만 두고 정책·지침은 공통 규칙과 절차를 제공합니다. 설정 상세도 선택 인자는 없습니다. 전체 관리 설정은 [사용자 설정](#사용자-설정), `taplctl config get`, `taplctl doctor`로 확인하세요.
 
-`config.behavior`의 `profiles`는 적용하는 기능, `delivery`는 `adaptive` 또는 `full`, `expanded`는 전문을 보낸 기능, `versions`는 적용한 기능별 버전, `revision`은 hook과 공유하는 행동 지침 식별값입니다. `custom`이 있으면 개인 파일(`personal`)은 `active` 또는 `invalid`, 저장소 파일(`repository`)은 `approved`, `unapproved` 또는 `invalid`로 표시합니다. 사용자 지침 원문은 `workflow_policy`에만 들어갑니다. 같은 RUN과 모드에서 작업 유형 변경으로 내장 지침이 바뀌면 쓰기 응답의 `behavior_update`가 달라진 모듈만 보냅니다. 전체 정책을 보존하고 `config.behavior.revision`이 `previous_revision`과 일치할 때만 `modules`의 해당 본문과 `expanded`, `revision`을 교체하세요. 기존 `policy_revision`은 다시 쓰지 않습니다. 문맥이 불완전하거나 식별값이 다르거나 `policy_refresh_required`가 참이면 `known_policy_revision` 없이 다시 조회하세요. [설정과 지침 승인](../guides/configuration.ko.md#개인-및-저장소-지침)을 참고하세요.
+`config.behavior`의 `profiles`는 적용하는 기능, `delivery`는 `adaptive` 또는 `full`, `expanded`는 전문을 보낸 기능, `versions`는 적용한 기능별 버전, `revision`은 hook과 공유하는 행동 지침 식별값입니다. `custom`이 있으면 개인 파일(`personal`)은 `active` 또는 `invalid`, 저장소 파일(`repository`)은 `approved`, `unapproved` 또는 `invalid`로 표시합니다. 사용자 지침 원문은 `workflow_policy`에만 들어갑니다. 같은 RUN과 모드에서 작업 유형이나 현재 상황에 따라 내장 지침이 바뀌면 쓰기 응답의 `behavior_update`가 달라진 모듈만 보냅니다. 전체 정책을 보존하고 `config.behavior.revision`이 `previous_revision`과 일치할 때만 `modules`의 해당 본문과 `expanded`, `revision`을 교체하세요. 변경된 문장을 모두 읽고 적용한 뒤 이전 `policy_revision`을 폐기합니다. 문맥이 불완전하거나 식별값이 다르거나 `policy_refresh_required`가 참이면 `known_policy_revision` 없이 다시 조회하세요. [설정과 지침 승인](../guides/configuration.ko.md#개인-및-저장소-지침)을 참고하세요.
 
 `policy_revision`은 실제 전달한 정책·위임 지침·실행 설정과 `authoring_policy`의 정확한 내용을 나타냅니다. RUN 모드를 포함해 이 묶음이 바뀌면 revision이 달라지지만 전달된 출처 경로·존재 여부와 클라이언트 식별이 같고 무관한 검색·Viewer 설정이나 저장된 모델 목록만 바뀌면 유지합니다. 해당 revision의 전체 묶음이 현재 문맥에 남아 있을 때만 `known_policy_revision`을 전달합니다. 쓰기 응답에서 새 revision만 받았다고 전체 정책을 조회한 것은 아닙니다. 일치하면 바뀌지 않은 정책 필드를 생략하지만 상태·권고와 요청된 모델 목록 비교는 새로 반환합니다. 완전한 비교에서 모델 변경이 확인되면 선호 검토에 필요한 현재 묶음과 차이를 함께 다시 전달합니다. 모르는 revision이나 내용 변경 시 전체 실행 정책 묶음을 반환합니다. Codex `PostCompact` 이벤트가 기록되면 해당 세션의 이전 revision이 무효화됩니다. 새 세션, 문맥 압축 후, 내용 보존이 불확실할 때는 revision을 생략합니다. 상태 캐시나 승인 근거가 아닙니다.
 
@@ -76,13 +78,15 @@ MCP 초기화는 짧은 진입 안내를 제공합니다. 단순하지 않거나
 
 `tapl_configure_subagents` 성공 응답은 저장된 모델 목록을 포함한 확인된 `subagents` 설정 전체와 즉시 적용할 현재 지침을 반환합니다. 확인된 설정을 사용하기 위해서만 진입 조회를 반복할 필요는 없습니다.
 
-RUN 요약·분할·아카이브 등으로 모드나 유효 상세도가 바뀌면 쓰기 응답은 `policy_refresh_required=true`·`authoring_policy`와 최우선 `tapl_get_next` 권고를 유지합니다. 정책을 다시 조회한 뒤 현재 PLAN·미완료 TASK의 근거를 새 엄격도에 맞게 보완합니다. 완료·보관 기록은 자동으로 다시 쓰지 않습니다. 필수 근거와 Strict typed 필드 경고는 [작성 상세도](../guides/authoring-detail.ko.md#선택-예시와-검증)를 참고하세요.
+분류 직전의 전체 정책을 유지한 경우 `tapl_summarize_run`에 `known_policy_revision`을 전달할 수 있습니다. 서버는 같은 세션과 압축 시점, 현재 설정으로 이전 정책을 재구성해 확인합니다. `policy_update.previous_revision`이 일치하면 `rules`를 역순으로 적용합니다. 기존 정책을 줄바꿈으로 나눈 뒤 0부터 세어 `start` 이상 `stop` 미만을 `lines`로 바꿉니다. `authoring_policy`와 함께 반환된 `behavior_update`까지 모두 반영한 후에만 새 `policy_revision`을 사용하세요. 일부가 누락되면 전체를 다시 조회합니다.
+
+검증할 수 없거나 분할·후속 RUN 전환으로 재조회가 필요하면 `policy_refresh_required=true`와 `tapl_get_next` 권고를 따릅니다. 보관·폐기 후 후속 RUN이 없으면 다음 요청까지 조회를 미룹니다. 정책이 바뀌면 현재 PLAN·미완료 TASK의 근거를 새 엄격도에 맞게 보완합니다. 완료·보관 기록은 자동으로 다시 쓰지 않습니다. 필수 근거와 Strict typed 필드 경고는 [작성 상세도](../guides/authoring-detail.ko.md#선택-예시와-검증)를 참고하세요.
 
 상태 검증은 트랜잭션상 일관된 스냅샷 하나를 사용합니다. 성공한 쓰기 응답의 권고를 바로 따르세요. 쓰기·읽기 전용 상태 조회·Stop hook 때문에 진입 호출을 반복할 필요는 없습니다. 실패·잘린 응답, 정책·문맥 유실, 다른 주체에 의한 워크플로 변경 가능성이 있으면 새로 읽습니다.
 
 ## 사용자 설정
 
-`tapl_get_settings`는 현재 작업공간의 유효 설정 경로·편집 필드 스키마·현재값·기본값·저장된 재정의·revision을 읽습니다. 워크플로 DB를 초기화하거나 변경하지 않습니다.
+`tapl_get_settings`는 현재 설정 경로·유효값·저장된 재정의·revision을 읽습니다. 읽기와 저장 응답에서 편집 필드와 기본값이 필요하면 `compact=false`를 지정합니다. 설정 조회는 워크플로 DB를 초기화하거나 변경하지 않습니다.
 
 `supports_inherit=true`이면 `values`에 `"$inherit": ["viewer.language"]`를 포함해 개별 재정의를 제거할 수 있습니다. 같은 요청에서 해당 키에 값을 지정하지 마세요. `tapl_get_next.settings_upgrade`가 있으면 한 번 질문하고 사용자가 [프로필 전환 방식](../guides/configuration.ko.md#행동-지시-프로필)을 선택할 때까지 기다리세요. 제공된 revision과 함께 `values={"$upgrade":"follow"}` 또는 `add`, `keep` 중 하나만 보내고 `known_policy_revision` 없이 `tapl_get_next`를 다시 읽으세요.
 
@@ -97,11 +101,11 @@ RUN 요약·분할·아카이브 등으로 모드나 유효 상세도가 바뀌�
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |
 | `tapl_get_run` | `run_id` (1–256자) | 선택 `source_db`. 지정한 활성·아카이브 RUN, 항목, TASK 건수와 실행 메타데이터를 읽습니다. 같은 소유자의 새 RUN으로 따라가지 않습니다. `readonly`와 원본 정보를 포함합니다. |
-| `tapl_list_records` | 없음 | `query=""` (0–500자), `scope="all"` 또는 `"run"`, 선택 `run_id`, `source_db`, `offset=0` (0–1,000,000), `limit=50` (1–50). RUN 범위는 정확한 RUN ID가 필요하고 전체 범위는 원본을 통합합니다. 제목·본문·고정 ID 문자열 결과, 전체 필터 건수, RUN별 건수와 원본 오류를 반환합니다. `compact=false`가 기본입니다. `compact=true`는 현재 페이지 또는 지정한 RUN만 `runs`에 남기고 `request_summary`를 160자로 제한하며 `result_summary`와 별도 `active_runs` 목록을 생략합니다. |
+| `tapl_list_records` | 없음 | `query=""` (0–500자), `scope="all"` 또는 `"run"`, 선택 `run_id`, `source_db`, `offset=0` (0–1,000,000), `limit=50` (1–50). RUN 범위는 정확한 RUN ID가 필요하고 전체 범위는 원본을 통합합니다. 제목·본문·고정 ID 문자열 결과, 전체 필터 건수, RUN별 건수와 원본 오류를 반환합니다. 기본값인 `compact=true`는 현재 페이지 또는 지정한 RUN만 `runs`에 남기고 `request_summary`를 160자로 제한하며 `result_summary`와 별도 `active_runs` 목록을 생략합니다. |
 | `tapl_search_history` | `query` (1–500자) | `limit` (1–50, 생략 시 설정 기본값). 활성·아카이브 원본을 검색합니다. |
-| `tapl_get_item` | `item_id` (양의 정수) | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). `compact=false`. 계획·작업·발견 사항을 읽습니다. 축약 모드는 표준 필드로 정확히 복원할 수 있는 생성 본문만 생략하며 사용자 지정·raw 본문과 발견 사항은 보존합니다. |
-| `tapl_list_archives` | 없음 | `limit` (1–100). 최근 아카이브 목록. |
-| `tapl_get_archive` | `archive_id` | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). 문자열 형태의 숫자 ID 또는 안정된 slug. 항목·이벤트를 반환합니다. |
+| `tapl_get_item` | `item_id` (양의 정수) | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). `compact=true`. 계획·작업·발견 사항을 읽습니다. 축약 모드는 표준 필드로 정확히 복원할 수 있는 생성 본문만 생략하며 사용자 지정·raw 본문과 발견 사항은 보존합니다. |
+| `tapl_list_archives` | 없음 | `offset=0`, `limit=10` (1–100). 요약 160자와 `has_more`를 반환합니다. `compact=false`는 전체 행을 반환하며 `limit`을 생략하면 남은 모든 행을 읽습니다. |
+| `tapl_get_archive` | `archive_id` | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). 문자열 형태의 숫자 ID 또는 안정된 slug. 항목과 `event_count`를 반환합니다. `include_events=true` 또는 `compact=false`로 이벤트를 읽습니다. |
 | `tapl_recall` | 없음 | `query=""` (최대 500자), `limit=3` (1–50), `offset=0` (0 이상). 빈 쿼리는 목록 조회이며 캡처·강화하지 않습니다. |
 | `tapl_list_memory_cues` | 없음 | `query=""` (최대 200자), `limit=20` (1–50), `offset=0` (0 이상), 선택적 정확한 `source_db`. 읽기 전용 표현·사용 건수 목록이며 기본값은 로컬 쓰기 DB입니다. 저장·키워드 수정 전에 같은 의미의 표현을 재사용합니다. |
 | `tapl_merge_memory_cues` | `target_cue` (기존 표현, 1–80자), `cues` (흡수할 기존 표현 1–20개, 각 1–80자) | 선택적 정확한 `source_db` (생략 시 로컬). 로컬 쓰기 DB에서만 목록 정의·연결을 병합하고 기존 표현은 별칭으로 보존합니다. 별칭 입력은 대표 표현으로 해석하며 다른 DB는 거절합니다. 기억 내용·색인은 그대로 유지하고 반복 호출은 중복되지 않습니다. |
@@ -164,7 +168,7 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |
-| `tapl_summarize_run` | `summary` (1–2000자), `work_type`, `workflow_mode` | `recall_query` (최대 500자, 핵심 용어 3–8개 권장). 생략하거나 비어 있으면 요약의 앞 토큰을 최대 8개 사용합니다. RUN당 한 번 관련 자동 힌트를 최대 3개 제공합니다. |
+| `tapl_summarize_run` | `summary` (1–2000자), `work_type`, `workflow_mode` | `known_policy_revision`(정책을 온전히 유지한 경우), `recall_query` (최대 500자, 핵심 용어 3–8개 권장). 생략하거나 비어 있으면 요약의 앞 토큰을 최대 8개 사용합니다. RUN당 한 번 관련 자동 힌트를 최대 3개 제공합니다. |
 | `tapl_split_run` | `requests` (객체 2–20개) | 객체마다 `key`, `summary`, `work_type`, `workflow_mode`, 선택 `depends_on=[]`가 있으며 앞선 키만 참조합니다. 계획 전 명시적으로 분리한 RUN 수명주기에 사용합니다. |
 | `tapl_apply_plan` | schema상 없음 | `requirements`, `change`, `inherit_from`, `plan_id="PLAN-001"`, `title`, `summary`, `objective`, `requirements_trace`, `selected_approach`, `affected_files`, `execution_order`, `risks`, `validation`, `approval_needs`, `notes`, `custom_fields`, `status`. 워크플로 검증에는 충분한 계획이 필요합니다. |
 | `tapl_add_finding` | `title` | `source=""`, `finding=""`, `impact=""`, `related_ids=""`. 판단에 필요한 근거와 출처를 기록합니다. |

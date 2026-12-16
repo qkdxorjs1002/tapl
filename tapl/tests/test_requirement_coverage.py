@@ -498,3 +498,20 @@ def test_steering_can_extend_pending_checks_before_external_block(tmp_path):
     assert receipt["state_summary"]["coverage"]["open"] == 1
     assert receipt["state_summary"]["coverage"]["warning_count"] == 1
     assert any(r["name"] == "resolve-blocker" for r in receipt["recommendations"])
+
+
+def test_new_input_hook_and_next_share_current_behavior_revision(tmp_path):
+    app = workspace(tmp_path, mode="standard")
+    app.apply_plan(status="Finalized", requirements=[PANEL])
+    base = app.get_next()
+    with app._connection() as conn:
+        outcome = hooks.handle_event(conn, event="UserPromptSubmit", mode="observe", tool=None,
+                                     payload={"session_id": "scenario", "turn_id": "new-turn"},
+                                     tapl_settings=app._settings())
+        events = conn.execute("SELECT message FROM events WHERE event_type='UserPromptSubmit' ORDER BY id").fetchall()
+        assert len(events) == 2 and events[-1][0] == outcome["message"]
+    updated = app.get_next(known_policy_revision=base["policy_revision"])
+    assert not updated["policy_unchanged"]
+    assert updated["state_summary"]["behavior_signals"] == ["correction"]
+    assert updated["config"]["behavior"]["revision"] in outcome["message"]
+    assert {"intent-continuity", "clarification"} <= set(updated["config"]["behavior"]["expanded"])

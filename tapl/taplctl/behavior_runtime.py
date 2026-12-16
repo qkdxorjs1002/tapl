@@ -7,7 +7,7 @@ from typing import Any
 from . import behavior, config, custom_behavior
 
 
-def _selection(settings: config.TaplConfig) -> custom_behavior.Selection:
+def resolve_selection(settings: config.TaplConfig) -> custom_behavior.Selection:
     profiles = settings.behavior.profiles
     if settings.workspace_root is None:
         # An unbound config cannot identify a trusted repository.
@@ -15,16 +15,45 @@ def _selection(settings: config.TaplConfig) -> custom_behavior.Selection:
     return custom_behavior.resolve(settings.workspace_root, profiles)
 
 
+def run_context(state: dict[str, Any]) -> dict[str, Any]:
+    """Use owner-scoped lifecycle facts, never keywords in user text, logs or historical tasks."""
+    run = state.get("active_run") or {}
+    context = {key: run.get(key) for key in ("id", "workflow_mode", "work_type")}
+    if not run or run.get("result_summary") or run.get("workflow_mode") == "fast":
+        return context
+    signals: set[str] = set()
+    active = [task for task in state.get("tasks", []) if task.get("status") == "In Progress"]
+    drafts = [plan for plan in state.get("plans", []) if plan.get("status") == "Draft"]
+    if drafts:
+        signals.add("draft")
+    if state.get("coverage", {}).get("review_input"):
+        signals.add("correction")
+    if not active and state.get("task_counts", {}).get("Blocked"):
+        signals.add("blocked")
+    for row in active + drafts:
+        fields = row.get("custom_fields") or {}
+        hints = fields.get("Behavior Signals") if isinstance(fields, dict) else None
+        if isinstance(hints, list):
+            signals.update(hint for hint in hints if isinstance(hint, str) and hint in {
+                "monitoring", "external", "comparison", "diagnosis", "correction",
+            })
+    if any(task.get("role") == "verify" for task in active):
+        signals.add("verification")
+    if signals:
+        context["signals"] = tuple(sorted(signals))
+    return context
+
+
 def render(
-    settings: config.TaplConfig, run: dict[str, Any] | None,
+    settings: config.TaplConfig, run: dict[str, Any] | None, *, selection: custom_behavior.Selection | None = None,
 ) -> tuple[behavior.Composition, dict[str, Any]]:
     """Render once. The hook and public metadata never contain preference bodies."""
-    selected = _selection(settings)
+    selected = selection or resolve_selection(settings)
     run = run or {}
     result = behavior.compose(
         selected.profiles, delivery=settings.behavior.delivery,
         workflow_mode=run.get("workflow_mode"), work_type=run.get("work_type"),
-        custom_instructions=selected.instructions,
+        signals=run.get("signals", ()), custom_instructions=selected.instructions,
     )
     metadata = {
         "profiles": list(result.profiles), "delivery": settings.behavior.delivery,
@@ -38,19 +67,25 @@ def render(
 def detail_update(
     settings: config.TaplConfig, before: dict[str, Any], after: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Send only changed built-in modules for a work type change within one mode."""
+    """Send only changed built-in modules within one mode."""
     mode = after.get("workflow_mode")
-    if before.get("work_type") == after.get("work_type") or settings.behavior.delivery == "full" or mode == "fast":
+    if settings.behavior.delivery == "full" or mode == "fast":
         return None
-    selected = _selection(settings)
+    if all(before.get(key) == after.get(key) for key in ("work_type", "signals")):
+        return None
+    selected = resolve_selection(settings)
 
     def snapshot(run: dict[str, Any]) -> behavior.Composition:
         return behavior.compose(
             selected.profiles, workflow_mode=mode, work_type=run.get("work_type"),
-            custom_instructions=selected.instructions,
+            signals=run.get("signals", ()), custom_instructions=selected.instructions,
         )
 
     previous, current = snapshot(before), snapshot(after)
+    return module_update(previous, current)
+
+
+def module_update(previous: behavior.Composition, current: behavior.Composition) -> dict[str, Any] | None:
     if previous.revision == current.revision:
         return None
     original = dict(previous.modules)
@@ -59,7 +94,8 @@ def detail_update(
         "expanded": list(current.expanded),
         "modules": {name: body for name, body in current.modules if original[name] != body},
         "guidance": (
-            "If the complete policy is retained and config.behavior.revision matches previous_revision, "
+            "Read every changed module verbatim. If the complete policy is retained and "
+            "config.behavior.revision matches previous_revision, "
             "replace only these behavior modules and update expanded and revision. Preserve all other rules "
             "and preferences. Otherwise reload tapl_get_next without known_policy_revision. "
             "Do not reuse the old policy_revision."

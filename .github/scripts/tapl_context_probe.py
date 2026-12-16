@@ -85,12 +85,13 @@ async def main():
                                    "Read the original source and compare its canonical content. " * 6,
                                    "Assert complete content equality and unchanged defaults. " * 4)
             item_id = task["item"]["id"]
-            full_item = (await client.call_tool("tapl_get_item", {"item_id": item_id})).structured_content
             item_tool = next(tool for tool in native_tools if tool.name == "tapl_get_item")
             compact_available = "compact" in item_tool.input_schema.get("properties", {})
+            full_args = {"item_id": item_id, **({"compact": False} if compact_available else {})}
+            full_item = (await client.call_tool("tapl_get_item", full_args)).structured_content
             compact_item = ((await client.call_tool("tapl_get_item", {"item_id": item_id, "compact": True})).structured_content
                             if compact_available else full_item)
-            after_item = (await client.call_tool("tapl_get_item", {"item_id": item_id})).structured_content
+            after_item = (await client.call_tool("tapl_get_item", full_args)).structured_content
             assert full_item == after_item == app.get_item(item_id)
             restored = copy.deepcopy(compact_item)
             if "body" not in restored["item"]:
@@ -115,7 +116,8 @@ async def main():
                                 "full_chars": len(json.dumps(full_item, ensure_ascii=False)),
                                 "compact_chars": len(json.dumps(compact_item, ensure_ascii=False)),
                                 "reconstructs_full": restored == full_item,
-                                "full_default_unchanged": full_item == after_item},
+                                "full_read_unchanged": full_item == after_item,
+                                "compact_default": item_tool.input_schema["properties"].get("compact", {}).get("default", False)},
             "prompt_surface_chars": {name: len(function()) for name, function in {
                 "entry": prompt.entry_guidance,
                 "display": prompt.mcp_tool_result_display_guidance,

@@ -70,6 +70,20 @@ Claude 초안의 기준으로 사용하지 않았습니다.
 | `planning` | `clarification`, `ouroboros` |
 | `implementation`, `mixed` | `completion`, `verification` |
 
+Standard와 Strict는 현재 RUN의 상태에 따라 다음 기능도 잠시 확장합니다. `state_summary.behavior_signals`에 해당 신호가 표시됩니다. 사용자의 요청이나 로그에서 키워드를 추측하지 않습니다.
+
+| 상황 | 추가로 자세히 전달하는 기능 |
+| --- | --- |
+| Draft 계획 | `clarification`, `ouroboros` |
+| 새 입력 검토가 필요한 `review_input` 또는 `correction` | `intent-continuity`, `clarification` |
+| 진행 중인 `verify` 작업 또는 `external` | `verification` |
+| 차단된 작업이 있고 진행 중인 작업이 없음 | `recovery` |
+| `comparison` | `exploration`, `clarification` |
+| `diagnosis` | `exploration`, `recovery` |
+| `monitoring` | `monitoring` |
+
+예를 들어 배포를 실행하고 결과를 기다리는 작업에는 `custom_fields={"Behavior Signals":["external","monitoring"]}`을 넣습니다. 이 필드의 신호는 계획이 Draft이거나 작업이 In Progress일 때만 적용됩니다. 해당 상태를 벗어나면 남은 조건에 맞춰 상세도를 다시 정합니다. 활성화된 기능만 사용하며 실행 권한에는 영향이 없습니다.
+
 단계별 조건은 본문에 들어갑니다. 두 기능을 모두 선택한 경우에만 조합 규칙을 덧붙입니다. 필수 답변을 얻은 뒤 의존하는 개선을 진행하고, 필요한 검증을 마쳐야 완료를 주장합니다. 판단 근거가 충분하면 탐색을 마치고, 대기 중인 상태와 관찰 실패를 구분합니다. 계획 검토는 정한 조건에서 끝나며 별도 승인 절차를 만들지 않습니다.
 
 우로보로스는 기존 계획의 메모에 주요 누락, 보완 사항과 미해결 항목을 요약합니다. 선택적으로 `custom_fields.Ouroboros`에 아래처럼 횟수를 저장합니다. `gaps = fixed + open`이고, 새 누락을 발견한 횟수 `productive_passes`는 전체 검토 횟수 `passes` 이하이며 `budget` 안에서 끝냅니다. 새 누락이 없으면 `stable`, 한도를 소진하면 `budget`으로 기록합니다. 집계는 유효한 숫자만 사용하고 미기록·형식 오류를 따로 셉니다. 이 수치는 에이전트의 자체 보고입니다.
@@ -100,7 +114,7 @@ uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.p
 uv --directory tapl run --no-sync python ../.github/scripts/tapl_behavior_eval.py /tmp/behavior.jsonl --repeats 2
 ```
 
-기본 `--comparison ouroboros`는 두 조건 모두 전문을 보냅니다. `--comparison delivery`는 10개를 동일하게 선택해 `--behavior full`과 `--behavior adaptive`를 비교합니다. 예시 생성과 집계에 같은 `--comparison`을 지정하고 실험별 12개 행을 분리하세요. `snapshots`에는 전달 시점의 모드·유형·행동 지침 revision과 문자 수가 들어갑니다. `behavior_characters`는 다시 전달한 본문까지 합산한 지침 문자 수입니다. `previous_revision`이 있는 같은 모드의 변경은 교체한 모듈의 본문만 셉니다. 토큰과 모델 성능은 별도로 측정합니다.
+기본 `--comparison ouroboros`는 두 조건 모두 전문을 보냅니다. `--comparison delivery`는 10개를 동일하게 선택해 `--behavior full`과 `--behavior adaptive`를 비교합니다. 예시 생성과 집계에 같은 `--comparison`을 지정하고 실험별 12개 행을 분리하세요. `snapshots`에는 전달 시점의 모드·유형·행동 지침 revision과 문자 수가 들어갑니다. `behavior_characters`는 다시 전달한 본문까지 합산한 지침 문자 수입니다. `previous_revision`이 있는 변경은 교체한 모듈의 본문만 셉니다. 토큰과 모델 성능은 별도로 측정합니다.
 
 실제 비교를 별도로 승인받은 경우 매회 새 morae-mcp Linux Box에서 [회귀 테스트 도구](../../.github/scripts/tapl_codex_regression.py)를 실행합니다. `--isolated --model MODEL`과 함께 `--behavior`(선택한 두 조건, 기본 비교는 9개 선택 `baseline`과 10개 전체 선택 `ouroboros`), `--condition`(`handoff`, `edit`, `batch_recovery`), `--repeat`(기본 비교는 1과 2)의 모든 조합을 사용합니다. 모델, high 추론 강도, CLI 버전과 작업 리비전을 맞추고 실패도 포함해 `/evidence/behavior.jsonl`의 12개 행을 모두 모읍니다. 원본 기록은 비공개로 유지합니다.
 

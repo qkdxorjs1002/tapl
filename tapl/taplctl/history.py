@@ -278,7 +278,7 @@ class HistoryReader:
                 archives.extend(_annotate(record, path.name) for record in records)
             except (sqlite3.Error, OSError, ValueError) as exc:
                 errors.append(self._error(path, exc))
-        archives.sort(key=lambda row: (str(row.get("created_at") or ""), row["source_db"], str(row["id"])), reverse=True)
+        archives.sort(key=lambda row: (str(row.get("created_at") or ""), row["source_db"], row["id"]), reverse=True)
         return {"ok": True, "archives": archives if limit is None else archives[:limit], "source_errors": errors}
 
     def get_archive(self, archive_id: str, source_db: str | None = None) -> dict[str, Any]:

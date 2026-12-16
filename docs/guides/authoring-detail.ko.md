@@ -60,7 +60,7 @@ taplctl config unset workflow.authoring_detail  # 기본값 auto 복원
 
 활성 RUN이 없으면 `workflow_mode`는 `null`이고 `auto`는 `normal`로 결정됩니다. 조회한 세션의 활성 RUN을 사용하므로 다른 세션의 모드가 영향을 주지 않습니다.
 
-유효 정책도 revision에 포함하므로 모드가 바뀌면 `policy_revision`이 달라집니다. `tapl_summarize_run`, RUN 분할, 아카이브·Stop 후 다음 RUN 활성화 등으로 모드나 유효 상세도가 바뀌면 응답은 `policy_refresh_required=true`를 표시하고 `tapl_get_next`를 최우선으로 권고합니다. 계속하기 전에 이 권고를 따라 현재 PLAN과 미완료 TASK의 근거를 재검토하고 새 엄격도에 맞는 위험·인터페이스·복구·검증을 보완합니다. 정책과 검증을 재평가해도 완료·보관 기록을 자동으로 다시 쓰거나 정리된 TASK를 재분할하지 않습니다.
+모드가 바뀌면 `policy_revision`도 바뀝니다. `tapl_summarize_run`에서 보존된 정책을 확인한 경우 `policy_update`와 함께 온 행동 지시 변경분을 모두 적용합니다. `policy_refresh_required=true`이면 먼저 `tapl_get_next`로 전체를 다시 읽습니다. 보관 후 다음 RUN이 없으면 새 요청까지 미룹니다. 계속하기 전에 현재 PLAN과 미완료 TASK의 근거를 재검토하고 새 엄격도에 맞는 위험·인터페이스·복구·검증을 보완합니다. 정책과 검증을 재평가해도 완료·보관 기록을 자동으로 다시 쓰거나 정리된 TASK를 재분할하지 않습니다.
 
 `known_policy_revision`은 해당 revision의 전체 정책·SubAgent 지침·전달된 실행 설정을 현재 context에 보유할 때만 전달합니다. 쓰기 응답에서 새 revision을 받았다는 이유만으로 그 전체 정책을 조회했다고 볼 수 없습니다. 전체 내용이 없거나 보유 여부가 불확실하면 revision을 생략하세요. [MCP 진입](../reference/mcp.ko.md#진입조회설정)을 참고하세요.
 

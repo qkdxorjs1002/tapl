@@ -116,7 +116,7 @@ Suppose you turn off only **Monitoring**, then update TAPL to a version that add
 
 **Select all** selects every profile currently listed. **Clear all** also turns off automatic inclusion and saves an empty list. Select at least one profile before turning automatic inclusion back on. **Use default** removes both the fixed list and the exclusions on save, so TAPL follows the latest defaults. These settings are independent of model routing in `subagents.profiles`.
 
-**Instruction detail** defaults to **Adaptive** (`adaptive`), which delivers a summary or the full text of each selected module according to work type and workflow mode. **Full** (`full`) delivers every selected module in full. Both preserve the common permission boundary and respect disabled features. See [delivery rules](../development/behavior-instructions.md#delivery-rules).
+**Instruction detail** defaults to **Adaptive** (`adaptive`), which delivers a summary or the full text of each selected module according to work type, mode and current activity. **Full** (`full`) delivers every selected module in full. Both preserve the common permission boundary and respect disabled features. See [delivery rules](../development/behavior-instructions.md#delivery-rules). For example, a Standard task marked for a deployment wait receives detailed monitoring instructions while it runs.
 
 ### Personal and workspace instructions
 
@@ -210,7 +210,7 @@ taplctl doctor
 
 Inspect the reported source path before changing settings. A malformed selected file fails rather than falling through to another file. Removing a value must still leave the complete configuration valid; for example, completed enabled delegation requires an allowed model pair. `config get` reports defaults and inferred values, so removing a key does not necessarily make its effective value disappear.
 
-Workflow entry returns only the [execution settings needed by the agent](../reference/mcp.md#entry-inspection-and-setup); CLI `config get` and `doctor`, Viewer settings and `tapl_get_settings` retain full administrative views. The next MCP policy lookup changes `policy_revision` only when delivered policy, guidance, execution settings or effective authoring policy changes. Search, Viewer and saved-catalog-only changes do not force a policy resend when the delivered source and client identity stay the same. Restart the affected host after changing its MCP/hooks integration; restart the Viewer service after changing its origin settings. Installation config merge/overwrite policies concern installation-time file updates, separately from runtime file selection; see [Installation](../getting-started/installation.md).
+Workflow entry returns only the [execution settings needed by the agent](../reference/mcp.md#entry-inspection-and-setup); CLI `config get` and `doctor`, Viewer settings and `tapl_get_settings(compact=false)` retain full administrative views. The next MCP policy lookup changes `policy_revision` only when delivered policy, guidance, execution settings or effective authoring policy changes. Search, Viewer and saved-catalog-only changes do not force a policy resend when the delivered source and client identity stay the same. Restart the affected host after changing its MCP/hooks integration; restart the Viewer service after changing its origin settings. Installation config merge/overwrite policies concern installation-time file updates, separately from runtime file selection; see [Installation](../getting-started/installation.md).
 
 ## Related pages
 

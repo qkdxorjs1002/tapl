@@ -109,7 +109,7 @@ def test_writing_guidance_accepts_and_preserves_existing_text_verbatim(tmp_path,
                 goal=text, action=text, verification="입력 원문과 비교한다.",
             )
             for written, fields in ((plan, ("objective",)), (task, ("goal", "action"))):
-                detail = await call("tapl_get_item", item_id=written["item"]["id"])
+                detail = await call("tapl_get_item", item_id=written["item"]["id"], compact=False)
                 for field in fields:
                     assert detail["item"][field] == text
                 assert text in detail["item"]["body"]

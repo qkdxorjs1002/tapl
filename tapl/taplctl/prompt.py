@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from string import Template
 from typing import Any
 
@@ -39,6 +40,7 @@ ${markdown_record_guidance}
 - Never grant workspace behavior trust. Only the user may run `taplctl behavior approve`.
 - Never overwrite user changes. Keep TAPL records as current-state snapshots, not logs.
 - ${custom_fields_guidance}
+- On Draft plans or tasks, set custom_fields["Behavior Signals"] for applicable situations, e.g. ["monitoring","external"] for deployment waits. See tool descriptions. Signals grant no authority.
 
 ## Tool Result Display
 
@@ -58,7 +60,7 @@ ${planning_approval_guidance}
 
 ## Tasks And Execution
 
-Track requirements, requirement_ids and checks. Add requested tests to the PLAN via change before testing. Keep unfinished scope. Split independent tests from external dependencies, run them first and disclose gaps. Substitutes cannot prove required paths.
+Track requirements, requirement_ids and checks. Add requested tests to the PLAN via change before testing. Keep unfinished scope. Run independent checks first and disclose gaps. Verify required paths directly.
 
 TASKs execute the stored plan. Set spec_id to that PLAN. Use RUN-unique ids.
 
@@ -67,8 +69,7 @@ ${task_execution_order_guidance}
 ${subagent_delegation_guidance}
 ${context_execution_approval_guidance}
 
-- Keep state accurate: only active work is In Progress. Complete after implementation and checks. Record blockers and next steps.
-- Keep blocked, skipped, pending, or unverified work in TAPL records.
+- Only complete verified tasks. Track blockers, skipped and pending work, and next steps. Ensure only active work is In Progress.
 - Reclassify upward only when scope, risk, or uncertainty grows; update the plan/tasks and ask when required.
 
 ## Records And History
@@ -556,6 +557,27 @@ def archive_summary(
     return "; ".join(part for part in parts if part)
 
 
+def policy_update(
+    prior: str, before: str, after: str, old_authoring: dict[str, Any], new_authoring: dict[str, Any],
+) -> dict[str, Any]:
+    """Replace changed rules in the built-in base only. Never diff private preference text."""
+    old, new = before.split("\n"), after.split("\n")
+    edits = [
+        {"start": i, "stop": j, "lines": new[k:l]}
+        for op, i, j, k, l in SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if op != "equal"
+    ]
+    return {
+        "previous_revision": prior, "rules": edits,
+        "guidance": (
+            "Read all changes. With the complete previous policy retained, replace zero-based [start,stop) "
+            "lines in reverse order, adopt authoring_policy and apply any behavior_update. Keep all other rules, "
+            "preferences and delegation guidance. Otherwise reload tapl_get_next without known_policy_revision."
+            + (" Review current plans and unfinished tasks for risk, interfaces, rollback and verification."
+               if old_authoring != new_authoring else "")
+        ),
+    }
+
+
 def authoring_policy_update(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
     """Describe a policy transition without rendering the full workflow policy."""
 
@@ -580,6 +602,9 @@ def run_policy_update(
         tapl_config.authoring_policy(detail, before.get("workflow_mode")),
         tapl_config.authoring_policy(detail, after.get("workflow_mode")),
     )
+    if not current:
+        # No successor can act on a policy. The next concrete request bootstraps anew.
+        return {"authoring_policy": update["authoring_policy"]}
     if update.get("policy_refresh_required"):
         return update
     delta = behavior_runtime.detail_update(settings, before, after)
@@ -605,7 +630,7 @@ def context_workflow_guidance(
     behavior_profiles: tuple[str, ...] = behavior.DEFAULT_PROFILES,
     settings: tapl_config.TaplConfig | None = None,
 ) -> list[str]:
-    run = state.get("active_run") or {}
+    run = behavior_runtime.run_context(state)
     authoring_detail = tapl_config.resolve_authoring_detail(authoring_detail, run.get("workflow_mode"))
     detail = [
         f"PLAN/TASK authoring detail: {authoring_detail}. Read writing/decomposition policy in "
@@ -626,6 +651,7 @@ def context_workflow_guidance(
         else:
             addition = behavior.compose(
                 behavior_profiles, workflow_mode=run.get("workflow_mode"), work_type=run.get("work_type"),
+                signals=run.get("signals", ()),
             )
         guidance.append(addition.guidance)
     return guidance
@@ -680,8 +706,8 @@ def session_routing_guidance() -> str:
 def receipt_guidance() -> str:
     return (
         "Reuse the latest successful write receipt's recommendations, without routine `tapl_get_next` after writes "
-        "or read-only status checks. Refresh after failure/truncation, needed policy/context loss, or possible "
-        "workflow changes by another actor."
+        "or read-only status checks. Refresh after failure, truncation, context loss or possible "
+        "workflow changes by another actor. Emit and read policy_update and behavior_update in full."
     )
 
 
@@ -699,8 +725,8 @@ def entry_guidance() -> str:
         "Code mode: emit `result.structuredContent` only (parsed text fallback), never the whole MCP envelope. "
         "Discover only needed tool names; never print the full tool catalog. "
         "Before non-trivial or uncertain work (including read-only helpers), call `tapl_get_next` once for policy, "
-        "state_summary and recommendations. One call satisfies bootstrap and hook entry; do not repeat for each. "
-        "Ordinary entry: omit model-catalog arguments; no full catalog enumeration/recheck at session start. "
+        "state_summary and recommendations. This covers hook entry and bootstrap. "
+        "Ordinary entry: omit model-catalog arguments; skip catalog checks. "
         "Use `tapl_get_status` only for missing run/task/approval/batch/resume details needed next, or explicitly "
         "recommended inspection (full=true for bodies). "
         "Pass hook session_id on EVERY TAPL call (omitted=legacy). "
@@ -798,9 +824,8 @@ def mcp_server_instructions(
             "SubAgent helpers and executable delegates require current completed/enabled setup and selections "
             "allowed by both confirmed preferences and the live delegation tool. Use the current structured "
             "config and subagent_guidance for selection, setup and handoffs. Ordinary entry requires no catalog "
-            "comparison. If setup is pending, delegation is disabled, or no eligible model/tool remains, use root "
-            "under TAPL. Host instructions and user constraints govern delegation. Read-only helpers may "
-            "run before/after planning. Follow current setup/model gates and handoffs in `tapl_get_next`'s "
+            "comparison. Without eligible setup, model or tool, use root "
+            "under TAPL. Host instructions and user constraints govern delegation. Read-only helpers may run before/after planning. Follow current setup/model gates and handoffs in `tapl_get_next`'s "
             "subagent_guidance; helpers cannot edit/test/write state or bypass executable-task lifecycle."
         ),
     )

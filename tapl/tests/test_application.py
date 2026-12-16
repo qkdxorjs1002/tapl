@@ -90,7 +90,7 @@ def test_next_policy_revision_requires_explicit_retention_and_keeps_actions_fres
         assert cached["recommendations"] == full["recommendations"]
         assert cached["state_summary"] == full["state_summary"]
         assert not {"workflow_policy", "config", "subagent_guidance"} & cached.keys()
-        app.apply_plan("PLAN-001", title="Plan")
+        app.apply_plan("PLAN-001", title="Plan", status="Finalized")
         advanced = app.get_next(known_policy_revision=revision)
         assert advanced["policy_unchanged"]
         assert advanced["recommendations"] != cached["recommendations"]
@@ -119,7 +119,7 @@ def test_next_summary_covers_entry_without_status_and_tracks_approval() -> None:
             assert not any(summary["counts"].values())
             assert summary["incomplete_tasks"] == 0
             assert summary["execution_approval"] == {"state": "missing", "approved": False}
-            app.apply_plan("PLAN-001", title="Plan")
+            app.apply_plan("PLAN-001", title="Plan", status="Finalized")
             app.create_task("TASK-001", "Inspect", "PLAN-001", "Goal", "Action", "Check")
             app.record_approval(decision="approved", prompt="Implement the approved request", source="explicit_user")
             updated = app.get_next(known_policy_revision=initial["policy_revision"])

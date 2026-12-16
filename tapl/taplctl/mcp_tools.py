@@ -20,7 +20,9 @@ from .mcp_models import (
     PlanSource, Requirement, RequirementChange, RequirementCheck, RequirementId,
     SessionId, SourceDb, SplitRunRequest, TaskId, ViewerBundle, WorkflowMode, WorkType,
 )
-from .mcp_receipts import compact_item_payload, compact_payload, mcp_next_recommendations, mcp_write_receipt
+from .mcp_receipts import (
+    compact_item_payload, compact_payload, compact_read, compact_write_state, mcp_next_recommendations, mcp_write_receipt,
+)
 from .viewer import ViewerApplication, discard_viewer_run, installed_viewer_asset_root, workspace_run_url
 
 
@@ -70,6 +72,11 @@ def application_client(application: Any) -> str:
     return resolve_client(selected if isinstance(selected, str) else None)
 
 
+def _reload_policy() -> dict[str, str]:
+    return {"name": "refresh-behavior-policy", "tool": "tapl_get_next",
+            "reason": "Policy continuity is uncertain. Call tapl_get_next without known_policy_revision."}
+
+
 async def call_application_write(
     application: WorkflowApplication,
     method: Any,
@@ -77,16 +84,39 @@ async def call_application_write(
     *args: Any,
     operation: str,
     session_id: str | None = None,
+    known_policy_revision: str | None = None,
+    workflow_policy: str | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Execute an application write and attach its latest safe MCP action."""
 
+    transition = {}
+    if operation in {"plan_apply", "task_start", "task_complete", "task_block", "task_skip",
+                     "task_dispatch", "batch_cancel", "batch_recover", "run_summarize", "task_create"}:
+        previous = await call_application(application.behavior_context, session_id=session_id)
+        previous.pop("session_id", None)
+        transition = dict(previous=previous, known_policy_revision=known_policy_revision, workflow_policy=workflow_policy)
     result = await call_application(method, *args, session_id=session_id, require_session=True, **kwargs)
     with client_scope(application_client(application)):
         receipt = mcp_write_receipt(result, operation=operation)
     refresh_actions = receipt.get("recommendations", []) if receipt.get("policy_refresh_required") else []
     try:
-        next_payload = await call_application(application.get_next_actions, session_id=session_id)
+        next_payload = await call_application(application.get_next_actions, session_id=session_id, **transition)
+        if next_payload.get("policy_update"):
+            refresh_actions = []
+            receipt.pop("policy_refresh_required", None)
+            receipt.pop("behavior_update", None)
+            receipt["policy_update"] = next_payload["policy_update"]
+            receipt["policy_revision"] = next_payload["policy_revision"]
+        if next_payload.get("policy_refresh_required"):
+            receipt.pop("behavior_update", None)
+            receipt["policy_refresh_required"] = True
+            if not refresh_actions:
+                refresh_actions = [_reload_policy()]
+        if "behavior_update" in next_payload:
+            receipt["behavior_update"] = next_payload["behavior_update"]
+            if not receipt["behavior_update"]:
+                del receipt["behavior_update"]
         # A concurrent archive/activation may have advanced the queue between
         # committing this transition and reading the advisory next action.
         if operation in {"archive_finish", "run_finish"} and "state_summary" in next_payload:
@@ -99,11 +129,15 @@ async def call_application_write(
                 }]}
         for key in ("authoring_policy", "state_summary"):
             if key in next_payload:
-                receipt[key] = next_payload[key]
+                receipt[key] = compact_write_state(next_payload[key]) if key == "state_summary" else next_payload[key]
         receipt["recommendations"] = mcp_next_recommendations(next_payload).get(
             "recommendations", []
         )
     except Exception:
+        if transition and not refresh_actions:
+            receipt.pop("behavior_update", None)
+            receipt["policy_refresh_required"] = True
+            refresh_actions = [_reload_policy()]
         # The write already succeeded; a transient advisory failure must not report it as failed.
         receipt["recommendations"] = [
             {
@@ -149,9 +183,9 @@ def register_tools(
     _register_status(register_tool, application, call_history, viewer_mode)
     if not viewer_mode:
         _register_workflow(register_tool, application, instructions)
-    _register_history(register_tool, application, call_history)
+    _register_history(register_tool, application, call_history, viewer_mode)
     if not viewer_mode:
-        _register_runs(register_tool, application, agent_viewer)
+        _register_runs(register_tool, application, agent_viewer, instructions)
         _register_planning(register_tool, application)
         _register_execution(register_tool, application)
         _register_decisions(register_tool, application)
@@ -220,19 +254,25 @@ def _register_settings(register_tool: RegisterTool, root: Path, selected_client:
             return {"ok": False, "error": str(exc), "code": "invalid_settings"}
 
     @register_tool(name="tapl_get_settings", title="Read TAPL settings", annotations=READ_ONLY)
-    async def get_settings(session_id: ReaderSessionId = None) -> dict[str, Any]:
-        """Read all CLI-editable preferences, defaults, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files."""
-        return await call_settings(session_id)
+    async def get_settings(
+        compact: Annotated[bool, Field(strict=True, description="Set false for field definitions and defaults.")] = not viewer_mode,
+        session_id: ReaderSessionId = None,
+    ) -> dict[str, Any]:
+        """Read effective CLI preferences, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files."""
+        result = await call_settings(session_id)
+        return compact_read(result) if compact else result
 
     @register_tool(name="tapl_save_settings", title="Save TAPL settings", annotations=WRITE)
     async def save_settings(
         values: Annotated[dict[str, Any], Field(description="Canonical settings keys and structured values from tapl_get_settings. Use $inherit with an array of keys to remove overrides or $upgrade alone with follow, add or keep after an explicit choice. Use {} for reset_all.")],
         expected_revision: Annotated[str, Field(min_length=1, description="Exact revision from the settings document being edited; rejects changed files or targets.")],
+        compact: Annotated[bool, Field(strict=True, description="Set false for field definitions and defaults.")] = not viewer_mode,
         reset_all: Annotated[bool, Field(strict=True, description="True only for an explicitly user-confirmed reset of all supported Codex and Claude settings overrides.")] = False,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
         """Atomically save or reset preferences only as an explicit user settings action. Never call during ordinary workflow entry. A changed configuration may schedule a rebuild of the workspace's local semantic search index. Workflow approvals, RUNs and tasks are unaffected. Reject stale revisions; reload after conflicts instead of retrying writes."""
-        return await call_settings(session_id, values=values, expected_revision=expected_revision, reset_all=reset_all)
+        result = await call_settings(session_id, values=values, expected_revision=expected_revision, reset_all=reset_all)
+        return compact_read(result) if compact else result
 
 
 def _register_status(
@@ -244,15 +284,16 @@ def _register_status(
         annotations=READ_ONLY,
     )
     async def get_status(
-        full: Annotated[bool, Field(description="Include full plan, task, and finding bodies.")] = False,
+        full: Annotated[bool, Field(description="Include complete typed fields and raw content. Set compact=false too for rendered duplicates.")] = False,
         include_events: Annotated[bool, Field(description="Include recent hook event summaries.")] = False,
         events_limit: Annotated[int, Field(description="Maximum recent events to include.", ge=0, le=100)] = 12,
         source_db: SourceDb = None,
+        compact: Annotated[bool, Field(strict=True, description="Set false for full references, configuration, schema diagnostics and duplicate fields.")] = True,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
         """Inspect run/task/approval/batch details missing from get_next's state_summary or a write receipt, especially for resume/recovery. Conditional detail lookup, not a mandatory entry or pre-write check; no follow-up get_next is needed solely because this read ran."""
 
-        return await call_application(
+        result = await call_application(
             application.get_status, session_id=session_id,
             full=full,
             include_events=include_events,
@@ -260,10 +301,13 @@ def _register_status(
             **compact_payload(source_db=source_db),
         )
 
+        return compact_read(result) if compact else result
+
     @register_tool(name="tapl_get_run", title="Read an exact TAPL RUN", annotations=READ_ONLY)
     async def get_run(
         run_id: Annotated[str, Field(min_length=1, max_length=256)],
         source_db: SourceDb = None,
+        compact: Annotated[bool, Field(strict=True, description="Set false for full references and rendered duplicates.")] = not viewer_mode,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
         """Read the specified active or historical RUN without changing session selection or ownership."""
@@ -271,7 +315,7 @@ def _register_status(
                                     session_id=session_id, **compact_payload(source_db=source_db))
         if viewer_mode:
             result["readonly"] = not result["run"]["writable"]
-        return result
+        return compact_read(result) if compact else result
 
     @register_tool(name="tapl_list_records", title="Browse TAPL records", annotations=READ_ONLY)
     async def list_records(
@@ -283,7 +327,7 @@ def _register_status(
         limit: Annotated[int, Field(ge=1, le=50, strict=True)] = 50,
         compact: Annotated[bool, Field(strict=True, description=(
             "Limit RUNs to this page and the scoped RUN. Keep 160 request characters and omit result_summary and active_runs."
-        ))] = False,
+        ))] = not viewer_mode,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
         """Paginate literal title/body/stable-ID matches. All scope federates sources; run scope requires an exact RUN ID."""
@@ -346,33 +390,41 @@ def _register_workflow(
         )
 
     @register_tool(name="tapl_validate_state", title="Validate TAPL state", annotations=READ_ONLY)
-    async def validate_state(session_id: SessionId = None) -> dict[str, Any]:
+    async def validate_state(
+        compact: Annotated[bool, Field(strict=True, description="Set false to include configuration.")] = True,
+        session_id: SessionId = None,
+    ) -> dict[str, Any]:
         """Validate plan detail, task contracts, dependencies, execution order, and approval state after updates."""
 
-        return await call_application(application.validate_state, session_id=session_id)
+        result = await call_application(application.validate_state, session_id=session_id)
+        return compact_read(result) if compact else result
 
     @register_tool(name="tapl_get_context", title="Get TAPL lifecycle context", annotations=READ_ONLY)
     async def get_context(
         event: Annotated[str, Field(description="Lifecycle event name used to select contextual workflow guidance.")] = "Manual",
+        compact: Annotated[bool, Field(strict=True, description="Set false to include configuration.")] = True,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
         """Return the current lifecycle context, guidance, next actions, and validation issues."""
 
-        return await call_application(application.get_context, session_id=session_id, event=event)
+        result = await call_application(application.get_context, session_id=session_id, event=event)
+        return compact_read(result) if compact else result
 
 
 def _register_history(
-    register_tool: RegisterTool, application: WorkflowApplication, call_history: Callable[..., Any],
+    register_tool: RegisterTool, application: WorkflowApplication, call_history: Callable[..., Any], viewer_mode: bool,
 ) -> None:
     @register_tool(name="tapl_search_history", title="Search TAPL history", annotations=READ_ONLY)
     async def search_history(
         query: Annotated[str, Field(description="Compact task-specific query with likely files, features, or errors.", min_length=1, max_length=500)],
         limit: Annotated[int | None, Field(description="Maximum summarized matches.", ge=1, le=50)] = None,
+        compact: Annotated[bool, Field(strict=True, description="Set false for search configuration.")] = not viewer_mode,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
         """Search original active and archived records when emitted memory cues are insufficient or prior evidence is needed."""
 
-        return await call_history(application.search_history, history.HistoryReader.search, query, session_id=session_id, limit=limit)
+        result = await call_history(application.search_history, history.HistoryReader.search, query, session_id=session_id, limit=limit)
+        return compact_read(result) if compact else result
 
     @register_tool(name="tapl_recall", title="Recall TAPL memories", annotations=READ_ONLY)
     async def recall(
@@ -459,7 +511,7 @@ def _register_history(
     @register_tool(name="tapl_get_item", title="Read one TAPL item", annotations=READ_ONLY)
     async def get_item(
         item_id: Annotated[int, Field(description="Numeric item id returned by tapl_search_history.", ge=1)],
-        compact: Annotated[bool, Field(description="Omit generated body only when exactly reconstructible from retained canonical fields; preserve custom and raw content.")] = False,
+        compact: Annotated[bool, Field(strict=True, description="Omit generated body only when exactly reconstructible from retained canonical fields; preserve custom and raw content.")] = not viewer_mode,
         source_db: SourceDb = None,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
@@ -470,26 +522,49 @@ def _register_history(
 
     @register_tool(name="tapl_list_archives", title="List TAPL archives", annotations=READ_ONLY)
     async def list_archives(
+        offset: Annotated[int, Field(ge=0, le=1000000, strict=True)] = 0,
         limit: Annotated[int | None, Field(description="Maximum recent archives to return.", ge=1, le=100)] = None,
+        compact: Annotated[bool, Field(strict=True, description="Return pages of 10 by default with summary previews. Set false for full rows and no implicit limit.")] = not viewer_mode,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
         """List recent archived workflow runs for native clients and viewers."""
 
-        return await call_history(application.list_archives, history.HistoryReader.list_archives, session_id=session_id, limit=limit)
+        size = 10 if compact and limit is None else limit
+        # Fetch one extra record per page so the last page needs no extra round trip.
+        end = offset + size if size is not None else None
+        result = await call_history(application.list_archives, history.HistoryReader.list_archives,
+                                    session_id=session_id, limit=end + int(compact) if end is not None else None)
+        rows = result["archives"]
+        result = {**result, "archives": rows[offset:end]}
+        if compact and end is not None:
+            result.update(offset=offset, limit=size, has_more=len(rows) > end)
+            previews = []
+            for row in result["archives"]:
+                text = row.get("summary") or ""
+                preview = {k: v for k, v in row.items() if k not in {"request_summary", "result_summary"}}
+                preview["summary"] = text[:160] + ("…" if len(text) > 160 else "")
+                previews.append(preview)
+            result["archives"] = previews
+        return result
 
     @register_tool(name="tapl_get_archive", title="Read one TAPL archive", annotations=READ_ONLY)
     async def get_archive(
         archive_id: Annotated[str, Field(description="Archive numeric id or stable slug.", min_length=1)],
         source_db: SourceDb = None,
+        include_events: Annotated[bool, Field(strict=True)] = False,
+        compact: Annotated[bool, Field(strict=True, description="Set false for rendered bodies and events.")] = not viewer_mode,
         session_id: ReaderSessionId = None,
     ) -> dict[str, Any]:
-        """Read an archive with its workflow items and events."""
+        """Read archived items. Events are counted unless requested."""
 
-        return await call_history(application.get_archive, history.HistoryReader.get_archive, archive_id, session_id=session_id, **compact_payload(source_db=source_db))
+        result = await call_history(application.get_archive, history.HistoryReader.get_archive, archive_id, session_id=session_id, **compact_payload(source_db=source_db))
+
+        return compact_read(result, include_events=include_events) if compact else result
 
 
 def _register_runs(
-    register_tool: RegisterTool, application: WorkflowApplication, agent_viewer: viewer_runtime.AgentViewer | viewer_runtime.SharedBrowser | None,
+    register_tool: RegisterTool, application: WorkflowApplication,
+    agent_viewer: viewer_runtime.AgentViewer | viewer_runtime.SharedBrowser | None, instructions: str | None,
 ) -> None:
     @register_tool(name="tapl_summarize_run", title="Summarize active TAPL run", annotations=WRITE)
     async def summarize_run(
@@ -502,10 +577,11 @@ def _register_runs(
             WorkflowMode,
             Field(description=tapl_prompt.field_help("run", "workflow_mode")),
         ],
+        known_policy_revision: Annotated[str | None, Field(description="Pass the latest retained policy revision for verified rule updates. Omit after compaction or uncertainty. Read all policy_update and behavior_update text.")] = None,
         recall_query: Annotated[str | None, Field(description="Optional focused terms/identifiers for one recall per RUN; uses the first eight lexical tokens. Omitted or empty uses the request summary with the same limit.", max_length=500)] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Classify the RUN. If viewer_url is returned, append it verbatim as a localized Markdown link."""
+        """Classify the RUN. Pass known_policy_revision when the complete matching policy, guidance and config remain available. If viewer_url is returned, append it verbatim as a localized Markdown link."""
 
         receipt = await call_application_write(
             application,
@@ -514,7 +590,7 @@ def _register_runs(
             work_type=work_type,
             workflow_mode=workflow_mode,
             recall_query=recall_query,
-            operation="run_summarize",
+            operation="run_summarize", known_policy_revision=known_policy_revision, workflow_policy=instructions,
         )
         run = receipt.get("active_run")
         if receipt.get("ok") and isinstance(run, dict) and run.get("id"):
@@ -590,7 +666,7 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         status: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "status"))] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved.
+        """Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved. A Draft can set custom_fields["Behavior Signals"] to a list of comparison, diagnosis or correction labels.
 
         Give each acceptance criterion an id, text and optional method. Add test requests
         with change(kind=add) and verification_only. Use revise for corrections, replace or
@@ -644,7 +720,7 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies."""
+        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies. Set custom_fields["Behavior Signals"] to applicable labels for execution, e.g. ["monitoring","external"] for release waits. Options are comparison, diagnosis, correction, monitoring (waits) and external (actions or costs)."""
 
         return await call_application_write(
             application,
