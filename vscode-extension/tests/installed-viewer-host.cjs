@@ -75,14 +75,14 @@ test('native shell proxies to the selected installation, resets multi-root state
     fs.writeFileSync(path.join(fsPath, '.tapl', 'config.toml'), '[viewer]\nmcp_path="trusted-mcp"');
     return { name, uri: new Uri(fsPath, 'vscode-remote', 'ssh-host') };
   });
-  let version = 'new', search = 'records', releaseWrite, startedWrite;
+  let version = 'new', search = 'records', releaseWrite, startedWrite, foldersChanged;
   const writeStarted = new Promise(resolve => { startedWrite = resolve; });
   const disposable = { dispose() {} };
   const vscode = { Uri, TreeItem: class {}, EventEmitter: class { event() {} fire() {} },
     RelativePattern: class { constructor(root, pattern) { this.root = root; this.pattern = pattern; } },
     ViewColumn: { One: 1 }, env: { language: 'ko' },
     commands: { registerCommand(name, fn) { commands.set(name, fn); return disposable; } },
-    workspace: { workspaceFolders: roots, isTrusted: true, onDidChangeWorkspaceFolders() { return disposable; },
+    workspace: { workspaceFolders: roots, isTrusted: true, onDidChangeWorkspaceFolders(fn) { foldersChanged = fn; return disposable; },
       createFileSystemWatcher(pattern) {
         const watcher = { ...disposable, pattern, onDidChange(fn) { this.change = fn; return disposable; },
           onDidCreate() { return disposable; }, onDidDelete() { return disposable; } };
@@ -168,6 +168,10 @@ test('native shell proxies to the selected installation, resets multi-root state
   panels[1].close();
   version = 'new'; await open('openOverview');
   assert.ok(channelOf(panels[2])); assert.notEqual(channelOf(panels[2]), channel);
+  invalidations.length = 0;
+  const removed = roots.pop();
+  foldersChanged({ added: [], removed: [removed] });
+  assert.ok(invalidations.includes(removed.uri.fsPath));
 });
 
 test('a lost generic dispatch acknowledgement never replays the request', async () => {
@@ -185,4 +189,51 @@ test('a lost generic dispatch acknowledgement never replays the request', async 
     assert.equal(await client.supportsTool('tapl_viewer_dispatch'), true);
     assert.equal(connections, 2);
   } finally { await client.dispose(); }
+});
+
+test('Viewer handoff only transfers initialization and retires the launcher; old ctl stays on stdio', async () => {
+  const { EventEmitter } = require('node:events');
+  const writes = [], received = [], stdio = [], closed = [];
+  const socket = Object.assign(new EventEmitter(), {
+    write(data, done) { writes.push(...data.trim().split('\n').map(line => JSON.parse(line))); done?.(); },
+    destroy() { this.emit('close'); }
+  });
+  const ticket = 'a'.repeat(64);
+  const endpoint = process.platform === 'win32' ? { port: 30000 } : { path: '/tmp/test.sock' };
+  class Launcher {
+    constructor(options) { this.options = options; assert.equal(options.env.TAPL_VIEWER_HANDOFF, '1'); }
+    async start() {}
+    async send(message) {
+      stdio.push(message);
+      if (this.options.command === 'old') {
+        this.onmessage({ jsonrpc: '2.0', id: message.id, result: {} });
+      } else {
+        this.onmessage({ jsonrpc: '2.0', method: 'notifications/tapl/viewer', params: { protocol: 1, ticket, ...endpoint } });
+      }
+    }
+    async close() { closed.push(this.options.command); this.onclose(); }
+  }
+  const { ViewerTransport } = load('viewerTransport.ts', {
+    '@modelcontextprotocol/sdk/client/stdio.js': { StdioClientTransport: Launcher },
+    'node:net': { createConnection: () => socket }
+  });
+  const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
+  const call = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'tapl_save_settings' } };
+  for (const command of ['new', 'old']) {
+    const transport = new ViewerTransport(command, '/workspace', {}, 4096);
+    transport.onmessage = message => received.push(message.id);
+    await transport.start();
+    await transport.send(init);
+    assert.deepEqual(closed, ['new']);
+    if (command === 'new') {
+      socket.emit('data', Buffer.from('{"jsonrpc":"2.0",'));
+      socket.emit('data', Buffer.from('"id":1,"result":{}}\n'));
+    }
+    await transport.send(call);
+    await transport.close();
+  }
+  assert.deepEqual(received, [1, 1, 2]);
+  assert.deepEqual(writes, [{ ticket }, init, call]);
+  assert.deepEqual(stdio, [init, init, call]);
+  assert.deepEqual(closed, ['new', 'old']);
 });

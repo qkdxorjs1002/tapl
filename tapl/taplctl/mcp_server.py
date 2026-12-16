@@ -32,7 +32,7 @@ SERVER_NAME = "tapl_mcp"
 
 
 def resolve_workspace_root(start: Path | None = None) -> Path:
-    """Bind one MCP process to its exact starting folder, without discovery."""
+    """Bind one MCP application to its exact starting folder, without discovery."""
 
     return db.find_repo_root(start)
 
@@ -44,7 +44,7 @@ def create_server(
     refresh_install: bool = False,
     client: str | None = None,
     viewer_mode: bool | None = None,
-    agent_viewer: viewer_runtime.AgentViewer | None = None,
+    agent_viewer: viewer_runtime.AgentViewer | viewer_runtime.SharedBrowser | None = None,
 ) -> MCPServer[None]:
     """Create a workspace-bound stdio MCP server."""
 
@@ -57,7 +57,7 @@ def create_server(
 
 def _create_server(
     *, workspace_root: Path | None, instructions: str | None, refresh_install: bool, viewer_mode: bool,
-    agent_viewer: viewer_runtime.AgentViewer | None,
+    agent_viewer: viewer_runtime.AgentViewer | viewer_runtime.SharedBrowser | None,
 ) -> MCPServer[None]:
     """Keep host policy active while registering tool schemas and help."""
     selected_client = resolve_client()

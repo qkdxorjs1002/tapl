@@ -59,7 +59,7 @@ Select a model under **Settings → Search → Search embedding model**, or use 
 
 Both models use up to 128 tokens and produce 384-dimensional vectors. In `semantic` or `hybrid` mode TAPL can build the first index in the background once there are local records, working dependencies and verified model files in the cache. It checks the local database (including the legacy local path) in these cases.
 
-- MCP starts or a RUN is archived through MCP or the Stop hook.
+- The Agent backend opens a workspace or a RUN is archived through MCP or the Stop hook.
 - Settings change through the Viewer, VS Code, `taplctl config set` or `taplctl config unset`.
 - `taplctl update` activates a new release, or a Homebrew Viewer first opens the workspace. `update --check` only checks versions.
 
@@ -93,7 +93,9 @@ taplctl searchd status --json
 taplctl searchd stop
 ```
 
-Search does not start the daemon automatically. The Homebrew formulas also does not start a preloaded search process. `searchd` can retain the model between queries and unloads it after 1,800 idle seconds by default; `search.searchd_model_idle_timeout_seconds = 0` disables idle unloading. Unloading the model does not stop the daemon. `searchd start --idle-timeout SECONDS` overrides the setting for that process.
+For local queries, the [shared MCP daemon](../reference/mcp.md#shared-daemon) loads one encoder on demand, replaces it when the model changes and releases it after 5 idle minutes. Its automatic Viewer uses the same cache. Background reindexing runs in a temporary worker. The daemon combines overlapping requests for the same database and checks again after that worker finishes.
+
+Search and Homebrew installation leave the separate `searchd` service under your control. `searchd` can retain the model between queries and unloads it after 1,800 idle seconds by default. Setting `search.searchd_model_idle_timeout_seconds = 0` disables idle unloading. Unloading the model does not stop the daemon. `searchd start --idle-timeout SECONDS` overrides the setting for that process.
 
 The default socket is `~/.tapl/searchd.sock`; `TAPL_SEARCHD_SOCKET` selects another path. Management commands also accept `--socket PATH`. A custom management socket must match the environment used by search callers. The daemon uses Unix domain sockets and is unavailable on Windows, where semantic search uses the local path when dependencies are installed and BM25 otherwise. No provider API credential is required for this local embedding model.
 

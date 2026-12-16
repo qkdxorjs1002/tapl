@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [한국어](vscode.ko.md)
 
-TAPL Workflow Viewer adds active-work and archive trees, history search, and a dashboard to VS Code. It reads the workspace through a persistent `tapl-mcp` stdio connection. A running browser Viewer service is not required.
+TAPL Workflow Viewer adds active-work and archive trees, history search, and a dashboard to VS Code. It uses a workspace-specific MCP connection to the [shared daemon](../reference/mcp.md#shared-daemon) when available. A running browser Viewer service is not required.
 
 Select Codex and Claude Code RUNs from the same dashboard, including RUNs stored in one database. RUN selection, shared history results, and details preserve their database source. See [Viewer](viewer.md).
 
@@ -59,7 +59,9 @@ TAPL continues to follow VS Code's live color palette. A matching light/dark app
 
 ## Workspace and session routing
 
-The initial target is the first VS Code workspace folder. Change folders in VS Code. The extension starts a separate local stdio process with that folder as its working directory and sets `TAPL_MCP_MODE=viewer` for the process. It resolves the executable settings and database in that workspace. Agent connections continue to use their host hook session rules. See [Viewer stdio tools](../reference/mcp.md#viewer-stdio).
+The initial target is the first VS Code workspace folder. Change folders in VS Code. The extension resolves the executable and database for the selected folder, then starts `tapl-mcp` there with `TAPL_MCP_MODE=viewer`. A compatible launcher supplies a single-use Viewer ticket and exits after handing the connection to the extension. Older installations keep the stdio process.
+
+Concurrent requests for a folder share a connection. Removing the folder or leaving its connection idle for 60 seconds retires it after pending requests finish. The next request can reconnect. Agent connections continue to use their host hook session rules. See [Viewer stdio tools](../reference/mcp.md#viewer-stdio).
 
 Connections are pooled by workspace. Database and WAL events are coalesced for two seconds, then checked for a changed database or WAL with data frames. SHM bookkeeping and empty WAL creation/removal do not reload the screens. Overlapping refresh requests are combined; a change during a read schedules a follow-up check. Visible Viewer panels keep loading updates even when the VS Code window has no focus. Hidden panels defer data loading and coalesce pending changes into one catch-up refresh when visible again; focusing or clicking the window is not required. **Refresh Workflow Views** still forces a reload.
 

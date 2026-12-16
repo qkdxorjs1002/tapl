@@ -6,6 +6,14 @@
 
 Claude Code requires the exact `claude-code:<native-session-id>` hook owner on every call, even reads. Missing, raw, or foreign-client IDs are rejected. The legacy omission behavior below applies only to Codex. Approval source `request_user_input` is the TAPL provenance value for an answer confirmed through a host question tool. Host-specific policy and model setup are described in the [Claude guide](../getting-started/claude-code.md).
 
+## Shared daemon
+
+Each Agent stdio connection starts a lightweight `tapl-mcp` proxy. Initialization, pings and tool discovery use packaged metadata. The first tool call connects to the local daemon, starting it on demand. A second workspace under the same OS user and installation can reuse it. Different versions, Python environments or overrides for `TAPL_MODEL_CACHE` and `TAPL_SEARCHD_SOCKET` can select separate daemons.
+
+The connection fixes the starting folder, host and Agent or Viewer role. Each call uses the selected workspace's database and its own session rules. Closing one connection leaves other workspaces running. The daemon drops an unused workspace binding after 10 minutes if it is still running. It can exit 60 seconds after the last connection closes, once pending Viewer connections, the [automatic browser Viewer](../guides/viewer.md) and background indexing have finished. Hook commands run per event.
+
+After a disconnect, check the current RUN before repeating a write. The proxy reconnects on a subsequent call and never resends a tool invocation. See [troubleshooting](../guides/troubleshooting.md) for standalone mode.
+
 ## Common contract
 
 On an agent connection, pass the current host hook **`session_id` on every call**, including reads. Most schemas make it optional for compatibility. Codex alone permits omission and selects the isolated legacy namespace (`""`) in that case. Claude Code requires its exact namespaced owner. Identity is at most 256 characters without surrounding whitespace or control characters. `tapl_discard_run` requires an explicit owner, including `""` for a legacy RUN.
@@ -292,12 +300,12 @@ Capture failures preserve the work result. Inspect the receipt, retry failed slo
 
 ## Viewer stdio
 
-The VS Code extension starts a separate local `tapl-mcp` process with `TAPL_MCP_MODE=viewer` and checks `tools/list` for support. The Viewer profile exposes history and memory reads, workspace settings, and these Viewer-specific tools. Its reads do not require a hook session ID. Agent calls use the [common contract](#common-contract).
+The [VS Code extension](../guides/vscode.md) starts `tapl-mcp` with `TAPL_MCP_MODE=viewer` and checks `tools/list` for support. It connects directly to a compatible daemon and keeps stdio for older installations. The Viewer profile exposes history and memory reads, workspace settings, and these Viewer-specific tools. Its reads do not require a hook session ID. Agent calls use the [common contract](#common-contract).
 
 | Tool | Required arguments | Options and behavior |
 | --- | --- | --- |
 | `tapl_viewer_get_bundle` | None | Returns `protocol`, `ctl_version`, and the absolute local `asset_root` of the installed Viewer. The extension checks the advertised protocol and asset files before loading them. |
-| `tapl_viewer_dispatch` | `protocol`, `message` | Accepts protocol `1` and a Viewer command object. The current MCP process fixes the workspace. Browser-only folder commands are disabled. Settings and RUN discard retain their confirmation requirements. |
+| `tapl_viewer_dispatch` | `protocol`, `message` | Accepts protocol `1` and a Viewer command object. The MCP connection fixes the workspace. Browser-only folder commands are disabled. Settings and RUN discard retain their confirmation requirements. |
 | `tapl_viewer_get_status` | None | Optional `run_id` and `source_db`. Omit `run_id` for the workspace overview. The Viewer passes the exact RUN ID and source filename when selecting a RUN. Set `full=true` to include record bodies (default `false`). Recent-event options are `include_events` (default `false`) and `events_limit` (default 12, range 0–100). |
 | `tapl_viewer_discard_run` | `source_db`, `run_id`, `target_session_id`, `confirmed`, `confirmation_run_id` | Requires the exact local source filename, active RUN ID and stored owner. A legacy owner can be `""`. Pass literal `confirmed=true` and the exact full RUN ID in `confirmation_run_id`. |
 

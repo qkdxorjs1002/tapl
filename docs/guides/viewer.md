@@ -26,7 +26,7 @@ Open the printed URL in your browser. TAPL runs one browser Viewer in each local
 | --- | --- |
 | `taplctl viewer` | Press `Ctrl+C` in the starting terminal or run `taplctl viewer stop` as the same user. |
 | `brew services start taplctl` | Run `brew services stop taplctl` for the formula that started it. |
-| Codex or Claude Code's `tapl-mcp` | Close the last agent MCP session using it. |
+| Codex or Claude Code's `tapl-mcp` | Close the last connected Agent session and any active browser tabs. |
 
 The Viewer listens on `127.0.0.1`. For a new CLI start, it selects `.tapl/tapl-{UUID}.db` in the starting folder, without searching parent folders. A child directory is a separate workspace when initialized there.
 
@@ -36,7 +36,11 @@ The workspace picker lists subfolders, including hidden folders. Click a folder 
 
 RUN tabs open the selected RUN's records. Archives and history let you revisit earlier work, and the memory view links reusable cues to their original evidence.
 
-An agent's `tapl-mcp` reuses the local browser Viewer or starts one in the background. **Open Viewer** in the RUN classification notice uses the running Viewer's actual port and opens that workspace and RUN. If startup fails, the agent can continue recording the RUN and the notice omits the link. The link is for a browser on the same host as the Viewer. If the RUN is gone, it opens the workspace overview. The link applies to the current tab and keeps the browser's remembered workspace selection.
+When `tapl_summarize_run` first needs a RUN link, the [shared daemon](../reference/mcp.md#shared-daemon) reuses a running Viewer or starts its own HTTP listener in the same process. Tool discovery and VS Code alone leave the browser Viewer stopped. A CLI or Homebrew Viewer keeps its original owner.
+
+After the last Agent disconnects, the automatic listener waits for active HTTP requests to finish. Opening the page or polling for revisions keeps it available for another 45 seconds. A visible tab polls periodically. A hidden tab can stop polling and lose its connection.
+
+**Open Viewer** in the RUN classification notice uses the running Viewer's actual port and opens that workspace and RUN. If startup fails, the agent can continue recording the RUN and the notice omits the link. The link is for a browser on the same host as the Viewer. If the RUN is gone, it opens the workspace overview. The link applies to the current tab and keeps the browser's remembered workspace selection.
 
 On Windows, automatic Viewer startup runs without opening a terminal window. After upgrading TAPL, reconnect any agent sessions still using an older MCP process to pick up the new launcher.
 

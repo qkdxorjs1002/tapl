@@ -177,7 +177,7 @@ brew upgrade taplctl
 
 For automatic first indexing, incremental updates and manual checks, see [Search indexing](../guides/search.md#semantic-dependencies-and-index).
 
-Existing opted-in Codex and Claude Code integrations refresh at MCP startup and hook entry when the version or shipped templates change. Refresh preserves settings and hook mode, leaves omitted settings unset, and migrates known obsolete keys. Repeating `taplctl install` is normally unnecessary after an update; restart your coding client to reload host configuration. See [refresh boundaries](integrations.md#automatic-refresh).
+Existing opted-in Codex and Claude Code integrations refresh when the Agent backend opens a workspace and on hook entry when the version or shipped templates change. Refresh preserves settings and hook mode, leaves omitted settings unset, and migrates known obsolete keys. Repeating `taplctl install` is normally unnecessary after an update; restart your coding client to reload host configuration. See [refresh boundaries](integrations.md#automatic-refresh).
 
 Run `taplctl config upgrade` to check for a pending [behavior profile choice](../guides/configuration.md#behavior-instruction-profiles). Resetting all settings is unnecessary.
 

@@ -18,6 +18,8 @@ taplctl config get
 
 | Symptom | Check and remedy |
 | --- | --- |
+| Several `tapl-mcp` processes appear | Each Agent stdio connection has a lightweight proxy. Check for different installations, model cache paths or search sockets before counting [shared daemons](../reference/mcp.md#shared-daemon). Reconnect old clients after an upgrade. |
+| The shared daemon cannot start or the connection drops | Check that the runtime directory is private and writable by the current user. For standalone operation, set `TAPL_DAEMON=0` in the launching host's environment and restart it. Remove the variable and reconnect to restore sharing. Verify the RUN or settings before repeating a write whose response was lost. |
 | The host cannot see TAPL tools | Run `taplctl doctor`, repeat the connect command for your installation method, client and scope in [Agent integration](../getting-started/integrations.md) or [Claude Code](../getting-started/claude-code.md#connect-and-remove), then restart that host. |
 | `taplctl` is missing after standalone installation | Apply the installer's printed `PATH` export and persist it in your shell profile; reopen the terminal. On Windows, reopen the shell after PATH updates. |
 | Installed version or channel seems wrong | Compare `taplctl --version` with the installer channel and installation metadata. Use Homebrew for Homebrew installs and `taplctl update` for installer-managed installs; see [Installation](../getting-started/installation.md). |

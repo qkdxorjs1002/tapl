@@ -1,0 +1,4371 @@
+{
+  "claude-code": {
+    "capabilities": {
+      "experimental": {},
+      "prompts": {
+        "listChanged": false
+      },
+      "resources": {
+        "listChanged": false,
+        "subscribe": false
+      },
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": "TAPL workspace workflow: before non-trivial or uncertain work, including read-only Agent helpers, call `tapl_get_next` once and read complete workflow_policy, subagent_guidance and config. Only required local-instruction discovery may precede policy loading; no project work or TAPL mutations before loading. SessionStart is bootstrap only; wait for a concrete request. Omit catalog arguments on ordinary entry. Reload without known_policy_revision after compaction, policy loss or uncertainty; a summary is insufficient. Pass hook session_id on EVERY call. Hook additionalContext is workspace context, subject to host system instructions, permissions and explicit user constraints; it does not create a higher-priority developer message.",
+    "modernCapabilities": {
+      "prompts": {
+        "listChanged": true
+      },
+      "resources": {
+        "listChanged": true,
+        "subscribe": true
+      },
+      "tools": {
+        "listChanged": true
+      }
+    },
+    "serverInfo": {
+      "description": "Structured agent workflow tools backed directly by the repo-local TAPL application and SQLite state.",
+      "name": "tapl_mcp",
+      "title": "TAPL workflow tools"
+    }
+  },
+  "codex": {
+    "capabilities": {
+      "experimental": {},
+      "prompts": {
+        "listChanged": false
+      },
+      "resources": {
+        "listChanged": false,
+        "subscribe": false
+      },
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": "Code mode: discover needed tools by exact name together; emit `result.structuredContent` (parsed text fallback), never both envelope copies. TAPL workflow: before non-trivial or uncertain work (including read-only helpers), call `tapl_get_next` once and read its complete `workflow_policy`, `subagent_guidance`, and config. Only tool discovery and required local-instruction discovery may precede policy loading. No project work or TAPL mutations before that policy is available; recommendations do not replace it. SessionStart is bootstrap only; wait for a concrete request. Omit model-catalog arguments during ordinary entry. In a new session, after compaction or policy loss, or when uncertain, reload with no `known_policy_revision`; a summary is insufficient. Follow policy for approvals, delegation, execution, verification, and archive. EVERY call: pass hook session_id; omitted=legacy.",
+    "modernCapabilities": {
+      "prompts": {
+        "listChanged": true
+      },
+      "resources": {
+        "listChanged": true,
+        "subscribe": true
+      },
+      "tools": {
+        "listChanged": true
+      }
+    },
+    "serverInfo": {
+      "description": "Structured agent workflow tools backed directly by the repo-local TAPL application and SQLite state.",
+      "name": "tapl_mcp",
+      "title": "TAPL workflow tools"
+    },
+    "tools": [
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read all CLI-editable preferences, defaults, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files.",
+        "inputSchema": {
+          "properties": {
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "title": "get_settingsArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_settings",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_settingsDictOutput",
+          "type": "object"
+        },
+        "title": "Read TAPL settings"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Atomically save or reset preferences only as an explicit user settings action. Never call during ordinary workflow entry. A changed configuration may schedule a rebuild of the workspace's local semantic search index. Workflow approvals, RUNs and tasks are unaffected. Reject stale revisions; reload after conflicts instead of retrying writes.",
+        "inputSchema": {
+          "properties": {
+            "expected_revision": {
+              "description": "Exact revision from the settings document being edited; rejects changed files or targets.",
+              "minLength": 1,
+              "title": "Expected Revision",
+              "type": "string"
+            },
+            "reset_all": {
+              "default": false,
+              "description": "True only for an explicitly user-confirmed reset of all supported Codex and Claude settings overrides.",
+              "title": "Reset All",
+              "type": "boolean"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "values": {
+              "additionalProperties": true,
+              "description": "Canonical settings keys and structured values from tapl_get_settings. Use $inherit with an array of keys to remove overrides or $upgrade alone with follow, add or keep after an explicit choice. Use {} for reset_all.",
+              "title": "Values",
+              "type": "object"
+            }
+          },
+          "required": [
+            "values",
+            "expected_revision"
+          ],
+          "title": "save_settingsArguments",
+          "type": "object"
+        },
+        "name": "tapl_save_settings",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "save_settingsDictOutput",
+          "type": "object"
+        },
+        "title": "Save TAPL settings"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Inspect run/task/approval/batch details missing from get_next's state_summary or a write receipt, especially for resume/recovery. Conditional detail lookup, not a mandatory entry or pre-write check; no follow-up get_next is needed solely because this read ran.",
+        "inputSchema": {
+          "properties": {
+            "events_limit": {
+              "default": 12,
+              "description": "Maximum recent events to include.",
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Events Limit",
+              "type": "integer"
+            },
+            "full": {
+              "default": false,
+              "description": "Include full plan, task, and finding bodies.",
+              "title": "Full",
+              "type": "boolean"
+            },
+            "include_events": {
+              "default": false,
+              "description": "Include recent hook event summaries.",
+              "title": "Include Events",
+              "type": "boolean"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "title": "get_statusArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_status",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_statusDictOutput",
+          "type": "object"
+        },
+        "title": "Inspect TAPL workflow status"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read the specified active or historical RUN without changing session selection or ownership.",
+        "inputSchema": {
+          "properties": {
+            "run_id": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "run_id"
+          ],
+          "title": "get_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_runDictOutput",
+          "type": "object"
+        },
+        "title": "Read an exact TAPL RUN"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Paginate literal title/body/stable-ID matches. All scope federates sources; run scope requires an exact RUN ID.",
+        "inputSchema": {
+          "properties": {
+            "compact": {
+              "default": false,
+              "description": "Limit RUNs to this page and the scoped RUN. Keep 160 request characters and omit result_summary and active_runs.",
+              "title": "Compact",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "query": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Query",
+              "type": "string"
+            },
+            "run_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Run Id"
+            },
+            "scope": {
+              "default": "all",
+              "enum": [
+                "all",
+                "run"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "title": "list_recordsArguments",
+          "type": "object"
+        },
+        "name": "tapl_list_records",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "list_recordsDictOutput",
+          "type": "object"
+        },
+        "title": "Browse TAPL records"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Single entry for authoritative policy, execution config, state_summary and safe actions; omit model-catalog arguments for ordinary work. Complete catalog comparisons are optional settings checks, not session initialization; model_changes.changes contains before/after efforts or null for an absent model. Read status only for missing details and reuse write recommendations. A retained revision omits unchanged policy/config; state and requested complete comparisons stay fresh. Revisions are not approval evidence.",
+        "inputSchema": {
+          "properties": {
+            "available_models": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional live delegation-tool catalog for setup or a user-requested settings check. Omit during ordinary workflow entry. Include every exposed model/effort, including fixed agent-role models, before asserting catalog_complete. Never guess or fill missing entries from saved settings.",
+              "title": "Available Models"
+            },
+            "catalog_complete": {
+              "default": false,
+              "description": "True only after verifying available_models covers the entire live delegation-tool catalog for an explicit settings check. Default false: supplied entries are incomplete observations and cause no change/removal inference or reconfiguration prompt. Requires available_models; a verified empty catalog is allowed.",
+              "title": "Catalog Complete",
+              "type": "boolean"
+            },
+            "known_policy_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only supply a returned revision when its complete workflow_policy, subagent_guidance and config remain in the current context. Omit after compaction, in a new session, or whenever uncertain; summaries are insufficient.",
+              "title": "Known Policy Revision"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "title": "get_nextArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_next",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_nextDictOutput",
+          "type": "object"
+        },
+        "title": "Get safest TAPL action"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Save confirmed SubAgent preferences atomically to the effective .tapl/config.toml.\n\nUse the entry response's exact config path. Ask about SubAgent use and preferences first;\nthe answer authorizes this config write without a separate workflow or approval prompt. For setup or\nrequested preference updates, the calling agent summarizes preference in concise English, preserving\npriorities, constraints, and exact model IDs instead of copying the reply verbatim. TAPL stores the supplied\ntext without translating it; catalog-only keep preserves existing text. Keep the conversation in the user's language.\nUse only models and\nefforts exposed by the current delegation tool, never a provider API catalog or guesses.\nIf that catalog is unavailable, keep setup pending and work on the root agent. Preserve\nexisting choices unless the user requests an update. The receipt's top-level subagents contains\nthe complete confirmed settings, including explicit profiles=[]; subagent_guidance refers to it.\nApply both immediately without another get_next; they supersede the MCP initialization snapshot.",
+        "inputSchema": {
+          "properties": {
+            "available_models": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": "Full current delegation-tool catalog, including unselected models, saved as the last user-confirmed snapshot for change detection.",
+              "title": "Available Models",
+              "type": "object"
+            },
+            "enabled": {
+              "description": "Whether the user wants SubAgent delegation enabled.",
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "models": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": "Chosen model IDs and reasoning efforts verified against the current session's delegation tool. Empty is allowed only when disabled.",
+              "title": "Models",
+              "type": "object"
+            },
+            "preference": {
+              "default": "",
+              "description": "Concise English summary prepared by the calling agent from the confirmed user preferences. Preserve priorities, constraints, and exact model IDs; do not copy the reply verbatim or invent preferences. Catalog-only keep preserves existing text.",
+              "title": "Preference",
+              "type": "string"
+            },
+            "profiles": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional ordered task profiles with allowlisted model/effort candidates. Omit for model-neutral profiles; [] disables profiles.",
+              "title": "Profiles"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "strategy": {
+              "description": "Delegation bias selected from the user's preference.",
+              "enum": [
+                "conservative",
+                "balanced",
+                "aggressive"
+              ],
+              "title": "Strategy",
+              "type": "string"
+            },
+            "user_confirmed": {
+              "description": "True only after the user actually answers the setup question or requests these exact changes; no answer or timeout is not confirmation.",
+              "title": "User Confirmed",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "user_confirmed",
+            "enabled",
+            "strategy",
+            "models",
+            "available_models"
+          ],
+          "title": "configure_subagentsArguments",
+          "type": "object"
+        },
+        "name": "tapl_configure_subagents",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "configure_subagentsDictOutput",
+          "type": "object"
+        },
+        "title": "Save SubAgent preferences"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Validate plan detail, task contracts, dependencies, execution order, and approval state after updates.",
+        "inputSchema": {
+          "properties": {
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "title": "validate_stateArguments",
+          "type": "object"
+        },
+        "name": "tapl_validate_state",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "validate_stateDictOutput",
+          "type": "object"
+        },
+        "title": "Validate TAPL state"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Return the current lifecycle context, guidance, next actions, and validation issues.",
+        "inputSchema": {
+          "properties": {
+            "event": {
+              "default": "Manual",
+              "description": "Lifecycle event name used to select contextual workflow guidance.",
+              "title": "Event",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "title": "get_contextArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_context",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_contextDictOutput",
+          "type": "object"
+        },
+        "title": "Get TAPL lifecycle context"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Search original active and archived records when emitted memory cues are insufficient or prior evidence is needed.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum summarized matches.",
+              "title": "Limit"
+            },
+            "query": {
+              "description": "Compact task-specific query with likely files, features, or errors.",
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Query",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "title": "search_historyArguments",
+          "type": "object"
+        },
+        "name": "tapl_search_history",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "search_historyDictOutput",
+          "type": "object"
+        },
+        "title": "Search TAPL history"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read associative hints without capture or reinforcement. Verify original sources before relying on a hint.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "default": 3,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "query": {
+              "default": "",
+              "description": "Cue query; empty lists memories for manual inspection.",
+              "maxLength": 500,
+              "title": "Query",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "title": "recallArguments",
+          "type": "object"
+        },
+        "name": "tapl_recall",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "recallDictOutput",
+          "type": "object"
+        },
+        "title": "Recall TAPL memories"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Before capture or cue edits, inspect/reuse existing labels; agents may merge equivalent labels with tapl_merge_memory_cues. New concepts may use new labels. Reuse labels checked this session. Searches canonical labels and retained aliases; returns canonical labels and usage counts, not source evidence. Defaults to local; source_db reads another catalog. New labels register on successful storage; no model calls or synonym expansion.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "query": {
+              "default": "",
+              "description": "Literal label fragment; spacing differences also return suggestions.",
+              "maxLength": 200,
+              "title": "Query",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "title": "list_memory_cuesArguments",
+          "type": "object"
+        },
+        "name": "tapl_list_memory_cues",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "list_memory_cuesDictOutput",
+          "type": "object"
+        },
+        "title": "List reusable TAPL memory cues"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Agents may explicitly merge equivalent catalog concepts during storage after inspecting tapl_list_memory_cues; no per-merge approval needed. All labels must exist in the local database. Validates atomically, combines associations, and retains former labels as aliases. Preserves stored memories, revisions and search indexes; future storage resolves aliases and requires distinct cues. Never fuzzy auto-merge or query synonym expansion. Returns canonical target_cue, actual merged_cues, distinct affected_memories and merged/unchanged status.",
+        "inputSchema": {
+          "properties": {
+            "cues": {
+              "description": "1–20 existing equivalent labels or aliases to absorb.",
+              "items": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "Cues",
+              "type": "array"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            },
+            "target_cue": {
+              "description": "Existing representative label or alias; retains its current canonical label.",
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Target Cue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target_cue",
+            "cues"
+          ],
+          "title": "merge_memory_cuesArguments",
+          "type": "object"
+        },
+        "name": "tapl_merge_memory_cues",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "merge_memory_cuesDictOutput",
+          "type": "object"
+        },
+        "title": "Merge equivalent TAPL memory cues"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read a memory and its original source without capture or reinforcement. Deleted or missing memories return null.",
+        "inputSchema": {
+          "properties": {
+            "memory_id": {
+              "description": "Memory id returned by tapl_recall.",
+              "minLength": 1,
+              "title": "Memory Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "memory_id"
+          ],
+          "title": "get_memoryArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_memory",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_memoryDictOutput",
+          "type": "object"
+        },
+        "title": "Read one TAPL memory"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Connect actually used evidence read in this or an earlier RUN of the same session, without re-fetching. Returned memory hints qualify only with their exact opened original; search/list exposure alone, other sessions and discarded evidence do not. Validate atomically; return compact recorded/unchanged outcomes and preserve the first usage reason. At most 200 used references including memory originals per RUN. Does not reinforce memories or change foreign sources.",
+        "inputSchema": {
+          "$defs": {
+            "ItemReferenceUse": {
+              "additionalProperties": false,
+              "properties": {
+                "item_id": {
+                  "minimum": 1,
+                  "title": "Item Id",
+                  "type": "integer"
+                },
+                "kind": {
+                  "const": "history",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "source_db": {
+                  "description": "Exact source_db filename from the observed original read.",
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[^/\\\\]+$",
+                  "title": "Source Db",
+                  "type": "string"
+                },
+                "target_type": {
+                  "const": "item",
+                  "title": "Target Type",
+                  "type": "string"
+                },
+                "usage": {
+                  "description": "Concrete actual use in this RUN; trimmed and nonempty, at most 500 characters.",
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "title": "Usage",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source_db",
+                "usage",
+                "kind",
+                "target_type",
+                "item_id"
+              ],
+              "title": "ItemReferenceUse",
+              "type": "object"
+            },
+            "MemoryReferenceUse": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "memory",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "memory_id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "title": "Memory Id",
+                  "type": "string"
+                },
+                "source_db": {
+                  "description": "Exact source_db filename from the observed original read.",
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[^/\\\\]+$",
+                  "title": "Source Db",
+                  "type": "string"
+                },
+                "target_type": {
+                  "const": "memory",
+                  "title": "Target Type",
+                  "type": "string"
+                },
+                "usage": {
+                  "description": "Concrete actual use in this RUN; trimmed and nonempty, at most 500 characters.",
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "title": "Usage",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source_db",
+                "usage",
+                "kind",
+                "target_type",
+                "memory_id"
+              ],
+              "title": "MemoryReferenceUse",
+              "type": "object"
+            },
+            "RunReferenceUse": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "history",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "run_id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "title": "Run Id",
+                  "type": "string"
+                },
+                "source_db": {
+                  "description": "Exact source_db filename from the observed original read.",
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[^/\\\\]+$",
+                  "title": "Source Db",
+                  "type": "string"
+                },
+                "target_type": {
+                  "const": "run",
+                  "title": "Target Type",
+                  "type": "string"
+                },
+                "usage": {
+                  "description": "Concrete actual use in this RUN; trimmed and nonempty, at most 500 characters.",
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "title": "Usage",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source_db",
+                "usage",
+                "kind",
+                "target_type",
+                "run_id"
+              ],
+              "title": "RunReferenceUse",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "expected_run_id": {
+              "description": "Exact active RUN owned by this session.",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Expected Run Id",
+              "type": "string"
+            },
+            "references": {
+              "description": "Only sources actually used now, with surviving read evidence in this exact session. History must have been opened; memory needs its returned note and exact opened original.",
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "item": "#/$defs/ItemReferenceUse",
+                    "memory": "#/$defs/MemoryReferenceUse",
+                    "run": "#/$defs/RunReferenceUse"
+                  },
+                  "propertyName": "target_type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/MemoryReferenceUse"
+                  },
+                  {
+                    "$ref": "#/$defs/ItemReferenceUse"
+                  },
+                  {
+                    "$ref": "#/$defs/RunReferenceUse"
+                  }
+                ]
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "title": "References",
+              "type": "array"
+            },
+            "session_id": {
+              "description": "Required exact nonempty host hook conversation session_id; legacy omission is not supported for usage claims.",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "expected_run_id",
+            "references",
+            "session_id"
+          ],
+          "title": "use_referencesArguments",
+          "type": "object"
+        },
+        "name": "tapl_use_references",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "use_referencesDictOutput",
+          "type": "object"
+        },
+        "title": "Record actual TAPL reference usage"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Edit a memory only on an explicit user request. Use its current revision; surface conflicts for fresh review.",
+        "inputSchema": {
+          "properties": {
+            "cue": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Inspect/reuse tapl_list_memory_cues labels; agents may merge equivalent labels. Must remain distinct after alias resolution.",
+              "title": "Cue"
+            },
+            "expected_revision": {
+              "minimum": 1,
+              "title": "Expected Revision",
+              "type": "integer"
+            },
+            "memory_id": {
+              "title": "Memory Id",
+              "type": "string"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "maxLength": 240,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Note"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            },
+            "state": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "superseded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "State"
+            }
+          },
+          "required": [
+            "memory_id",
+            "expected_revision"
+          ],
+          "title": "update_memoryArguments",
+          "type": "object"
+        },
+        "name": "tapl_update_memory",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "update_memoryDictOutput",
+          "type": "object"
+        },
+        "title": "Update TAPL memory"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Tombstone a memory only on an explicit user request. Deleted memories cannot be recalled or reinforced.",
+        "inputSchema": {
+          "properties": {
+            "expected_revision": {
+              "minimum": 1,
+              "title": "Expected Revision",
+              "type": "integer"
+            },
+            "memory_id": {
+              "title": "Memory Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "memory_id",
+            "expected_revision"
+          ],
+          "title": "delete_memoryArguments",
+          "type": "object"
+        },
+        "name": "tapl_delete_memory",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "delete_memoryDictOutput",
+          "type": "object"
+        },
+        "title": "Delete TAPL memory"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read one complete plan, task, or finding when a search snippet is insufficient.",
+        "inputSchema": {
+          "properties": {
+            "compact": {
+              "default": false,
+              "description": "Omit generated body only when exactly reconstructible from retained canonical fields; preserve custom and raw content.",
+              "title": "Compact",
+              "type": "boolean"
+            },
+            "item_id": {
+              "description": "Numeric item id returned by tapl_search_history.",
+              "minimum": 1,
+              "title": "Item Id",
+              "type": "integer"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "item_id"
+          ],
+          "title": "get_itemArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_item",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_itemDictOutput",
+          "type": "object"
+        },
+        "title": "Read one TAPL item"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "List recent archived workflow runs for native clients and viewers.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum recent archives to return.",
+              "title": "Limit"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "title": "list_archivesArguments",
+          "type": "object"
+        },
+        "name": "tapl_list_archives",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "list_archivesDictOutput",
+          "type": "object"
+        },
+        "title": "List TAPL archives"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read an archive with its workflow items and events.",
+        "inputSchema": {
+          "properties": {
+            "archive_id": {
+              "description": "Archive numeric id or stable slug.",
+              "minLength": 1,
+              "title": "Archive Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "archive_id"
+          ],
+          "title": "get_archiveArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_archive",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_archiveDictOutput",
+          "type": "object"
+        },
+        "title": "Read one TAPL archive"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Classify the RUN. If viewer_url is returned, append it verbatim as a localized Markdown link.",
+        "inputSchema": {
+          "properties": {
+            "recall_query": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional focused terms/identifiers for one recall per RUN; uses the first eight lexical tokens. Omitted or empty uses the request summary with the same limit.",
+              "title": "Recall Query"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "summary": {
+              "description": "Short description of the current request. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Summary",
+              "type": "string"
+            },
+            "work_type": {
+              "description": "Request kind: answer, investigation, analysis, planning, implementation, or mixed.",
+              "enum": [
+                "answer",
+                "investigation",
+                "analysis",
+                "planning",
+                "implementation",
+                "mixed"
+              ],
+              "title": "Work Type",
+              "type": "string"
+            },
+            "workflow_mode": {
+              "description": "Execution rigor selected from fast, standard, or strict.",
+              "enum": [
+                "fast",
+                "standard",
+                "strict"
+              ],
+              "title": "Workflow Mode",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary",
+            "work_type",
+            "workflow_mode"
+          ],
+          "title": "summarize_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_summarize_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "summarize_runDictOutput",
+          "type": "object"
+        },
+        "title": "Summarize active TAPL run"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Discard after exact typed confirmation: delete empty runs, archive retained work, and never activate another run.",
+        "inputSchema": {
+          "properties": {
+            "confirmation_run_id": {
+              "description": "Full run id typed by the user; must exactly match run_id, including case.",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Confirmation Run Id",
+              "type": "string"
+            },
+            "confirmed": {
+              "description": "Literal true only after the user confirms discard.",
+              "title": "Confirmed",
+              "type": "boolean"
+            },
+            "run_id": {
+              "description": "Exact active run id selected for discard.",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            },
+            "session_id": {
+              "description": "Required explicit owner session; empty string selects a legacy run.",
+              "maxLength": 256,
+              "title": "Session Id",
+              "type": "string"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "run_id",
+            "confirmed",
+            "confirmation_run_id",
+            "session_id"
+          ],
+          "title": "discard_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_discard_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "discard_runDictOutput",
+          "type": "object"
+        },
+        "title": "Discard confirmed TAPL run"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Split explicitly requested separate run lifecycles before planning. For multiple topics, prefer distinct PLANs in one run.",
+        "inputSchema": {
+          "$defs": {
+            "SplitRunRequest": {
+              "additionalProperties": false,
+              "description": "One independently deliverable request extracted from a user prompt.",
+              "properties": {
+                "depends_on": {
+                  "description": "Keys of earlier requests that must finish before this run activates.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Depends On",
+                  "type": "array"
+                },
+                "key": {
+                  "description": "Unique stable key referenced by later depends_on entries.",
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "title": "Key",
+                  "type": "string"
+                },
+                "summary": {
+                  "description": "Standalone request summary.",
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "title": "Summary",
+                  "type": "string"
+                },
+                "work_type": {
+                  "description": "Work type for this request only.",
+                  "enum": [
+                    "answer",
+                    "investigation",
+                    "analysis",
+                    "planning",
+                    "implementation",
+                    "mixed"
+                  ],
+                  "title": "Work Type",
+                  "type": "string"
+                },
+                "workflow_mode": {
+                  "description": "Workflow rigor for this request only.",
+                  "enum": [
+                    "fast",
+                    "standard",
+                    "strict"
+                  ],
+                  "title": "Workflow Mode",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "summary",
+                "work_type",
+                "workflow_mode"
+              ],
+              "title": "SplitRunRequest",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "requests": {
+              "description": "Independent requests in input order; dependencies may reference earlier keys.",
+              "items": {
+                "$ref": "#/$defs/SplitRunRequest"
+              },
+              "maxItems": 20,
+              "minItems": 2,
+              "title": "Requests",
+              "type": "array"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "required": [
+            "requests"
+          ],
+          "title": "split_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_split_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "split_runDictOutput",
+          "type": "object"
+        },
+        "title": "Split independent TAPL runs"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved.\n\nGive each acceptance criterion an id, text and optional method. Add test requests\nwith change(kind=add) and verification_only. Use revise for corrections, replace or\ncancel with explicit exclude ids for withdrawals, inquiry for questions and confirm\nfor reviewed input with no scope change. Keep active work. For new test requests add a\nverification_only criterion, then renew scope approval and restart any active task.\nExtend a Pending check with tapl_create_task and all relevant requirement_ids, keeping\nindependent tests before tasks with unavailable dependencies.\nUse inherit_from only for explicit continuation after inspecting the archived original.",
+        "inputSchema": {
+          "$defs": {
+            "PlanSource": {
+              "additionalProperties": false,
+              "description": "Explicit continuation of an exact archived plan. No execution approval is inherited.",
+              "properties": {
+                "item_id": {
+                  "exclusiveMinimum": 0,
+                  "title": "Item Id",
+                  "type": "integer"
+                },
+                "run_id": {
+                  "description": "Exact ID of the active RUN to finish or archive. Keep this ID on retries.",
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "title": "Run Id",
+                  "type": "string"
+                },
+                "source_db": {
+                  "minLength": 1,
+                  "title": "Source Db",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source_db",
+                "run_id",
+                "item_id"
+              ],
+              "title": "PlanSource",
+              "type": "object"
+            },
+            "Requirement": {
+              "additionalProperties": false,
+              "description": "One independently checkable behavior. Use a separate id for each acceptance criterion.",
+              "properties": {
+                "id": {
+                  "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
+                  "title": "Id",
+                  "type": "string"
+                },
+                "method": {
+                  "default": "",
+                  "description": "If set, only matching check methods qualify.",
+                  "maxLength": 80,
+                  "title": "Method",
+                  "type": "string"
+                },
+                "required": {
+                  "default": true,
+                  "title": "Required",
+                  "type": "boolean"
+                },
+                "text": {
+                  "maxLength": 1500,
+                  "pattern": "\\S",
+                  "title": "Text",
+                  "type": "string"
+                },
+                "verification_only": {
+                  "default": false,
+                  "title": "Verification Only",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "text"
+              ],
+              "title": "Requirement",
+              "type": "object"
+            },
+            "RequirementChange": {
+              "additionalProperties": false,
+              "description": "Scoped delta. An omitted requirement is never implicitly cancelled.",
+              "properties": {
+                "exclude": {
+                  "items": {
+                    "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "title": "Exclude",
+                  "type": "array"
+                },
+                "id": {
+                  "maxLength": 96,
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "title": "Id",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "add",
+                    "revise",
+                    "replace",
+                    "cancel",
+                    "inquiry",
+                    "confirm"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "run_id": {
+                  "description": "Exact ID of the active RUN to finish or archive. Keep this ID on retries.",
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "title": "Run Id",
+                  "type": "string"
+                },
+                "summary": {
+                  "maxLength": 1500,
+                  "pattern": "\\S",
+                  "title": "Summary",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "run_id",
+                "id",
+                "kind",
+                "summary"
+              ],
+              "title": "RequirementChange",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "affected_files": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Affected files, modules, or interfaces. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Affected Files"
+            },
+            "approval_needs": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Approval requirements before execution. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Approval Needs"
+            },
+            "change": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RequirementChange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "custom_fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
+              "title": "Custom Fields"
+            },
+            "execution_order": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Ordered execution steps. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Execution Order"
+            },
+            "inherit_from": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlanSource"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Additional notes rendered after standard plan fields. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Notes"
+            },
+            "objective": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Plan objective. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Objective"
+            },
+            "plan_id": {
+              "default": "PLAN-001",
+              "description": "Numeric plan/spec id, e.g. PLAN-001 or SPEC-001.",
+              "pattern": "^(?:PLAN|SPEC)-\\d{3,}$",
+              "title": "Plan Id",
+              "type": "string"
+            },
+            "requirements": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/Requirement"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Plan-scoped acceptance criteria. Full snapshot unless change is supplied.",
+              "title": "Requirements"
+            },
+            "requirements_trace": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "REQ-* trace or requirement mapping. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Requirements Trace"
+            },
+            "risks": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Risks, compatibility notes, or tradeoffs. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Risks"
+            },
+            "selected_approach": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Selected implementation approach. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Selected Approach"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Plan lifecycle label, e.g. Draft or Finalized.",
+              "title": "Status"
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Compact requirements trace and approach summary. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Summary"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short human-readable plan title. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Title"
+            },
+            "validation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Validation strategy or commands. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Validation"
+            }
+          },
+          "title": "apply_planArguments",
+          "type": "object"
+        },
+        "name": "tapl_apply_plan",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "apply_planDictOutput",
+          "type": "object"
+        },
+        "title": "Create or update TAPL plan"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies.",
+        "inputSchema": {
+          "properties": {
+            "action": {
+              "description": "Concrete work to perform. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Action",
+              "type": "string"
+            },
+            "custom_fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
+              "title": "Custom Fields"
+            },
+            "depends_on": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Task ids that must be Completed before this task starts.",
+              "title": "Depends On"
+            },
+            "execution_mode": {
+              "default": "sequential",
+              "description": "Sequential or explicitly parallel execution.",
+              "enum": [
+                "sequential",
+                "parallel"
+              ],
+              "title": "Execution Mode",
+              "type": "string"
+            },
+            "executor_kind": {
+              "default": "main",
+              "description": "Main agent or actual delegated subagent executor.",
+              "enum": [
+                "main",
+                "subagent"
+              ],
+              "title": "Executor Kind",
+              "type": "string"
+            },
+            "goal": {
+              "description": "Outcome this task must achieve. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Goal",
+              "type": "string"
+            },
+            "owned_paths": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exclusive file or directory paths owned by this task.",
+              "title": "Owned Paths"
+            },
+            "parallel_group": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Shared non-empty group for compatible parallel tasks.",
+              "title": "Parallel Group"
+            },
+            "requirement_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Criteria owned by this task in spec_id.",
+              "title": "Requirement Ids"
+            },
+            "requirement_role": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "implement",
+                    "verify",
+                    "both"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Role"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "spec_id": {
+              "description": "Numeric plan/spec id, e.g. PLAN-001 or SPEC-001.",
+              "pattern": "^(?:PLAN|SPEC)-\\d{3,}$",
+              "title": "Spec Id",
+              "type": "string"
+            },
+            "task_id": {
+              "description": "Numeric task id, e.g. TASK-001.",
+              "pattern": "^TASK-\\d{3,}$",
+              "title": "Task Id",
+              "type": "string"
+            },
+            "title": {
+              "description": "Short human-readable task title. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "verification": {
+              "description": "Command, check, or review proving completion. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Verification",
+              "type": "string"
+            }
+          },
+          "required": [
+            "task_id",
+            "title",
+            "spec_id",
+            "goal",
+            "action",
+            "verification"
+          ],
+          "title": "create_taskArguments",
+          "type": "object"
+        },
+        "name": "tapl_create_task",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "create_taskDictOutput",
+          "type": "object"
+        },
+        "title": "Create TAPL task"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Mark one dependency-ready sequential task In Progress immediately before its implementation begins.",
+        "inputSchema": {
+          "properties": {
+            "custom_fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
+              "title": "Custom Fields"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "task_id": {
+              "description": "Numeric task id, e.g. TASK-001.",
+              "pattern": "^TASK-\\d{3,}$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "task_id"
+          ],
+          "title": "start_taskArguments",
+          "type": "object"
+        },
+        "name": "tapl_start_task",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "start_taskDictOutput",
+          "type": "object"
+        },
+        "title": "Start TAPL task"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Atomically dispatch tasks from the same plan and parallel_group, recording compatible legacy plus advisory selection context before returning its spawn manifest. Never batch tasks from different plans.",
+        "inputSchema": {
+          "properties": {
+            "batch_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional stable batch id for idempotent retry.",
+              "title": "Batch Id"
+            },
+            "execution_metadata": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Required for a new batch. Supply an allowed model and effort for every task. Complete model/reasoning pairs record legacy SubAgent Model before callers spawn; advisory profile, characteristics, delegation/model rationale, and override fields are merged into canonical task custom fields before the manifest returns.",
+              "title": "Execution Metadata"
+            },
+            "failure_policy": {
+              "default": "continue",
+              "description": "Non-empty batch failure policy.",
+              "minLength": 1,
+              "title": "Failure Policy",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "task_ids": {
+              "description": "At least two compatible Pending subagent task ids.",
+              "items": {
+                "description": "Numeric task id, e.g. TASK-001.",
+                "pattern": "^TASK-\\d{3,}$",
+                "type": "string"
+              },
+              "minItems": 2,
+              "title": "Task Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "task_ids"
+          ],
+          "title": "dispatch_tasksArguments",
+          "type": "object"
+        },
+        "name": "tapl_dispatch_tasks",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "dispatch_tasksDictOutput",
+          "type": "object"
+        },
+        "title": "Dispatch parallel TAPL tasks"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Mark a task Completed only after implementation and verification; settle parallel work with its exact execution id. Report checks per requirement with evidence, actual method and environment. Only use passed for observed behavior.",
+        "inputSchema": {
+          "$defs": {
+            "RequirementCheck": {
+              "additionalProperties": false,
+              "description": "Report only observed evidence, including any substitutes or skipped checks.",
+              "properties": {
+                "environment": {
+                  "default": "",
+                  "maxLength": 240,
+                  "title": "Environment",
+                  "type": "string"
+                },
+                "evidence": {
+                  "maxLength": 1500,
+                  "pattern": "\\S",
+                  "title": "Evidence",
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
+                  "title": "Id",
+                  "type": "string"
+                },
+                "method": {
+                  "default": "",
+                  "maxLength": 80,
+                  "title": "Method",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "implemented",
+                    "partial",
+                    "passed",
+                    "failed",
+                    "not_run"
+                  ],
+                  "title": "Status",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "evidence"
+              ],
+              "title": "RequirementCheck",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "checks": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/RequirementCheck"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Checks"
+            },
+            "custom_fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
+              "title": "Custom Fields"
+            },
+            "execution_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact execution id required for a dispatched parallel task.",
+              "title": "Execution Id"
+            },
+            "result": {
+              "description": "Completion note for Completed tasks. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Result",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "task_id": {
+              "description": "Numeric task id, e.g. TASK-001.",
+              "pattern": "^TASK-\\d{3,}$",
+              "title": "Task Id",
+              "type": "string"
+            },
+            "verification": {
+              "description": "Command, check, or review proving completion. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Verification",
+              "type": "string"
+            }
+          },
+          "required": [
+            "task_id",
+            "verification",
+            "result"
+          ],
+          "title": "complete_taskArguments",
+          "type": "object"
+        },
+        "name": "tapl_complete_task",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "complete_taskDictOutput",
+          "type": "object"
+        },
+        "title": "Complete TAPL task"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Record the blocker and next action. Preserve valid checks per ID, even on mixed outcomes.\nA Blocked task stays incomplete. Do not finish or archive the RUN while blocked.",
+        "inputSchema": {
+          "$defs": {
+            "RequirementCheck": {
+              "additionalProperties": false,
+              "description": "Report only observed evidence, including any substitutes or skipped checks.",
+              "properties": {
+                "environment": {
+                  "default": "",
+                  "maxLength": 240,
+                  "title": "Environment",
+                  "type": "string"
+                },
+                "evidence": {
+                  "maxLength": 1500,
+                  "pattern": "\\S",
+                  "title": "Evidence",
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
+                  "title": "Id",
+                  "type": "string"
+                },
+                "method": {
+                  "default": "",
+                  "maxLength": 80,
+                  "title": "Method",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "implemented",
+                    "partial",
+                    "passed",
+                    "failed",
+                    "not_run"
+                  ],
+                  "title": "Status",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "evidence"
+              ],
+              "title": "RequirementCheck",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "blocker": {
+              "description": "Reason a Blocked task cannot proceed. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Blocker",
+              "type": "string"
+            },
+            "checks": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/RequirementCheck"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Checks"
+            },
+            "custom_fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
+              "title": "Custom Fields"
+            },
+            "execution_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact execution id required for a dispatched parallel task.",
+              "title": "Execution Id"
+            },
+            "next_action": {
+              "description": "Specific action that would unblock a Blocked task. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Next Action",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "task_id": {
+              "description": "Numeric task id, e.g. TASK-001.",
+              "pattern": "^TASK-\\d{3,}$",
+              "title": "Task Id",
+              "type": "string"
+            },
+            "verification": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current verification evidence, if changed. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Verification"
+            }
+          },
+          "required": [
+            "task_id",
+            "blocker",
+            "next_action"
+          ],
+          "title": "block_taskArguments",
+          "type": "object"
+        },
+        "name": "tapl_block_task",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "block_taskDictOutput",
+          "type": "object"
+        },
+        "title": "Block TAPL task"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Skip only out-of-scope or superseded work. Never skip an unresolved dependency to advance or finish.",
+        "inputSchema": {
+          "properties": {
+            "custom_fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "JSON object of history-relevant metadata; values may be any JSON type and top-level null values delete keys.",
+              "title": "Custom Fields"
+            },
+            "execution_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact execution id required for a dispatched parallel task.",
+              "title": "Execution Id"
+            },
+            "result": {
+              "description": "Reason the task is intentionally skipped. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Result",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "task_id": {
+              "description": "Numeric task id, e.g. TASK-001.",
+              "pattern": "^TASK-\\d{3,}$",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "task_id",
+            "result"
+          ],
+          "title": "skip_taskArguments",
+          "type": "object"
+        },
+        "name": "tapl_skip_task",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "skip_taskDictOutput",
+          "type": "object"
+        },
+        "title": "Skip TAPL task"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Cancel an active batch after spawn failure or intentional stop and settle every active execution.",
+        "inputSchema": {
+          "properties": {
+            "batch_id": {
+              "description": "Active execution batch id.",
+              "minLength": 1,
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "block_tasks": {
+              "default": true,
+              "description": "Block tasks instead of returning them to Pending.",
+              "title": "Block Tasks",
+              "type": "boolean"
+            },
+            "reason": {
+              "description": "Why the batch is being cancelled.",
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "required": [
+            "batch_id",
+            "reason"
+          ],
+          "title": "cancel_batchArguments",
+          "type": "object"
+        },
+        "name": "tapl_cancel_batch",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "cancel_batchDictOutput",
+          "type": "object"
+        },
+        "title": "Cancel TAPL batch"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Recover an interrupted batch and return its active tasks to Pending before a safe retry.",
+        "inputSchema": {
+          "properties": {
+            "batch_id": {
+              "description": "Interrupted execution batch id.",
+              "minLength": 1,
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why recovery is required.",
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "required": [
+            "batch_id",
+            "reason"
+          ],
+          "title": "recover_batchArguments",
+          "type": "object"
+        },
+        "name": "tapl_recover_batch",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "recover_batchDictOutput",
+          "type": "object"
+        },
+        "title": "Recover TAPL batch"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Record only a decision-relevant external or implementation finding with its source and impact.",
+        "inputSchema": {
+          "properties": {
+            "finding": {
+              "default": "",
+              "description": "Finding details. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Finding",
+              "type": "string"
+            },
+            "impact": {
+              "default": "",
+              "description": "Why the finding matters. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Impact",
+              "type": "string"
+            },
+            "related_ids": {
+              "default": "",
+              "description": "Related plan, task, or item ids.",
+              "title": "Related Ids",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source": {
+              "default": "",
+              "description": "Where the finding came from. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "title": "Source",
+              "type": "string"
+            },
+            "title": {
+              "description": "Short finding title. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "title": "add_findingArguments",
+          "type": "object"
+        },
+        "name": "tapl_add_finding",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "add_findingDictOutput",
+          "type": "object"
+        },
+        "title": "Record TAPL finding"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Record the user's authorization to execute. Use source=explicit_user when the conversation makes the instruction and scope clear, such as 'deploy it' after discussing a deployment. For an affirmative host question answer, use source=request_user_input and the approval_scope captured before asking.",
+        "inputSchema": {
+          "properties": {
+            "approval_scope": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Required for source=request_user_input. Copy execution_confirmation.scope before asking and pass it after the user's explicit approval. The scope identifies the current RUN and plans.",
+              "title": "Approval Scope"
+            },
+            "prompt": {
+              "description": "Approved or rejected execution scope. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Prompt",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source": {
+              "default": "explicit_user",
+              "description": "Approval origin: explicit_user (an instruction clear in context) or request_user_input (an affirmative host-tool answer).",
+              "enum": [
+                "explicit_user",
+                "request_user_input"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "title": "approve_executionArguments",
+          "type": "object"
+        },
+        "name": "tapl_approve_execution",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "approve_executionDictOutput",
+          "type": "object"
+        },
+        "title": "Approve TAPL execution"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Record an explicit execution rejection and keep executable work pending or blocked.",
+        "inputSchema": {
+          "properties": {
+            "prompt": {
+              "description": "Rejected execution scope.",
+              "minLength": 1,
+              "title": "Prompt",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "source": {
+              "default": "explicit_user",
+              "description": "Approval origin: explicit_user (an instruction clear in context) or request_user_input (an affirmative host-tool answer).",
+              "enum": [
+                "explicit_user",
+                "request_user_input"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "title": "reject_executionArguments",
+          "type": "object"
+        },
+        "name": "tapl_reject_execution",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "reject_executionDictOutput",
+          "type": "object"
+        },
+        "title": "Reject TAPL execution"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Record the final result before archiving only when incomplete_tasks=0. Blocked tasks prevent finishing.\n\nFor planning-only scope, call this only after the user explicitly chooses to finish or archive the run.",
+        "inputSchema": {
+          "$defs": {
+            "MemoryCandidate": {
+              "additionalProperties": false,
+              "properties": {
+                "cue": {
+                  "description": "3–5 distinct concepts after alias resolution. Inspect/reuse tapl_list_memory_cues labels; agents may merge equivalent labels with tapl_merge_memory_cues. Add labels only for new concepts.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "minItems": 3,
+                  "title": "Cue",
+                  "type": "array"
+                },
+                "note": {
+                  "description": "Reusable verified lesson that reduces future source exploration; at most 240 characters, with no sentence-count rule.",
+                  "maxLength": 240,
+                  "minLength": 1,
+                  "title": "Note",
+                  "type": "string"
+                },
+                "replaces_memory_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Replaces Memory Id"
+                },
+                "slot": {
+                  "maximum": 2,
+                  "minimum": 1,
+                  "title": "Slot",
+                  "type": "integer"
+                },
+                "source_item_id": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Source Item Id"
+                },
+                "source_run_id": {
+                  "minLength": 1,
+                  "title": "Source Run Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slot",
+                "cue",
+                "note",
+                "source_run_id"
+              ],
+              "title": "MemoryCandidate",
+              "type": "object"
+            },
+            "MemoryReview": {
+              "additionalProperties": false,
+              "properties": {
+                "decision": {
+                  "description": "Candidates imply capture. Choose skip when no eligible lesson remains or to acknowledge an abandoned failure.",
+                  "enum": [
+                    "capture",
+                    "skip"
+                  ],
+                  "title": "Decision",
+                  "type": "string"
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "maxLength": 240,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Concise reason, required for skip; never include secrets.",
+                  "title": "Reason"
+                }
+              },
+              "required": [
+                "decision"
+              ],
+              "title": "MemoryReview",
+              "type": "object"
+            },
+            "MemoryUse": {
+              "additionalProperties": false,
+              "properties": {
+                "memory_id": {
+                  "minLength": 1,
+                  "title": "Memory Id",
+                  "type": "string"
+                },
+                "revision": {
+                  "minimum": 1,
+                  "title": "Revision",
+                  "type": "integer"
+                },
+                "source_checked": {
+                  "title": "Source Checked",
+                  "type": "boolean"
+                },
+                "source_db": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+                  "title": "Source Db"
+                },
+                "usage": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "title": "Usage",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory_id",
+                "revision",
+                "source_checked",
+                "usage"
+              ],
+              "title": "MemoryUse",
+              "type": "object"
+            }
+          },
+          "properties": {
+            "expected_run_id": {
+              "description": "Exact ID of the active RUN to finish or archive. Keep this ID on retries.",
+              "minLength": 1,
+              "pattern": "\\S",
+              "title": "Expected Run Id",
+              "type": "string"
+            },
+            "memory_candidates": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/MemoryCandidate"
+                  },
+                  "maxItems": 2,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "At most two lessons meeting all three checks: recurring cues, reduced future search, verified source; implies capture.",
+              "title": "Memory Candidates"
+            },
+            "memory_review": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MemoryReview"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Explicit capture or skip review; skip requires a concise reason. Omission without candidates leaves review_required."
+            },
+            "memory_uses": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/MemoryUse"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only memories actually used after checking their original source.",
+              "title": "Memory Uses"
+            },
+            "result": {
+              "description": "Short description of the completed result. Human-readable text; preserve natural word spacing and literal identifiers.",
+              "minLength": 1,
+              "title": "Result",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            }
+          },
+          "required": [
+            "result",
+            "expected_run_id"
+          ],
+          "title": "finish_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_finish_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "finish_runDictOutput",
+          "type": "object"
+        },
+        "title": "Finish TAPL run"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Archive a completed, superseded, or intentionally deferred run after every task and batch is settled.\n\nFor planning-only scope, call this only after the user explicitly chooses to archive the run.",
+        "inputSchema": {
+          "properties": {
+            "expected_run_id": {
+              "description": "Exact ID of the active RUN to finish or archive. Keep this ID on retries.",
+              "minLength": 1,
+              "pattern": "\\S",
+              "title": "Expected Run Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current host hook session_id. Pass the exact TAPL identity on EVERY call, including reads. Claude Code requires its claude-code: namespaced hook identity; omission is supported only in Codex's isolated legacy namespace.",
+              "title": "Session Id"
+            },
+            "slug": {
+              "description": "Stable timestamped archive slug.",
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            },
+            "summary": {
+              "default": "",
+              "description": "Concise archive summary.",
+              "maxLength": 2000,
+              "title": "Summary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "expected_run_id"
+          ],
+          "title": "finish_archiveArguments",
+          "type": "object"
+        },
+        "name": "tapl_finish_archive",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "finish_archiveDictOutput",
+          "type": "object"
+        },
+        "title": "Archive TAPL run"
+      }
+    ]
+  },
+  "handshake": [
+    "2024-11-05",
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25"
+  ],
+  "latest": "2025-11-25",
+  "modern": [
+    "2026-07-28"
+  ],
+  "viewer": {
+    "capabilities": {
+      "experimental": {},
+      "prompts": {
+        "listChanged": false
+      },
+      "resources": {
+        "listChanged": false,
+        "subscribe": false
+      },
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": "Workspace Viewer. Select RUNs by their source_db and run_id.",
+    "modernCapabilities": {
+      "prompts": {
+        "listChanged": true
+      },
+      "resources": {
+        "listChanged": true,
+        "subscribe": true
+      },
+      "tools": {
+        "listChanged": true
+      }
+    },
+    "serverInfo": {
+      "description": "Read workspace histories and manage explicit Viewer actions.",
+      "name": "tapl_mcp",
+      "title": "TAPL Viewer"
+    },
+    "tools": [
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Locate the packaged Viewer assets and report their native message protocol.",
+        "inputSchema": {
+          "properties": {},
+          "title": "viewer_get_bundleArguments",
+          "type": "object"
+        },
+        "name": "tapl_viewer_get_bundle",
+        "outputSchema": {
+          "properties": {
+            "asset_root": {
+              "description": "Absolute directory containing the installed TAPL Viewer assets.",
+              "title": "Asset Root",
+              "type": "string"
+            },
+            "ctl_version": {
+              "description": "Version of the taplctl installation serving this bundle.",
+              "title": "Ctl Version",
+              "type": "string"
+            },
+            "ok": {
+              "const": true,
+              "title": "Ok",
+              "type": "boolean"
+            },
+            "protocol": {
+              "const": 1,
+              "title": "Protocol",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ok",
+            "protocol",
+            "asset_root",
+            "ctl_version"
+          ],
+          "title": "ViewerBundle",
+          "type": "object"
+        },
+        "title": "Locate the installed TAPL Viewer bundle"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Handle a Viewer message, including explicit writes, within the current MCP workspace.",
+        "inputSchema": {
+          "properties": {
+            "message": {
+              "additionalProperties": true,
+              "description": "Native Viewer command and arguments.",
+              "title": "Message",
+              "type": "object"
+            },
+            "protocol": {
+              "description": "Native Viewer protocol version (1).",
+              "maximum": 1,
+              "minimum": 1,
+              "title": "Protocol",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "protocol",
+            "message"
+          ],
+          "title": "viewer_dispatchArguments",
+          "type": "object"
+        },
+        "name": "tapl_viewer_dispatch",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "viewer_dispatchDictOutput",
+          "type": "object"
+        },
+        "title": "Dispatch a workspace Viewer message"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read a selected RUN and its owner from an exact source, or show the active workspace inventory.",
+        "inputSchema": {
+          "properties": {
+            "events_limit": {
+              "default": 12,
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Events Limit",
+              "type": "integer"
+            },
+            "full": {
+              "default": false,
+              "title": "Full",
+              "type": "boolean"
+            },
+            "include_events": {
+              "default": false,
+              "title": "Include Events",
+              "type": "boolean"
+            },
+            "run_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Run Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "title": "viewer_get_statusArguments",
+          "type": "object"
+        },
+        "name": "tapl_viewer_get_status",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "viewer_get_statusDictOutput",
+          "type": "object"
+        },
+        "title": "Read TAPL Viewer status"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Discard the local active RUN after the user confirms its complete ID and its recorded owner matches.",
+        "inputSchema": {
+          "properties": {
+            "confirmation_run_id": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Confirmation Run Id",
+              "type": "string"
+            },
+            "confirmed": {
+              "title": "Confirmed",
+              "type": "boolean"
+            },
+            "run_id": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            },
+            "source_db": {
+              "minLength": 1,
+              "title": "Source Db",
+              "type": "string"
+            },
+            "target_session_id": {
+              "maxLength": 256,
+              "title": "Target Session Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_db",
+            "run_id",
+            "target_session_id",
+            "confirmed",
+            "confirmation_run_id"
+          ],
+          "title": "viewer_discard_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_viewer_discard_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "viewer_discard_runDictOutput",
+          "type": "object"
+        },
+        "title": "Discard a confirmed Viewer RUN"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read all CLI-editable preferences, defaults, overrides and revision for this workspace's effective config. Independent of RUNs and workflow state; never writes files.",
+        "inputSchema": {
+          "properties": {
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "title": "get_settingsArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_settings",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_settingsDictOutput",
+          "type": "object"
+        },
+        "title": "Read TAPL settings"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Atomically save or reset preferences only as an explicit user settings action. Never call during ordinary workflow entry. A changed configuration may schedule a rebuild of the workspace's local semantic search index. Workflow approvals, RUNs and tasks are unaffected. Reject stale revisions; reload after conflicts instead of retrying writes.",
+        "inputSchema": {
+          "properties": {
+            "expected_revision": {
+              "description": "Exact revision from the settings document being edited; rejects changed files or targets.",
+              "minLength": 1,
+              "title": "Expected Revision",
+              "type": "string"
+            },
+            "reset_all": {
+              "default": false,
+              "description": "True only for an explicitly user-confirmed reset of all supported Codex and Claude settings overrides.",
+              "title": "Reset All",
+              "type": "boolean"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "values": {
+              "additionalProperties": true,
+              "description": "Canonical settings keys and structured values from tapl_get_settings. Use $inherit with an array of keys to remove overrides or $upgrade alone with follow, add or keep after an explicit choice. Use {} for reset_all.",
+              "title": "Values",
+              "type": "object"
+            }
+          },
+          "required": [
+            "values",
+            "expected_revision"
+          ],
+          "title": "save_settingsArguments",
+          "type": "object"
+        },
+        "name": "tapl_save_settings",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "save_settingsDictOutput",
+          "type": "object"
+        },
+        "title": "Save TAPL settings"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read the specified active or historical RUN without changing session selection or ownership.",
+        "inputSchema": {
+          "properties": {
+            "run_id": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "run_id"
+          ],
+          "title": "get_runArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_run",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_runDictOutput",
+          "type": "object"
+        },
+        "title": "Read an exact TAPL RUN"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Paginate literal title/body/stable-ID matches. All scope federates sources; run scope requires an exact RUN ID.",
+        "inputSchema": {
+          "properties": {
+            "compact": {
+              "default": false,
+              "description": "Limit RUNs to this page and the scoped RUN. Keep 160 request characters and omit result_summary and active_runs.",
+              "title": "Compact",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "query": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Query",
+              "type": "string"
+            },
+            "run_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Run Id"
+            },
+            "scope": {
+              "default": "all",
+              "enum": [
+                "all",
+                "run"
+              ],
+              "title": "Scope",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "title": "list_recordsArguments",
+          "type": "object"
+        },
+        "name": "tapl_list_records",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "list_recordsDictOutput",
+          "type": "object"
+        },
+        "title": "Browse TAPL records"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Search original active and archived records when emitted memory cues are insufficient or prior evidence is needed.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum summarized matches.",
+              "title": "Limit"
+            },
+            "query": {
+              "description": "Compact task-specific query with likely files, features, or errors.",
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Query",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "title": "search_historyArguments",
+          "type": "object"
+        },
+        "name": "tapl_search_history",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "search_historyDictOutput",
+          "type": "object"
+        },
+        "title": "Search TAPL history"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read associative hints without capture or reinforcement. Verify original sources before relying on a hint.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "default": 3,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "query": {
+              "default": "",
+              "description": "Cue query; empty lists memories for manual inspection.",
+              "maxLength": 500,
+              "title": "Query",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "title": "recallArguments",
+          "type": "object"
+        },
+        "name": "tapl_recall",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "recallDictOutput",
+          "type": "object"
+        },
+        "title": "Recall TAPL memories"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read a memory and its original source without capture or reinforcement. Deleted or missing memories return null.",
+        "inputSchema": {
+          "properties": {
+            "memory_id": {
+              "description": "Memory id returned by tapl_recall.",
+              "minLength": 1,
+              "title": "Memory Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "memory_id"
+          ],
+          "title": "get_memoryArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_memory",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_memoryDictOutput",
+          "type": "object"
+        },
+        "title": "Read one TAPL memory"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read one complete plan, task, or finding when a search snippet is insufficient.",
+        "inputSchema": {
+          "properties": {
+            "compact": {
+              "default": false,
+              "description": "Omit generated body only when exactly reconstructible from retained canonical fields; preserve custom and raw content.",
+              "title": "Compact",
+              "type": "boolean"
+            },
+            "item_id": {
+              "description": "Numeric item id returned by tapl_search_history.",
+              "minimum": 1,
+              "title": "Item Id",
+              "type": "integer"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "item_id"
+          ],
+          "title": "get_itemArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_item",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_itemDictOutput",
+          "type": "object"
+        },
+        "title": "Read one TAPL item"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "List recent archived workflow runs for native clients and viewers.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum recent archives to return.",
+              "title": "Limit"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            }
+          },
+          "title": "list_archivesArguments",
+          "type": "object"
+        },
+        "name": "tapl_list_archives",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "list_archivesDictOutput",
+          "type": "object"
+        },
+        "title": "List TAPL archives"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Read an archive with its workflow items and events.",
+        "inputSchema": {
+          "properties": {
+            "archive_id": {
+              "description": "Archive numeric id or stable slug.",
+              "minLength": 1,
+              "title": "Archive Id",
+              "type": "string"
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Agent connections use the exact host hook session_id. Viewer connections omit it.",
+              "title": "Session Id"
+            },
+            "source_db": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Exact source_db filename returned by history, archive, memory, or run results. Preserve it when following a source pointer; omission selects local history.",
+              "title": "Source Db"
+            }
+          },
+          "required": [
+            "archive_id"
+          ],
+          "title": "get_archiveArguments",
+          "type": "object"
+        },
+        "name": "tapl_get_archive",
+        "outputSchema": {
+          "additionalProperties": true,
+          "title": "get_archiveDictOutput",
+          "type": "object"
+        },
+        "title": "Read one TAPL archive"
+      }
+    ]
+  }
+}

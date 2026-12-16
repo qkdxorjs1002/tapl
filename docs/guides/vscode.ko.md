@@ -2,7 +2,7 @@
 
 [문서 홈](../README.ko.md) · [English](vscode.md)
 
-TAPL Workflow Viewer는 VS Code에 활성 작업·아카이브 트리, 이력 검색, 대시보드를 추가합니다. 지속 연결하는 `tapl-mcp` stdio 클라이언트로 워크스페이스를 읽으며 브라우저 Viewer 서비스는 필요하지 않습니다.
+TAPL Workflow Viewer는 VS Code에 활성 작업·아카이브 트리, 이력 검색, 대시보드를 추가합니다. 지원되는 설치본에서는 워크스페이스별로 [공유 데몬](../reference/mcp.ko.md#shared-daemon)에 연결합니다. 브라우저 Viewer 서비스는 필요하지 않습니다.
 
 같은 DB에 저장된 RUN을 포함해 Codex와 Claude Code RUN을 한 대시보드에서 선택할 수 있습니다. RUN 선택, 공유 이력 검색 결과, 상세 조회에는 원본 DB가 유지됩니다. [Viewer](viewer.ko.md)를 참고하세요.
 
@@ -59,7 +59,9 @@ TAPL은 VS Code의 실시간 색상 팔레트를 계속 따릅니다. 밝기가 
 
 ## 워크스페이스와 세션 라우팅
 
-처음에는 VS Code의 첫 번째 워크스페이스 폴더를 사용합니다. 폴더는 VS Code에서 변경합니다. 확장은 해당 폴더를 작업 디렉터리로 사용해 별도의 로컬 stdio 프로세스를 시작하고 프로세스에 `TAPL_MCP_MODE=viewer`를 설정합니다. 실행 파일 설정과 DB도 그 워크스페이스에서 찾습니다. Agent 연결에는 각 호스트의 hook 세션 규칙이 계속 적용됩니다. [Viewer stdio 도구](../reference/mcp.ko.md#viewer-stdio)를 참고하세요.
+처음에는 VS Code의 첫 번째 워크스페이스 폴더를 사용합니다. 폴더는 VS Code에서 변경합니다. 확장은 선택한 폴더에서 실행 파일 설정과 DB를 찾고 그 폴더에서 `TAPL_MCP_MODE=viewer`로 `tapl-mcp`를 실행합니다. 지원되는 실행기는 Viewer 전용 일회용 연결 정보를 확장에 넘기고 종료됩니다. 구버전에서는 stdio 프로세스를 유지합니다.
+
+같은 폴더의 동시 요청은 연결 하나를 공유합니다. 폴더를 제거하면 처리 중인 요청을 마친 뒤 연결을 닫습니다. 60초 동안 사용하지 않은 연결도 정리하고 다음 요청에서 다시 연결합니다. Agent 연결에는 각 호스트의 hook 세션 규칙이 계속 적용됩니다. [Viewer stdio 도구](../reference/mcp.ko.md#viewer-stdio)를 참고하세요.
 
 연결은 워크스페이스별로 관리합니다. DB·WAL 이벤트를 2초 동안 모은 뒤 DB 또는 데이터 프레임이 있는 WAL의 변경을 확인합니다. SHM 관리 작업이나 빈 WAL 생성·삭제만으로는 화면을 다시 조회하지 않습니다. 겹치는 갱신 요청은 합치며 조회 도중 변경이 발생하면 후속 확인을 예약합니다. 표시 중인 Viewer 패널은 VS Code 창에 포커스가 없어도 데이터 갱신을 계속합니다. 숨겨진 패널은 데이터 조회를 미루고, 다시 표시되면 그동안의 변경을 한 번의 갱신으로 모아 최신 상태를 반영하므로 창에 포커스를 주거나 클릭할 필요가 없습니다. **Refresh Workflow Views**는 계속 강제 갱신합니다.
 

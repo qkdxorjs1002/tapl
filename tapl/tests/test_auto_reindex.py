@@ -203,3 +203,33 @@ def test_after_archive_runs_only_after_commit_and_cannot_fail_archive(tmp_path, 
         assert not scheduled
         assert owner.finish_archive("done", expected_run_id=run_id)["ok"]
     assert scheduled == [(tmp_path.resolve(), "archived", True)]
+
+
+def test_same_db_requests_share_a_worker_and_recheck_after_completion(tmp_path, legacy_index, monkeypatch):
+    path, _ = legacy_index
+    spawned, checks = [], []
+    release, rechecked = Event(), Event()
+
+    def needs_update(*args, **kwargs):
+        checks.append(args[0])
+        if release.is_set():
+            rechecked.set()
+            return False
+        return True
+
+    def start(command, **kwargs):
+        spawned.append(command)
+        return SimpleNamespace(wait=lambda: release.wait(5))
+
+    monkeypatch.setattr(auto_reindex, "_needs_update", needs_update)
+    monkeypatch.setattr(auto_reindex.subprocess, "Popen", start)
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert all(pool.map(auto_reindex.schedule, [tmp_path] * 12))
+        assert auto_reindex.busy()
+        assert len(spawned) == 1
+    finally:
+        release.set()
+    assert rechecked.wait(5)
+    assert checks == [path] * 13
+    assert len(spawned) == 1

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from taplctl import cli, config, hook_cli, install, mcp_server
+from taplctl import cli, config, hook_cli, install
 
 
 MANAGEMENT_COMMANDS = {
@@ -51,7 +51,7 @@ class PublicCliBoundaryTests(unittest.TestCase):
         self.assertTrue({"status", "mcp", "hook-event", "recall", "update-memory", "delete-memory"}.isdisjoint(commands))
 
     def test_legacy_launchers_delegate_to_native_startup_for_migration(self) -> None:
-        with mock.patch.object(mcp_server, "main") as native_mcp:
+        with mock.patch("taplctl.mcp_proxy.main") as native_mcp:
             self.assertEqual(cli.main(["mcp"]), 0)
         native_mcp.assert_called_once_with()
         arguments = ["--event", "UserPromptSubmit", "--mode", "enforce"]
@@ -505,7 +505,7 @@ cwd = "/other/workspace"
         pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
         scripts = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["scripts"]
         self.assertEqual(scripts["tapl-hook"], "taplctl.hook_cli:main")
-        self.assertEqual(scripts["tapl-mcp"], "taplctl.mcp_server:main")
+        self.assertEqual(scripts["tapl-mcp"], "taplctl.mcp_proxy:main")
 
 
 if __name__ == "__main__":

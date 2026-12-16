@@ -129,7 +129,7 @@ Use `--dry-run` to preview. See [configuration](../guides/configuration.md) for 
 
 ## Automatic refresh
 
-At production MCP startup and hook entry, TAPL checks version and shipped-template fingerprints for the current client's previously installed scopes. It preserves hook mode, leaves omitted settings unset, and migrates known obsolete managed keys. Codex refresh also removes an obsolete TAPL MCP `cwd` override so the server can use the session working folder.
+When the [shared daemon](../reference/mcp.md#shared-daemon) first opens an Agent workspace for a client and on hook entry, TAPL checks version and shipped-template fingerprints for the current client's previously installed scopes. It preserves hook mode, leaves omitted settings unset, and migrates known obsolete managed keys. Codex refresh also removes an obsolete TAPL MCP `cwd` override so the server can use the session working folder.
 
 Each client has separate opt-in markers under user `~/.tapl` or repository `.tapl`:
 

@@ -59,7 +59,7 @@ Viewer **설정 → 검색 → 검색 임베딩 모델**에서 선택하거나 `
 
 두 모델 모두 최대 128토큰을 처리하고 384차원 벡터를 생성합니다. `semantic` 또는 `hybrid` 모드에서 로컬 기록과 정상 의존성이 있고 캐시의 모델 파일이 검증되면 백그라운드에서 첫 색인을 만들 수 있습니다. 다음 경우에 구형 경로를 포함한 로컬 DB를 확인합니다.
 
-- MCP를 시작하거나 MCP 또는 Stop 후크에서 RUN을 보관한 경우
+- Agent 백엔드가 작업 영역을 열거나 MCP 또는 Stop 후크에서 RUN을 보관한 경우
 - Viewer, VS Code, `taplctl config set` 또는 `taplctl config unset`으로 설정을 변경한 경우
 - `taplctl update`로 새 릴리스를 활성화하거나 Homebrew Viewer에서 작업 공간을 처음 연 경우. `update --check`는 버전만 확인합니다.
 
@@ -93,7 +93,9 @@ taplctl searchd status --json
 taplctl searchd stop
 ```
 
-검색이 daemon을 자동 시작하지는 않습니다. Homebrew formula도 미리 로드한 검색 프로세스를 자동 시작하지 않습니다. `searchd`는 질의 사이에 모델을 유지하고 기본 1,800초 유휴 후 모델을 해제합니다. `search.searchd_model_idle_timeout_seconds = 0`은 유휴 해제를 끕니다. 모델 해제는 daemon 종료와 다릅니다. `searchd start --idle-timeout SECONDS`로 해당 프로세스 값을 덮어쓸 수 있습니다.
+[공유 MCP 데몬](../reference/mcp.ko.md#shared-daemon)은 로컬 질의에 필요한 인코더 하나를 처음 사용할 때 불러오고, 모델이 바뀌면 교체하며, 5분간 사용하지 않으면 해제합니다. 데몬이 자동으로 띄운 Viewer도 이 캐시를 씁니다. 백그라운드 재색인은 임시 작업 프로세스가 처리합니다. 같은 DB에 대한 요청이 겹치면 데몬이 요청을 모아 현재 작업이 끝난 뒤 다시 확인합니다.
+
+검색이나 Homebrew 설치로 별도 `searchd` 서비스가 자동 실행되지는 않습니다. `searchd`는 질의 사이에 모델을 유지하고 기본 1,800초 유휴 후 모델을 해제합니다. `search.searchd_model_idle_timeout_seconds = 0`은 유휴 해제를 끕니다. 모델 해제는 daemon 종료와 다릅니다. `searchd start --idle-timeout SECONDS`로 해당 프로세스 값을 덮어쓸 수 있습니다.
 
 기본 socket은 `~/.tapl/searchd.sock`이며 `TAPL_SEARCHD_SOCKET`으로 다른 경로를 선택합니다. 관리 명령은 `--socket PATH`도 받습니다. 별도 관리 socket은 검색 호출자 환경과 경로를 맞춰야 합니다. Daemon은 Unix domain socket을 사용하므로 Windows에서 지원하지 않습니다. Windows는 의존성이 있으면 로컬 시맨틱 검색을, 없으면 BM25를 사용합니다. 이 로컬 임베딩 모델에 provider API 자격 증명은 필요하지 않습니다.
 

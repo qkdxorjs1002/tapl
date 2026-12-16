@@ -95,3 +95,45 @@ test('Viewer MCP advertises its mode and detects exact discard across paginated 
     assert.deepEqual(calls.map(call => call.name), ['tapl_viewer_get_status', 'tapl_viewer_discard_run', 'tapl_get_status']);
   } finally { await client.dispose(); }
 });
+
+test('pool shares starts, drains pending writes before reopen, and retires only idle clients', async () => {
+  const events = [], { TaplMcpClientPool } = compiled.exports;
+  let release, started;
+  const pending = new Promise(resolve => { release = resolve; });
+  const writing = new Promise(resolve => { started = resolve; });
+  const workspace = { key: 'one', cwd: '/workspace', commands: ['tapl-mcp'] };
+  const pool = new TaplMcpClientPool({
+    createClient() {
+      return {
+        async connect() { events.push('connect'); },
+        async close() { events.push('close'); },
+        async listTools() { return { tools: [{ name: 'tapl_get_settings' }] }; },
+        async callTool() {
+          started(); await pending;
+          events.push('write');
+          return { structuredContent: { ok: true }, content: [] };
+        }
+      };
+    },
+    createTransport() { return {}; }
+  }, 25);
+  const query = () => pool.supportsTool(workspace, 'tapl_get_settings');
+  const pause = () => new Promise(resolve => setTimeout(resolve, 60));
+  const reads = await Promise.all(Array.from({ length: 20 }, query));
+  assert.ok(reads.every(Boolean));
+  const write = pool.callTool(workspace, 'tapl_save_settings');
+  await writing;
+  await pause();
+  pool.invalidate(workspace.key);
+  const reopened = query();
+  await pause();
+  assert.deepEqual(events, ['connect']);
+  release();
+  assert.deepEqual(await write, { ok: true });
+  assert.equal(await reopened, true);
+  assert.deepEqual(events, ['connect', 'write', 'close', 'connect']);
+  await pause();
+  assert.deepEqual(events, ['connect', 'write', 'close', 'connect', 'close']);
+  await pool.dispose();
+  await assert.rejects(query(), /disposed/);
+});

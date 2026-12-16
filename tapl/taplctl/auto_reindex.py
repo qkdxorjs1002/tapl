@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
-from threading import Thread
+from threading import Lock, Thread
 import time
 from typing import Any
 
@@ -64,6 +64,28 @@ def after_archive(workspace: Path, database: Path, *, config_path: Path | None =
         return
 
 
+# The shared MCP and HTTP entry points can race on the same database. Keep
+# one worker per DB and re-check once after a new request during its run.
+_workers_lock = Lock()
+_workers: dict[Path, tuple[Path, Path | None, bool] | None] = {}
+
+
+def busy() -> bool:
+    with _workers_lock:
+        return bool(_workers)
+
+
+def _reap(path: Path, process: subprocess.Popen) -> None:
+    try:
+        process.wait()
+    finally:
+        with _workers_lock:
+            follow_up = _workers.pop(path)
+        if follow_up is not None:
+            root, config_path, cached_only = follow_up
+            schedule(root, database=path, config_path=config_path, cached_only=cached_only)
+
+
 def schedule(
     workspace: Path | None = None, *, config_path: Path | None = None,
     database: Path | None = None, python: Path | None = None, cached_only: bool = False,
@@ -91,17 +113,27 @@ def schedule(
             command.append("--cached-only")
         if config_path is not None:
             command.extend(["--config", str(config_path.expanduser().resolve())])
-        process = subprocess.Popen(command, cwd=root, env={**os.environ, "PYTHONSAFEPATH": "1"},
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, **background_process_options())
+        with _workers_lock:
+            if python is None and path in _workers:
+                pending = _workers[path]
+                _workers[path] = (root, config_path, cached_only and (pending is None or pending[2]))
+                return {"status": "scheduled"}
+            process = subprocess.Popen(command, cwd=root, env={**os.environ, "PYTHONSAFEPATH": "1"},
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, **background_process_options())
+            # An updater's explicitly selected Python must run independently.
+            if python is None:
+                _workers[path] = None
+                waiter = Thread(target=_reap, args=(path, process), daemon=True)
+            else:
+                waiter = Thread(target=process.wait, daemon=True)
+            try:
+                waiter.start()
+            except RuntimeError:
+                if python is None:
+                    _workers.pop(path)
     except (OSError, ValueError, sqlite3.Error) as exc:
         return {"status": "failed", "error": str(exc)}
-    # Reap the worker in long-lived Viewer and MCP processes. The worker can
-    # continue when a short-lived management command exits.
-    try:
-        Thread(target=process.wait, daemon=True).start()
-    except RuntimeError:
-        pass  # The worker has already started; Popen can reap it later.
     return {"status": "scheduled"}
 
 

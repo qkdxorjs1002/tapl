@@ -15,7 +15,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic, sleep
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from . import viewer
 from .command_runtime import background_process_options
@@ -151,7 +151,8 @@ def _reserve(control: socket.socket) -> Status | None:
             sleep(POLL_INTERVAL)
 
 
-def _control_loop(control: socket.socket, running: Status, key: bytes | None) -> None:
+def _control_loop(control: socket.socket, running: Status, key: bytes | None,
+                  browser_active: Callable[[], bool] | None = None) -> None:
     info = _message(owner=running.owner, port=running.port, instance=running.instance)
     stop_proof = _stop_proof(key, running.instance) if key is not None else None
     leases: dict[str, float] = {}
@@ -161,7 +162,7 @@ def _control_loop(control: socket.socket, running: Status, key: bytes | None) ->
         now = monotonic()
         if running.owner == "mcp":
             leases = {lease: expiry for lease, expiry in leases.items() if now < expiry}
-            if not leases and now >= idle_until:
+            if not leases and now >= idle_until and not (browser_active and browser_active()):
                 return
         try:
             packet, peer = control.recvfrom(65535)
@@ -192,7 +193,8 @@ def _control_loop(control: socket.socket, running: Status, key: bytes | None) ->
                 return
 
 
-def serve(app: viewer.ViewerApplication, *, owner: Owner, port: int, allowed_origins: tuple[str, ...]) -> None:
+def serve(app: viewer.ViewerApplication, *, owner: Owner, port: int, allowed_origins: tuple[str, ...],
+          embedded: bool = False) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as control:
         existing = _reserve(control)
         if existing is not None:
@@ -202,6 +204,7 @@ def serve(app: viewer.ViewerApplication, *, owner: Owner, port: int, allowed_ori
         if not index_path.is_file():
             raise viewer.ViewerError(f"Viewer assets are missing: {index_path}")
         with viewer.create_server(app, port=port, allowed_origins=allowed_origins) as http:
+            http.embedded = embedded
             running = Status(owner, http.server_address[1], secrets.token_hex(16))
             key = secrets.token_bytes(32) if owner == "cli" else None
             key_file = _write_stop_key(key) if key is not None else None
@@ -211,7 +214,7 @@ def serve(app: viewer.ViewerApplication, *, owner: Owner, port: int, allowed_ori
                 print(f"tapl viewer: {running.url}", flush=True)
                 workspace = app.default_workspace or "choose one in the browser"
                 print(f"workspace: {workspace}", flush=True)
-                _control_loop(control, running, key)
+                _control_loop(control, running, key, http.browser_active if embedded else None)
             except KeyboardInterrupt:
                 print("\ntapl viewer stopped", flush=True)
             finally:
@@ -255,14 +258,17 @@ class AgentViewer:
     def _renew(self) -> Status | None:
         return _status(_request("lease", lease=self._lease))
 
+    def _launch(self, port: int) -> None:
+        child = _spawn(port)
+        threading.Thread(target=child.wait, daemon=True).start()
+
     def _start(self, port: int) -> Status | None:
         if self._closed.is_set():
             return None
         try:
-            child = _spawn(port)
+            self._launch(port)
         except OSError:
             return None
-        threading.Thread(target=child.wait, daemon=True).start()
         deadline = monotonic() + START_TIMEOUT
         while not self._closed.wait(POLL_INTERVAL):
             running = self._renew()
@@ -281,6 +287,53 @@ class AgentViewer:
                 # Some hosts terminate the original MCP process tree on disconnect.
                 current = self._start(running.port)
             running = current or running
+
+
+class SharedBrowser:
+    """Lazily hold one Agent lease. An owned HTTP listener runs inside the daemon."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._lease: AgentViewer | None = None
+        self._worker: threading.Thread | None = None
+
+    def status(self) -> Status | None:
+        with self._lock:
+            if self._lease is None:
+                self._lease = _EmbeddedLease(self).__enter__()
+            return self._lease.status()
+
+    def release(self) -> None:
+        with self._lock:
+            if self._lease is not None:
+                self._lease.__exit__()
+                self._lease = None
+
+    def serving(self) -> bool:
+        return self._worker is not None and self._worker.is_alive()
+
+    def launch(self, port: int) -> None:
+        if self.serving():
+            return
+
+        def run() -> None:
+            try:
+                serve(viewer.ViewerApplication(), owner="mcp", port=port, allowed_origins=(), embedded=True)
+            except (OSError, viewer.ViewerError):
+                # A failed link must not turn a committed RUN into a failed write.
+                return
+
+        self._worker = threading.Thread(target=run, daemon=True)
+        self._worker.start()
+
+
+class _EmbeddedLease(AgentViewer):
+    def __init__(self, browser: SharedBrowser):
+        super().__init__()
+        self.browser = browser
+
+    def _launch(self, port: int) -> None:
+        self.browser.launch(port)
 
 
 if __name__ == "__main__":

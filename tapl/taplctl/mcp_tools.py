@@ -122,7 +122,7 @@ async def call_application_write(
 
 def register_tools(
     server: MCPServer[None], application: WorkflowApplication, *, root: Path, viewer_mode: bool,
-    instructions: str | None, agent_viewer: viewer_runtime.AgentViewer | None,
+    instructions: str | None, agent_viewer: viewer_runtime.AgentViewer | viewer_runtime.SharedBrowser | None,
 ) -> None:
     """Bind the host and workspace once and apply the Viewer allowlist to every shared tool."""
 
@@ -489,7 +489,7 @@ def _register_history(
 
 
 def _register_runs(
-    register_tool: RegisterTool, application: WorkflowApplication, agent_viewer: viewer_runtime.AgentViewer | None,
+    register_tool: RegisterTool, application: WorkflowApplication, agent_viewer: viewer_runtime.AgentViewer | viewer_runtime.SharedBrowser | None,
 ) -> None:
     @register_tool(name="tapl_summarize_run", title="Summarize active TAPL run", annotations=WRITE)
     async def summarize_run(

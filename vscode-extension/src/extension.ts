@@ -123,6 +123,9 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!roots.some((root) => root.uri.fsPath === path)) {
         watchers.forEach((watcher) => watcher.dispose());
         workspaceWatchers.delete(path);
+        taplMcpClients?.invalidate(path);
+        selectedRuns.delete(path);
+        if (selectedWorkspacePath === path) selectedWorkspacePath = undefined;
       }
     }
     for (const root of roots) {
@@ -1048,7 +1051,8 @@ async function safeStatus(
   };
 
   try {
-    const clients = taplMcpClients ??= new TaplMcpClientPool();
+    const clients = taplMcpClients;
+    if (!clients) throw new Error('TAPL extension is inactive.');
     const workspace = taplMcpWorkspace(root);
     const supportsTool = (name: string) => clients.supportsTool?.(workspace, name);
     if (await supportsTool('tapl_viewer_get_status')) {
@@ -1225,7 +1229,8 @@ async function callTaplMcp(
     return { ok: false, error: localize('openWorkspaceToUseTapl') };
   }
   try {
-    const clients = taplMcpClients ??= new TaplMcpClientPool();
+    const clients = taplMcpClients;
+    if (!clients) throw new Error('TAPL extension is inactive.');
     return { ok: true, value: await clients.callTool(taplMcpWorkspace(root), tool, args) };
   } catch (error) {
     return taplMcpFailure(error);
@@ -1238,6 +1243,9 @@ function taplMcpFailure(error: unknown): { ok: false; error: string } {
 }
 
 function taplMcpWorkspace(root: vscode.WorkspaceFolder): TaplMcpWorkspace {
+  if (!vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === root.uri.fsPath)) {
+    throw new Error('TAPL workspace was removed.');
+  }
   const config = settingsWriteConfigs.get(root.uri.fsPath) ?? loadViewerConfig(root.uri.fsPath);
   if (viewerConfigRequiresTrust(config) && vscode.workspace.isTrusted === false) {
     throw new Error(`Trust this workspace before running viewer.mcp_path from ${config.path}.`);

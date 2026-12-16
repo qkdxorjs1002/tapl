@@ -27,7 +27,7 @@ Repository = "https://github.com/qkdxorjs1002/tapl"
 
 [project.scripts]
 taplctl = "taplctl.cli:main"
-tapl-mcp = "taplctl.mcp_server:main"
+tapl-mcp = "taplctl.mcp_proxy:main"
 tapl-hook = "taplctl.hook_cli:main"
 
 [build-system]

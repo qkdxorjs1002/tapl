@@ -14,7 +14,9 @@ TAPL은 선택한 작업 영역의 `.tapl/tapl-{UUID}.db`에 워크플로 상태
 | --- | --- |
 | `tapl/taplctl/cli.py` | 설치·설정·진단·인덱싱·업데이트·로컬 서비스 명령. |
 | `application.py` | 프로세스 내 워크플로 유스케이스, 호출별 연결, 구조화된 기록 병합, 쓰기 검증·응답. |
-| `mcp_server.py` | MCP stdio schema·annotation, 세션 라우팅, 비동기 facade, 축약 응답. |
+| `mcp_proxy.py`, `mcp_catalog.py` | 경량 stdio 프록시와 도구 목록 생성기. |
+| `daemon_ipc.py`, `daemon.py`, `viewer_runtime.py` | 로컬 연결 인증, 중복 기동 방지, SDK 세션과 자동 Viewer 수명 관리. |
+| `mcp_server.py`, `mcp_tools.py` | MCP schema·annotation, 세션 라우팅, 비동기 facade, 축약 응답. |
 | `db.py`, `storage_core.py` | SQLite 연결과 소유권, 기록, 작업 의존성, 배치, 시간, 아카이브, FTS 및 공통 조회. |
 | `schema.py`, `record_fields.py` | 초기화·마이그레이션과 저장·표시에 공통으로 쓰는 필드 정의. |
 | `workflow_rules.py`, `execution_evidence.py`, `batch_selection.py` | 실행 가능 여부, 승인·시작 근거, 배치별 모델 선택. |
@@ -37,17 +39,23 @@ TAPL은 선택한 작업 영역의 `.tapl/tapl-{UUID}.db`에 워크플로 상태
 
 ```mermaid
 flowchart LR
-  Agent[Codex / Claude Code] --> MCP[MCP facade]
+  Agent[Codex / Claude Code] --> Proxy[tapl-mcp stdio]
+  Proxy --> MCP[공유 데몬]
   Agent --> Hook[수명주기 hook]
   MCP --> App[WorkflowApplication]
-  Browser[브라우저 Viewer] --> App
-  Editor[VS Code MCP 클라이언트] --> MCP
+  Browser[브라우저] --> HTTP[자동 Viewer] --> MCP
+  Browser --> Manual[CLI 또는 Homebrew Viewer] --> App
+  Editor[VS Code] -->|Viewer 전용 연결| MCP
   App --> DB[(워크스페이스 SQLite)]
   Hook --> DB
   CLI[관리 CLI] --> DB
 ```
 
-`WorkflowApplication`은 공개 호출마다 SQLite 연결을 소유합니다. MCP와 브라우저 어댑터는 Python을 직접 호출합니다. 브라우저와 MCP의 Viewer 상태 조회는 프로세스 내 Viewer 애플리케이션을 함께 사용합니다. VS Code 확장은 워크스페이스를 `cwd`로 사용하고 [Viewer 전용 stdio 프로필](../reference/mcp.ko.md#viewer-stdio)로 로컬 MCP 프로세스를 시작합니다.
+[공유 데몬](../reference/mcp.ko.md#shared-daemon)은 작업 폴더의 절대 경로와 호스트·역할 조합별로 MCP 애플리케이션을 재사용합니다. 각 연결은 독립된 SDK 세션을 갖습니다. `WorkflowApplication`은 공개 호출마다 SQLite 연결을 열고 닫습니다. 자동 Viewer의 HTTP 요청은 같은 프로세스에서 처리합니다.
+
+실행 정보는 사용자 홈의 `.tapl/run/` 아래 설치별 디렉터리에 저장합니다. Unix 소켓 경로가 너무 길면 `/tmp` 아래의 사용자 전용 디렉터리를 사용합니다. Windows에서는 임시 루프백 포트에 연결해 서버를 확인합니다. [VS Code](../guides/vscode.ko.md) 연결에는 유효 기간이 15초이고 해당 작업 영역의 Viewer 역할만 허용하는 일회용 티켓을 발급합니다.
+
+도구 스키마, 설명, 초기화 정보나 MCP SDK 버전이 바뀌면 `tapl/`에서 `python -m taplctl.mcp_catalog`로 `mcp_catalog.json`을 다시 생성합니다. `tests/test_shared_daemon.py`에서 설치된 SDK와 목록이 일치하는지 검사합니다.
 
 일반 쓰기는 워크스페이스·세션을 정하고 필요한 활성 RUN·실행 승인을 확인한 뒤 구조화된 필드를 병합합니다. 원자적 DB 변경 후 현재 다음 행동을 반환합니다. 계획·작업 Markdown은 표준 필드와 사용자 메타데이터로 생성하며 기록 변경 시 검색 텍스트를 갱신합니다. 모델·출처가 제공한 텍스트는 데이터이며 워크플로 정책을 대신하지 않습니다.
 
@@ -87,7 +95,7 @@ BM25/전문 검색에는 선택적 의미 검색 의존성이 필요하지 않�
 
 ## Viewer 경계와 검증
 
-브라우저와 VS Code는 React 구성 요소, CSS, 프로토콜 타입을 공유합니다. 브라우저 HTTP는 origin·콘텐츠·워크스페이스를 검사합니다. VS Code 호스트는 워크스페이스별 stdio 클라이언트로 설치된 ctl의 번들을 찾고, webview 리소스의 범위를 해당 자산 폴더로 제한하며, 오래된 워크스페이스·화면 이동 결과를 거부합니다. webview는 네이티브 테마를 적용하고 같은 stdio 연결로 Viewer 명령을 전달합니다. 설치된 ctl이 지원하는 번들을 제공할 수 없으면 VSIX의 호환용 번들을 사용합니다. 메모리와 확인된 폐기는 서버가 지원할 때 제공하며 메모리 화면은 읽기 전용입니다.
+브라우저와 VS Code는 React 구성 요소, CSS, 프로토콜 타입을 공유합니다. 브라우저 HTTP는 origin·콘텐츠·워크스페이스를 검사합니다. VS Code 호스트는 워크스페이스별 MCP 클라이언트로 설치된 ctl의 번들을 찾고, webview 리소스의 범위를 해당 자산 폴더로 제한하며, 오래된 워크스페이스·화면 이동 결과를 거부합니다. webview는 네이티브 테마를 적용하고 같은 MCP 연결로 Viewer 명령을 전달합니다. 설치된 ctl이 지원하는 번들을 제공할 수 없으면 VSIX의 호환용 번들을 사용합니다. 메모리와 확인된 폐기는 서버가 지원할 때 제공하며 메모리 화면은 읽기 전용입니다.
 
 공유 `src/webview/workbench/`는 화면 구조·원본을 포함한 이동·RUN별 설정·탐색 목록·RUN/TASK 화면·기록 검색을 맡습니다. `App.tsx`는 호스트 상태와 확인 후 RUN 폐기를 유지하며 `RecordDetail.tsx`·`MemoryView.tsx`·`SecondaryViews.tsx`가 읽기·보조 페이지를 구성합니다. `ValueTree.tsx`가 중첩 필드를 표시합니다. 브라우저 폴더 검증은 성공 후에만 식별자를 변경하며, 모달 아래의 페이지는 마운트 상태를 유지하므로 취소·잘못된 경로가 화면 문맥을 지우지 않습니다. 두 호스트는 읽기 전용 `tapl_get_run`·`tapl_list_records` 어댑터를 사용하며 목록은 페이지 분할 전 필터와 원본 오류를 제공합니다. 브라우저 내부 run/records 경로는 새 공개 CLI 명령이 아닙니다.
 

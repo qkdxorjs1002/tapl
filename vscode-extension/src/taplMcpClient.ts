@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ViewerTransport } from './viewerTransport';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
@@ -198,62 +198,77 @@ export class WorkspaceTaplMcpClient {
   }
 }
 
+interface PoolEntry {
+  fingerprint: string;
+  session: WorkspaceTaplMcpClient;
+  active: number;
+  timer?: ReturnType<typeof setTimeout>;
+  drained?: () => void;
+}
+
 export class TaplMcpClientPool {
-  private readonly sessions = new Map<string, { fingerprint: string; session: WorkspaceTaplMcpClient }>();
+  private readonly sessions = new Map<string, PoolEntry>();
+  private readonly closing = new Map<string, Promise<void>>();
   private disposed = false;
 
-  constructor(private readonly factory: TaplMcpConnectionFactory = defaultConnectionFactory) {}
+  constructor(private readonly factory: TaplMcpConnectionFactory = defaultConnectionFactory,
+              private readonly idleMs = 60_000) {}
 
-  async callTool(
-    workspace: TaplMcpWorkspace,
-    name: string,
-    args: Record<string, unknown> = {}
-  ): Promise<Record<string, unknown>> {
-    return this.sessionFor(workspace).callTool(name, args);
+  callTool(workspace: TaplMcpWorkspace, name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    return this.use(workspace, session => session.callTool(name, args));
   }
 
-  async supportsTool(workspace: TaplMcpWorkspace, name: string): Promise<boolean> {
-    return this.sessionFor(workspace).supportsTool(name);
+  supportsTool(workspace: TaplMcpWorkspace, name: string): Promise<boolean> {
+    return this.use(workspace, session => session.supportsTool(name));
   }
 
   invalidate(workspaceKey?: string): void {
-    if (workspaceKey !== undefined) {
-      const existing = this.sessions.get(workspaceKey);
-      this.sessions.delete(workspaceKey);
-      if (existing) {
-        void existing.session.dispose();
-      }
-      return;
-    }
-    const sessions = [...this.sessions.values()];
-    this.sessions.clear();
-    for (const { session } of sessions) {
-      void session.dispose();
+    for (const [key, entry] of this.sessions) {
+      if (workspaceKey !== undefined && key !== workspaceKey) continue;
+      this.sessions.delete(key);
+      clearTimeout(entry.timer);
+      // Retire immediately, but let any acknowledged or pending write finish.
+      const drained = entry.active ? new Promise<void>(resolve => { entry.drained = resolve; }) : Promise.resolve();
+      const closing = Promise.all([this.closing.get(key), drained]).then(() => entry.session.dispose());
+      this.closing.set(key, closing);
+      void closing.then(() => {
+        if (this.closing.get(key) === closing) this.closing.delete(key);
+      });
     }
   }
 
   async dispose(): Promise<void> {
     this.disposed = true;
-    const sessions = [...this.sessions.values()];
-    this.sessions.clear();
-    await Promise.all(sessions.map(({ session }) => session.dispose()));
+    this.invalidate();
+    await Promise.all(this.closing.values());
   }
 
-  private sessionFor(workspace: TaplMcpWorkspace): WorkspaceTaplMcpClient {
-    if (this.disposed) {
-      throw new Error('TAPL MCP client pool has been disposed.');
-    }
+  private async use<T>(workspace: TaplMcpWorkspace, run: (session: WorkspaceTaplMcpClient) => Promise<T>): Promise<T> {
+    if (this.disposed) throw new Error('TAPL MCP client pool has been disposed.');
+    const key = workspace.key;
     const fingerprint = JSON.stringify([workspace.cwd, ...workspace.commands]);
-    const existing = this.sessions.get(workspace.key);
-    if (existing?.fingerprint === fingerprint) {
-      return existing.session;
+    let entry = this.sessions.get(key);
+    if (entry?.fingerprint !== fingerprint) {
+      if (entry) this.invalidate(key);
+      entry = { fingerprint, active: 0, session: new WorkspaceTaplMcpClient(workspace, this.factory) };
+      this.sessions.set(key, entry);
     }
-    if (existing) {
-      void existing.session.dispose();
+    clearTimeout(entry.timer);
+    entry.active++;
+    try {
+      const previous = this.closing.get(key);
+      if (previous) await previous;
+      if (this.sessions.get(key) !== entry) throw new Error('TAPL workspace connection was retired.');
+      return await run(entry.session);
+    } finally {
+      if (--entry.active === 0) {
+        entry.drained?.();
+        if (this.sessions.get(key) === entry) {
+          entry.timer = setTimeout(() => this.invalidate(key), this.idleMs);
+          entry.timer.unref();
+        }
+      }
     }
-    const session = new WorkspaceTaplMcpClient(workspace, this.factory);
-    this.sessions.set(workspace.key, { fingerprint, session });
-    return session;
   }
 }
 
@@ -400,11 +415,6 @@ const defaultConnectionFactory: TaplMcpConnectionFactory = {
     { name: 'tapl-workflow-viewer', version: '2.0.0-beta1' },
     { capabilities: {} }
   ) as TaplMcpClientLike,
-  createTransport: (command, cwd) => new StdioClientTransport({
-    command,
-    cwd,
-    env: taplMcpEnvironment(),
-    stderr: 'pipe',
-    maxBufferSize: MAX_MESSAGE_BYTES
-  }) as TaplMcpTransportLike
+  createTransport: (command, cwd) =>
+    new ViewerTransport(command, cwd, taplMcpEnvironment(), MAX_MESSAGE_BYTES) as TaplMcpTransportLike
 };

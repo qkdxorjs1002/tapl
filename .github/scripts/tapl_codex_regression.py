@@ -1058,7 +1058,7 @@ def main(args):
                "-C", str(root), "-m", args.model, "-c", 'model_reasoning_effort="high"',
                "-c", 'features.multi_agent=true',
                "-c", f'mcp_servers.tapl.command={json.dumps(sys.executable)}',
-               "-c", 'mcp_servers.tapl.args=["-m","taplctl.mcp_server"]',
+               "-c", 'mcp_servers.tapl.args=["-m","taplctl.mcp_proxy"]',
                "-c", 'mcp_servers.tapl.cwd="/case"',
                "-c", 'mcp_servers.tapl.required=true',
                "-c", 'mcp_servers.tapl.default_tools_approval_mode="auto"',

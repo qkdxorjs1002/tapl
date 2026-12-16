@@ -112,7 +112,8 @@ class PythonPackagingContractTests(unittest.TestCase):
         for profile in behavior.PROFILE_IDS:
             self.assertIn(f"taplctl/_behavior/{profile}.md", names)
             self.assertIn(f"taplctl/_behavior/{profile}.short.md", names)
-        self.assertIn("tapl-mcp = taplctl.mcp_server:main", scripts)
+        self.assertIn("taplctl/mcp_catalog.json", names)
+        self.assertIn("tapl-mcp = taplctl.mcp_proxy:main", scripts)
         self.assertIn("tapl-hook = taplctl.hook_cli:main", scripts)
 
     def test_fallback_config_enables_all_behavior_profiles_by_default(self) -> None:

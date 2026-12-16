@@ -18,6 +18,8 @@ taplctl config get
 
 | 증상 | 확인과 해결 |
 | --- | --- |
+| `tapl-mcp` 프로세스가 여러 개 보임 | Agent stdio 연결마다 경량 프록시 하나가 실행됩니다. [공유 데몬](../reference/mcp.ko.md#shared-daemon) 수를 확인할 때는 설치본, 모델 캐시 경로, 검색 소켓이 같은지 살펴보세요. 업데이트 전부터 실행 중인 클라이언트는 다시 연결하세요. |
+| 공유 데몬이 시작되지 않거나 연결이 끊김 | 런타임 디렉터리가 현재 사용자 전용이고 쓰기 가능한지 확인하세요. 독립 실행이 필요하면 호스트 환경에 `TAPL_DAEMON=0`을 설정하고 호스트를 재시작하세요. 변수를 제거하고 다시 연결하면 공유 방식으로 돌아옵니다. 쓰기 응답이 유실됐다면 재시도 전에 RUN이나 설정을 확인하세요. |
 | 호스트에 TAPL 도구가 보이지 않음 | `taplctl doctor`를 실행하고 [에이전트 연결](../getting-started/integrations.ko.md) 또는 [Claude Code](../getting-started/claude-code.ko.md#연결과-제거)에서 설치 방식·클라이언트·범위에 맞는 연결 명령을 다시 실행한 뒤 해당 호스트를 재시작합니다. |
 | 독립 설치 후 `taplctl`을 찾지 못함 | 설치기가 출력한 `PATH` export를 적용하고 셸 프로필에 저장한 뒤 터미널을 다시 엽니다. Windows도 PATH 갱신 후 셸을 다시 엽니다. |
 | 설치 버전이나 채널이 예상과 다름 | `taplctl --version`을 설치 채널·메타데이터와 비교합니다. Homebrew 설치는 Homebrew로, 설치기 관리 설치는 `taplctl update`로 갱신합니다. [설치](../getting-started/installation.ko.md)를 참고하세요. |

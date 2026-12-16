@@ -13,6 +13,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from typing import Any, Callable, Iterable
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
@@ -1081,6 +1082,9 @@ class ViewerHTTPServer(ThreadingHTTPServer):
         self.app = app
         self._opened_workspaces: set[Path] = set()
         self._workspace_lock = Lock()
+        self.embedded = False
+        self._requests = 0
+        self._activity = float("-inf")
         super().__init__(server_address, ViewerRequestHandler)
         host, port = self.server_address[:2]
         local_origins = {f"http://{host}:{port}"}
@@ -1092,6 +1096,28 @@ class ViewerHTTPServer(ThreadingHTTPServer):
     def browser_origin(self) -> str:
         host, port = self.server_address[:2]
         return f"http://{host}:{port}"
+
+    def process_request_thread(self, request, client_address) -> None:
+        if not self.embedded:
+            return super().process_request_thread(request, client_address)
+        with self._workspace_lock:
+            self._requests += 1
+        try:
+            request.settimeout(30)
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._workspace_lock:
+                self._requests -= 1
+
+    def browser_active(self) -> bool:
+        # Visible browser tabs already poll the revision API. Allow the
+        # longest polling backoff (30s) plus a margin for scheduling delays.
+        with self._workspace_lock:
+            return bool(self._requests or monotonic() - self._activity < 45)
+
+    def observe_browser(self) -> None:
+        with self._workspace_lock:
+            self._activity = monotonic()
 
     def schedule_reindex_on_open(self, workspace: Path) -> None:
         if not auto_reindex.is_homebrew_runtime():
@@ -1115,6 +1141,8 @@ class ViewerRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": "Use POST /api/message."})
             return
         relative = INDEX_PATH if path in {"", "/"} else Path(path.lstrip("/"))
+        if relative == INDEX_PATH:
+            self.server.observe_browser()
         self._serve_asset(relative)
 
     def do_POST(self) -> None:  # noqa: N802
@@ -1139,6 +1167,8 @@ class ViewerRequestHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid JSON."})
             return
+        if isinstance(payload, dict) and payload.get("command") == "revision":
+            self.server.observe_browser()
         if isinstance(payload, dict) and payload.get("command") == "browseWorkspace" and not self.headers.get("Origin"):
             self._send_json(HTTPStatus.FORBIDDEN, {"type": "workspace:directory", "requestId": payload.get("requestId"),
                 "ok": False, "message": "An allowed Origin is required to browse directories."})

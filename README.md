@@ -193,8 +193,8 @@ gets its own history even when a parent folder already has a TAPL database. You 
 not need to write workflow records by hand or learn another set of task-management
 commands.
 
-After the first installation, TAPL refreshes existing user/repo integrations at
-MCP startup and hook entry. It detects version and shipped-template changes,
+TAPL refreshes existing user and repository integrations when the Agent backend
+opens a workspace and at hook entry. It detects version and shipped-template changes,
 preserves your settings, adds new defaults, and migrates known obsolete keys.
 You do not need to repeat the chosen client’s installation command after
 updates. Uninstalled scopes stay disabled, and a missing repo config continues

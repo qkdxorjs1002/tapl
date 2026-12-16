@@ -9,6 +9,8 @@ import importlib.util
 from itertools import zip_longest
 from pathlib import Path
 import sqlite3
+from threading import Lock
+from time import monotonic
 from typing import Any
 
 from . import config as tapl_config, db, embedding_model, searchd
@@ -27,6 +29,11 @@ _BATCH_SIZE = 32
 def dependency_status() -> dict[str, bool]:
     return {name: importlib.util.find_spec(name) is not None
             for name in ("sqlite_vec", "numpy", "onnxruntime", "tokenizers")}
+
+
+MODEL_IDLE = 300
+_model_lock = Lock()
+_last_query: float | None = None
 
 
 @lru_cache(maxsize=1)
@@ -267,7 +274,26 @@ def query_embedding_blob(query: str, settings: tapl_config.SearchConfig) -> byte
 
 
 def local_query_embedding_blob(query: str, model: str) -> bytes:
-    return _local_model(model, embedding_model.cache_root()).encode([query], query=True)[0]
+    global _last_query
+    # Keep cold concurrent queries from materializing duplicate ONNX sessions.
+    with _model_lock:
+        try:
+            return _local_model(model, embedding_model.cache_root()).encode([query], query=True)[0]
+        finally:
+            _last_query = monotonic()
+
+
+def release_idle_model(now: float) -> None:
+    """The shared daemon owns this cache only. Never wait on inference in its event loop."""
+    global _last_query
+    if not _model_lock.acquire(blocking=False):
+        return
+    try:
+        if _last_query is not None and now - _last_query >= MODEL_IDLE:
+            _local_model.cache_clear()
+            _last_query = None
+    finally:
+        _model_lock.release()
 
 
 def hybrid_results(

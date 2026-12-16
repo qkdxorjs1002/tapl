@@ -76,9 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     # Old installed launchers must reach the native startup migration before
     # their config can be rewritten to tapl-mcp/tapl-hook.
     if arguments == ["mcp"]:
-        from . import mcp_server
+        from . import mcp_proxy
 
-        mcp_server.main()
+        mcp_proxy.main()
         return 0
     if arguments and arguments[0] == "hook-event":
         from . import hook_cli

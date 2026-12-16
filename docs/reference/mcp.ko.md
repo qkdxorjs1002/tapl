@@ -6,6 +6,16 @@
 
 Claude Code는 읽기를 포함해 모든 호출에 정확한 hook 소유자 `claude-code:<native-session-id>`가 필요합니다. 생략·원본 ID·다른 클라이언트 ID를 거부하며, 아래 legacy 생략 동작은 Codex에만 적용됩니다. 승인 source `request_user_input`은 호스트 질문 도구로 답을 확인했을 때 사용하는 TAPL 출처 값입니다. 호스트별 정책·모델 설정은 [Claude 가이드](../getting-started/claude-code.ko.md)를 참고하세요.
 
+<a id="shared-daemon"></a>
+
+## 공유 데몬
+
+Agent는 stdio 연결마다 경량 `tapl-mcp` 프록시를 실행합니다. 초기화, 연결 확인, 도구 목록 조회는 패키지에 포함된 정보로 처리합니다. 첫 도구 호출에서 로컬 데몬에 연결하고, 실행 중인 데몬이 없으면 시작합니다. 같은 OS 사용자와 설치본을 쓰는 여러 작업 영역이 데몬을 공유합니다. 버전, Python 환경, `TAPL_MODEL_CACHE` 또는 `TAPL_SEARCHD_SOCKET` 경로 설정이 다르면 별도 데몬을 사용할 수 있습니다.
+
+연결할 때 시작 폴더, 호스트, Agent 또는 Viewer 역할을 고정합니다. 각 호출에는 해당 작업 영역의 DB와 세션 규칙을 적용합니다. 한 연결을 닫아도 다른 작업 영역은 계속 사용할 수 있습니다. 데몬이 계속 실행 중이면 연결이 끊긴 작업 영역의 캐시를 10분 후 정리합니다. 마지막 연결이 닫힌 지 60초가 지나고 대기 중인 Viewer 연결, [자동 브라우저 Viewer](../guides/viewer.ko.md), 백그라운드 재색인 작업까지 끝나면 데몬이 종료됩니다. Hook은 이벤트마다 실행합니다.
+
+응답을 받기 전에 연결이 끊겼다면 쓰기를 반복하기 전에 현재 RUN을 확인하세요. 프록시는 이후 요청에서 재연결하며 도구 호출을 자동 재전송하지 않습니다. 독립 실행 방법은 [문제 해결](../guides/troubleshooting.ko.md)을 참고하세요.
+
 ## 공통 계약
 
 Agent 연결에서는 읽기를 포함해 **모든 호출에 현재 호스트 hook `session_id`**를 전달합니다. 대부분의 schema에서 호환성을 위해 선택 인자로 표시합니다. Codex에서만 생략을 허용하며 이 경우 격리된 legacy 범위(`""`)를 선택합니다. Claude Code는 정확한 이름공간 소유자가 필요합니다. 식별자는 최대 256자이며 앞뒤 공백과 제어 문자를 허용하지 않습니다. `tapl_discard_run`은 legacy RUN의 `""`까지 포함해 소유자를 명시해야 합니다.
@@ -291,12 +301,12 @@ await call("tapl_finish_archive", {
 
 ## Viewer 전용 stdio
 
-VS Code 확장은 `TAPL_MCP_MODE=viewer`를 설정해 별도의 로컬 `tapl-mcp` 프로세스를 시작하고 `tools/list`로 지원 여부를 확인합니다. Viewer 프로필은 이력과 메모리 조회, 워크스페이스 설정, 아래 Viewer 전용 도구를 제공합니다. Viewer 조회에는 hook 세션 ID가 필요하지 않습니다. Agent 호출에는 [공통 계약](#공통-계약)을 적용합니다.
+[VS Code 확장](../guides/vscode.ko.md)은 `TAPL_MCP_MODE=viewer`로 `tapl-mcp`를 실행하고 `tools/list`로 지원 여부를 확인합니다. 지원하는 데몬에는 직접 연결하고 구버전과는 stdio 연결을 유지합니다. Viewer 프로필은 이력과 메모리 조회, 워크스페이스 설정, 아래 Viewer 전용 도구를 제공합니다. Viewer 조회에는 hook 세션 ID가 필요하지 않습니다. Agent 호출에는 [공통 계약](#공통-계약)을 적용합니다.
 
 | 도구 | 필수 인자 | 옵션과 동작 |
 | --- | --- | --- |
 | `tapl_viewer_get_bundle` | 없음 | `protocol`, `ctl_version`, 설치된 Viewer의 로컬 절대 경로 `asset_root`를 반환합니다. 확장은 프로토콜과 자산 파일을 확인한 뒤 로드합니다. |
-| `tapl_viewer_dispatch` | `protocol`, `message` | 프로토콜 `1`과 Viewer 명령 객체를 받습니다. 현재 MCP 프로세스가 워크스페이스를 고정합니다. 브라우저 전용 폴더 명령은 사용할 수 없습니다. 설정 변경과 RUN 폐기에는 기존 확인 요구 사항을 적용합니다. |
+| `tapl_viewer_dispatch` | `protocol`, `message` | 프로토콜 `1`과 Viewer 명령 객체를 받습니다. MCP 연결별로 워크스페이스를 고정합니다. 브라우저 전용 폴더 명령은 사용할 수 없습니다. 설정 변경과 RUN 폐기에는 기존 확인 요구 사항을 적용합니다. |
 | `tapl_viewer_get_status` | 없음 | `run_id`와 `source_db`는 선택 인자입니다. `run_id`를 생략하면 워크스페이스 개요를 반환합니다. Viewer에서 RUN을 선택하면 정확한 RUN ID와 원본 파일명을 전달합니다. `full=true`로 설정하면 기록 본문을 포함합니다(기본값 `false`). 최근 이벤트 옵션은 `include_events`(기본값 `false`)와 `events_limit`(기본값 12, 범위 0–100)입니다. |
 | `tapl_viewer_discard_run` | `source_db`, `run_id`, `target_session_id`, `confirmed`, `confirmation_run_id` | 정확한 로컬 원본 파일명, 활성 RUN ID, 저장된 소유자가 필요합니다. 기존 RUN의 소유자는 `""`일 수 있습니다. `confirmed=true`를 전달하고 `confirmation_run_id`에 정확한 전체 RUN ID를 넣습니다. |
 

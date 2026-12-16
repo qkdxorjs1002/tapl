@@ -26,7 +26,7 @@ taplctl viewer --port 9000
 | --- | --- |
 | `taplctl viewer` | 시작한 터미널에서 `Ctrl+C`를 누르거나 같은 사용자로 `taplctl viewer stop`을 실행합니다. |
 | `brew services start taplctl` | 시작에 사용한 formula를 `brew services stop taplctl`로 종료합니다. |
-| Codex나 Claude Code의 `tapl-mcp` | Viewer를 사용 중인 마지막 Agent MCP 세션을 닫습니다. |
+| Codex나 Claude Code의 `tapl-mcp` | 데몬에 연결된 마지막 Agent 세션과 활성 브라우저 탭을 닫습니다. |
 
 Viewer는 `127.0.0.1`에서만 수신합니다. CLI로 새로 시작하면 시작 폴더의 `.tapl/tapl-{UUID}.db`를 선택하며 부모 폴더를 검색하지 않습니다. 하위 폴더를 별도로 초기화하면 별도 워크스페이스입니다.
 
@@ -36,7 +36,11 @@ Viewer는 `127.0.0.1`에서만 수신합니다. CLI로 새로 시작하면 시�
 
 RUN 탭에서 선택한 RUN의 기록을 엽니다. 아카이브와 이력 검색으로 이전 작업을 찾고, 메모리 화면에서 재사용 단서의 원본 근거로 이동할 수 있습니다.
 
-Agent용 `tapl-mcp`는 로컬 브라우저 Viewer를 재사용하거나 백그라운드에서 시작합니다. RUN 분류 안내의 **Viewer 바로가기**는 실행 중인 Viewer의 실제 포트에서 해당 워크스페이스와 RUN을 엽니다. Viewer 시작에 실패하면 Agent는 RUN 기록을 계속하고 안내에는 링크를 생략합니다. Viewer와 같은 호스트의 브라우저에서 링크를 여세요. RUN이 사라졌으면 해당 워크스페이스의 개요를 엽니다. 링크는 현재 탭에 적용되며 브라우저가 기억하는 워크스페이스 선택을 유지합니다.
+`tapl_summarize_run`에서 처음 RUN 링크가 필요할 때 [공유 데몬](../reference/mcp.ko.md#shared-daemon)이 실행 중인 Viewer를 재사용하거나 데몬 안에서 HTTP 서버를 시작합니다. 도구 목록 조회나 VS Code 연결만으로는 브라우저 Viewer를 시작하지 않습니다. CLI나 Homebrew로 띄운 Viewer는 계속 해당 방식으로 관리합니다.
+
+마지막 Agent 연결이 끊긴 뒤에도 자동 HTTP 서버는 처리 중인 요청이 끝날 때까지 기다립니다. 페이지를 열거나 변경 여부를 조회하면 그때부터 45초간 유지됩니다. 화면에 표시된 탭은 주기적으로 조회합니다. 숨겨진 탭은 조회가 멈춰 연결이 종료될 수 있습니다.
+
+RUN 분류 안내의 **Viewer 바로가기**는 실행 중인 Viewer의 실제 포트에서 해당 워크스페이스와 RUN을 엽니다. Viewer 시작에 실패하면 Agent는 RUN 기록을 계속하고 안내에는 링크를 생략합니다. Viewer와 같은 호스트의 브라우저에서 링크를 여세요. RUN이 사라졌으면 해당 워크스페이스의 개요를 엽니다. 링크는 현재 탭에 적용되며 브라우저가 기억하는 워크스페이스 선택을 유지합니다.
 
 Windows에서 Viewer는 터미널 창 없이 자동으로 시작됩니다. TAPL을 업그레이드한 뒤 이전 MCP 프로세스를 사용 중인 Agent 세션은 다시 연결해야 새 실행 방식이 적용됩니다.
 

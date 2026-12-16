@@ -14,7 +14,9 @@ Environment identity persists independently in the user-global `~/.tapl/installa
 | --- | --- |
 | `tapl/taplctl/cli.py` | Installation, configuration, health, indexing, updates, and local service commands. |
 | `application.py` | In-process workflow use cases, per-call connections, typed record merge, write validation, and receipts. |
-| `mcp_server.py` | MCP stdio schemas/annotations, session routing, async facade, compact responses. |
+| `mcp_proxy.py`, `mcp_catalog.py` | Lightweight stdio proxy and tool catalog generator. |
+| `daemon_ipc.py`, `daemon.py`, `viewer_runtime.py` | Local connection authentication, startup locks, SDK sessions and automatic Viewer lifetime. |
+| `mcp_server.py`, `mcp_tools.py` | MCP schemas/annotations, session routing, async facade, compact responses. |
 | `db.py`, `storage_core.py` | SQLite connections, ownership, records, dependencies, batches, timing, archives, FTS and shared queries. |
 | `schema.py`, `record_fields.py` | Initialization, migration and canonical fields shared by storage and rendering. |
 | `workflow_rules.py`, `execution_evidence.py`, `batch_selection.py` | Readiness, approval and start evidence, and per-batch model selection. |
@@ -37,17 +39,23 @@ Python filenames without a prefix above are under `tapl/taplctl/`. The Python pa
 
 ```mermaid
 flowchart LR
-  Agent[Codex / Claude Code] --> MCP[MCP facade]
+  Agent[Codex / Claude Code] --> Proxy[tapl-mcp stdio]
+  Proxy --> MCP[Shared daemon]
   Agent --> Hook[Lifecycle hooks]
   MCP --> App[WorkflowApplication]
-  Browser[Browser Viewer] --> App
-  Editor[VS Code MCP client] --> MCP
+  Browser --> HTTP[Automatic Viewer] --> MCP
+  Browser --> Manual[CLI or Homebrew Viewer] --> App
+  Editor[VS Code] -->|Viewer connection| MCP
   App --> DB[(SQLite workspace)]
   Hook --> DB
   CLI[Management CLI] --> DB
 ```
 
-`WorkflowApplication` owns a SQLite connection per public call. MCP and browser adapters call Python directly. Browser and MCP Viewer status reads share the in-process Viewer application. The VS Code extension starts its local MCP process with the workspace as `cwd` and the [Viewer stdio profile](../reference/mcp.md#viewer-stdio).
+The [shared daemon](../reference/mcp.md#shared-daemon) reuses an MCP application for each combination of canonical folder, host and role. Each connection has its own SDK session. `WorkflowApplication` opens and closes a SQLite connection per public call. The automatic HTTP Viewer runs in that same process.
+
+Each installation stores its endpoint under the user's `.tapl/run/` directory. Long Unix socket paths use a private directory under `/tmp`. On Windows the client verifies the server on an ephemeral loopback port. [VS Code](../guides/vscode.md) receives a single-use ticket valid for 15 seconds and bound to the workspace's Viewer role.
+
+After changing tool schemas, descriptions, initialization metadata or the MCP SDK version, regenerate `mcp_catalog.json` with `python -m taplctl.mcp_catalog` from `tapl/`. The contract test in `tests/test_shared_daemon.py` compares the catalog with the installed SDK.
 
 A normal write resolves the workspace and session, checks the active RUN and execution authorization where required, merges structured fields, performs an atomic database mutation, and returns current next actions. Plan/task Markdown is derived from canonical fields and custom metadata. Searchable text is refreshed with record changes. Model-generated or source-provided text remains data; records do not replace workflow policy.
 
@@ -87,7 +95,7 @@ Explicit reference use is separate from lookup observation and memory reinforcem
 
 ## Viewer boundaries and validation
 
-Browser and VS Code share React components, CSS, and protocol types. Browser HTTP checks the origin, content, and workspace. The VS Code host resolves the installed ctl's bundle through a workspace-scoped stdio client, limits webview resources to its asset folder, and rejects stale workspace or navigation results. The webview uses the native theme and passes Viewer commands over that stdio connection. It uses the VSIX's compatibility bundle if the installed ctl cannot provide a supported bundle. Advertised server capabilities control memory and confirmed discard. Memory screens are read-only.
+Browser and VS Code share React components, CSS, and protocol types. Browser HTTP checks the origin, content, and workspace. The VS Code host resolves the installed ctl's bundle through a workspace-scoped MCP client, limits webview resources to its asset folder, and rejects stale workspace or navigation results. The webview uses the native theme and passes Viewer commands over that MCP connection. It uses the VSIX's compatibility bundle if the installed ctl cannot provide a supported bundle. Advertised server capabilities control memory and confirmed discard. Memory screens are read-only.
 
 The shared `src/webview/workbench/` modules own shell, source-qualified navigation, per-RUN preferences, Explore lists, RUN/TASK views and record browsing. `App.tsx` retains host state and confirmed discard; `RecordDetail.tsx`, `MemoryView.tsx` and `SecondaryViews.tsx` compose reading and supporting pages. `ValueTree.tsx` presents nested fields. Browser workspace validation commits identity only after success; the modal leaves the page mounted while cancellation and invalid paths preserve its state. `tapl_get_run` and `tapl_list_records` add read-only adapters in both hosts; the latter filters before pagination and reports source errors. Browser internal run/records routes are not new public CLI commands.
 
