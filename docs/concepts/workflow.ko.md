@@ -101,6 +101,12 @@ Agent는 계획의 검증 기준으로 Task 결과를 확인하고 `tapl_finish_
 
 기본 제목이 **New request**이고 저장한 결과·PLAN·TASK·FINDING·참조 기록이 모두 없는 RUN은 Stop 훅에서 보관하지 않고 다음 요청에서 사용할 수 있도록 남겨 둡니다. 제목을 기록한 짧은 답변은 PLAN이나 TASK가 없어도 마지막 응답을 바탕으로 자동 아카이브할 수 있습니다.
 
+<a id="interrupt-cleanup"></a>
+
+**Codex에서 중지 버튼을 누른 경우**에는 `Interrupt` 훅이 현재 주 세션과 최신 요청의 턴 ID를 대조합니다. 둘 다 일치하면 **New request** 상태이거나 요청 요약만 남은 빈 RUN을 아카이브 없이 삭제합니다. 요청 분류와 자동 회상 시도만으로는 작업 기록이 생기지 않습니다. 저장한 결과, PLAN·TASK·FINDING, 승인, 명시적인 참조, 기억이나 실행 기록이 있으면 보존합니다. 분할 RUN과 대기 작업에는 영향을 주지 않습니다.
+
+`observe`와 `enforce` 모두 적용합니다. 이전 턴, 식별자 누락, 반복 신호는 무시합니다. `Interrupt`를 지원하지 않거나 훅이 실행되지 않으면 정리되지 않습니다. 창 강제 종료, 일반 `Stop`, 과거 RUN 일괄 정리에는 이 규칙이 적용되지 않습니다.
+
 `observe` hook은 워크플로 문제를 안내하고 `enforce` hook은 필수 상태 누락·미완료 Task·활성 batch 때문에 영구 변경 도구나 Stop을 차단할 수 있습니다. Hook 설정은 Fast/Standard/Strict와 별개입니다. Viewer는 검증 상태를 표시하고 명시적 확인을 거친 RUN 폐기를 제공하지만 코드의 정확성을 검증하지는 않습니다. [에이전트 연결](../getting-started/integrations.ko.md), [Claude Code hook](../getting-started/claude-code.ko.md#hook과-세션-소유권), [Viewer](../guides/viewer.ko.md)를 참고하세요.
 
 첫 실행은 [빠른 시작](../getting-started/quickstart.ko.md), 정확한 수명주기 인자와 검증 도구는 [MCP 참조](../reference/mcp.ko.md)를 참고하세요.

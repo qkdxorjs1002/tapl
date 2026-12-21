@@ -231,6 +231,9 @@ def main():
                                      "hook_event_name": event, **fields}, ensure_ascii=False)
             return [run(shell, cwd=repo, env=env, input=hook_input) for shell in shell_commands(command, env)]
 
+        interrupted = {"session_id": "interrupted-smoke", "turn_id": "cancelled-turn"}
+        run_hook("UserPromptSubmit", prompt="Interrupted", **interrupted)
+        assert all(not text.strip() for text in run_hook("Interrupt", **interrupted))
         run_hook("UserPromptSubmit", prompt="유니코드 입력")
         edit = {"tool_name": "Write", "tool_input": {"file_path": str(repo / "new.txt")}}
         for output in run_hook("PreToolUse", **edit):
@@ -254,6 +257,13 @@ def main():
         local_db = repo / ".tapl" / f"tapl-{installation_id}.db"
         connection = sqlite3.connect(local_db)
         try:
+            assert not connection.execute(
+                "SELECT 1 FROM workflow_runs WHERE session_id=?", (interrupted["session_id"],)
+            ).fetchone()
+            assert connection.execute(
+                "SELECT count(*) FROM events WHERE event_type='Interrupt' AND session_id=?",
+                (interrupted["session_id"],),
+            ).fetchone()[0] == 1
             rows = connection.execute("SELECT payload_json FROM events WHERE event_type = 'UserPromptSubmit'").fetchall()
             assert rows and all("prompt" not in json.loads(row[0]) for row in rows)
             assert not connection.execute(

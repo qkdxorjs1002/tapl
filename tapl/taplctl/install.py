@@ -42,6 +42,7 @@ HOOK_EVENTS: tuple[dict[str, str | None], ...] = (
     {"event": "PermissionRequest", "matcher": "Bash|apply_patch|Edit|Write|MultiEdit"},
     {"event": "PostToolUse", "matcher": "Bash|apply_patch|Edit|Write|MultiEdit|web\\.run|WebSearch|WebFetch|Browser"},
     {"event": "PostCompact", "matcher": None},
+    {"event": "Interrupt", "matcher": None},
     {"event": "Stop", "matcher": None},
 )
 CODEX_STATIC_TEMPLATE_FILES: tuple[Path, ...] = (
@@ -465,6 +466,7 @@ def build_hooks_config(*, taplctl_command: str, mode: str) -> dict[str, Any]:
                 {
                     "type": "command",
                     "command": hook_command(taplctl_command=taplctl_command, event=event, mode=mode),
+                    **({"timeout": 3} if event == "Interrupt" else {}),
                 }
             ]
         }

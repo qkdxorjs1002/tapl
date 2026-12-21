@@ -118,6 +118,24 @@ class StopTarget(Enum):
 def stop_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> StopTarget:
     """Resolve the event under the writer lock, never from a current RUN ID alone."""
     run = db.active_run(conn)
+    return _turn_target(conn, payload, run, require_turn=False)
+
+
+def interrupt_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> str | None:
+    """Deletion needs a positive root turn match, including for legacy clients."""
+    if (not payload.get("session_id") or payload["session_id"] != db.connection_session_id(conn)
+            or payload.get("agent_id") or payload.get("hook_event_name", "Interrupt") != "Interrupt"
+            or not isinstance(payload.get("turn_id"), str) or not payload["turn_id"].strip()):
+        return None
+    run = db.active_run(conn)
+    if run and _turn_target(conn, payload, run, require_turn=True) == StopTarget.CURRENT:
+        return str(run["id"])
+    return None
+
+
+def _turn_target(
+    conn: sqlite3.Connection, payload: dict[str, Any], run: sqlite3.Row | None, *, require_turn: bool,
+) -> StopTarget:
     if not run or ("run_id" in payload and payload["run_id"] != run["id"]):
         return StopTarget.STALE
     latest = conn.execute(
@@ -127,7 +145,7 @@ def stop_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> StopTarget
     if not latest:
         # Legacy/direct clients may never submit prompt events. A queued child
         # cannot inherit that fallback simply by becoming active.
-        return StopTarget.VERIFY if run["split_position"] else StopTarget.CURRENT
+        return StopTarget.VERIFY if require_turn or run["split_position"] else StopTarget.CURRENT
     if latest["run_id"] != run["id"]:
         return StopTarget.STALE
     try:
@@ -141,6 +159,6 @@ def stop_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> StopTarget
         return StopTarget.CURRENT if expected == observed else StopTarget.STALE
     # Missing identity must not suppress enforcement or allow a delayed
     # answer to consume a successor, even if it has since been finished.
-    if expected or observed or run["split_position"]:
+    if require_turn or expected or observed or run["split_position"]:
         return StopTarget.VERIFY
     return StopTarget.CURRENT

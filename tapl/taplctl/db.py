@@ -2157,6 +2157,46 @@ def record_event(
     return int(cursor.lastrowid)
 
 
+def delete_empty_interrupted_run(conn: sqlite3.Connection, run_id: str) -> bool:
+    """Remove only an empty, already turn-matched RUN under the hook's writer lock.
+
+    Request classification, an automatic recall attempt and the planning
+    hold are bookkeeping. Explicit references, approvals, unknown events and
+    all work survive. Never cancel a batch, archive or activate a successor.
+    """
+    if not conn.in_transaction:
+        raise RuntimeError("Interrupt cleanup requires a transaction")
+    owner = connection_session_id(conn)
+    if not owner:
+        return False
+    deleted = conn.execute(
+        """
+        DELETE FROM workflow_runs
+        WHERE id = :run AND session_id = :owner AND status = 'active'
+          AND result_summary = '' AND archived_at IS NULL
+          AND split_group_id = '' AND split_key = '' AND split_position = 0
+          AND NOT EXISTS (SELECT 1 FROM workflow_run_dependencies
+                          WHERE run_id = :run OR dependency_run_id = :run)
+          AND NOT EXISTS (SELECT 1 FROM items WHERE run_id = :run)
+          AND NOT EXISTS (SELECT 1 FROM approvals WHERE run_id = :run)
+          AND NOT EXISTS (SELECT 1 FROM execution_batches WHERE run_id = :run)
+          AND NOT EXISTS (SELECT 1 FROM archives WHERE run_id = :run)
+          AND NOT EXISTS (SELECT 1 FROM memories WHERE created_run_id = :run
+                          OR source_run_id = :run OR last_reinforced_run_id = :run)
+          AND NOT EXISTS (SELECT 1 FROM events WHERE run_id = :run AND (
+              session_id <> :owner OR event_type NOT IN (
+                  'UserPromptSubmit', 'SessionStart', 'PostCompact',
+                  'execution_scope_held', 'memory_recall_attempted'
+              )
+          ))
+        """,
+        {"run": run_id, "owner": owner},
+    )
+    # The events FK detaches session context (including the compaction
+    # epoch) without exposing it as part of a different RUN.
+    return deleted.rowcount == 1
+
+
 def validate_discard_confirmation(*, run_id: str, confirmed: bool, confirmation_run_id: str) -> None:
     """Validate the user's exact typed target before opening a write connection."""
     if confirmed is not True:

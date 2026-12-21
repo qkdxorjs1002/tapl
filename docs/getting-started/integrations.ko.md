@@ -113,6 +113,8 @@ Hook 모드와 Fast/Standard/Strict 워크플로 엄격도는 별개입니다. E
 
 Codex가 문맥을 압축하면 TAPL은 `PostCompact` 이벤트를 기록합니다. 이어서 source가 `compact`인 `SessionStart`에서 `known_policy_revision` 없이 `tapl_get_next`를 호출해 전체 정책을 다시 읽도록 Agent에 안내합니다. 일반 진입 시에는 전체 정책이 문맥에 남아 있으면 revision을 재사용할 수 있습니다.
 
+Codex에서 사용자가 실행 중인 대화를 중지했을 때 [빈 RUN을 정리](../concepts/workflow.ko.md#interrupt-cleanup)하려면 업데이트 후 `/hooks`에서 `Interrupt`가 등록되어 있는지 확인하고 새 훅을 검토해 신뢰하세요. `Interrupt`는 같은 세션의 `UserPromptSubmit`에 대응하는 턴 ID가 필요합니다.
+
 TAPL은 전체 MCP 정책과 짧은 프롬프트 hook 안내로 선택한 행동 지시를 추가합니다. `behavior.profiles`의 기본값은 우로보로스를 포함한 10개 전체이며, [설정](../guides/configuration.ko.md#행동-지시-프로필)에서 부분 선택이나 `[]`를 지정할 수 있습니다. 기존 단일 프로필 설정도 읽을 수 있습니다. 호스트 권한과 TAPL 승인 규칙은 계속 적용됩니다.
 
 Codex는 `apply_patch`와 쓰기로 분류된 셸 명령처럼 훅과 일치하는 호출에서 영구 변경을 검사합니다. `exec_command`는 훅에 `Bash`로 전달됩니다. Code Mode의 강제 적용 범위는 실제 호출 경로와 호스트가 전달하는 훅에 따라 달라집니다. [Codex 훅 적용 범위](https://learn.chatgpt.com/docs/hooks#tool-coverage)

@@ -81,6 +81,8 @@ MCP initialization sends a short bootstrap. `tapl_get_next` supplies authoritati
 
 Hooks handle `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, and `Stop`. UserPromptSubmit ensures a session-owned RUN. PreToolUse checks durable work for plan/task/approval validity. PostToolUse prompts for decision-relevant findings after external research. Stop checks unfinished work, batches, validation, and archive eligibility. `observe` provides guidance; `enforce` can block the relevant boundary. Hooks record events and render only referenced guidance, without caching settings. A Stop event does not require another entry read.
 
+[Codex interruption cleanup](../concepts/workflow.md#interrupt-cleanup) opens only the existing local database on `Interrupt`. A single writer transaction checks the latest main-session turn and empty RUN, then deletes the RUN and records the event. The hook timeout is three seconds.
+
 A hook is a host lifecycle boundary, while MCP is the typed workflow interface. Neither can terminate arbitrary external agents or enforce an OS filesystem sandbox. Host permission controls remain separate.
 
 Hook payloads and responses follow each client's contract. Claude uses event-specific `additionalContext`, write-denial and Stop responses; helper events retain the parent's TAPL owner without starting or stopping a root RUN. The shared workflow checks remain behind both adapters.

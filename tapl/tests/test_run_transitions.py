@@ -168,3 +168,115 @@ def test_stop_event_and_archive_are_atomic(app, monkeypatch):
     state = app.get_status()
     assert state["active_run"]["id"] == first
     assert state["counts"]["archives"] == 0
+
+
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+@pytest.mark.parametrize("kind", [None, "answer", "analysis", "planning", "implementation"])
+def test_interrupt_cleans_only_the_current_empty_run(app, mode, kind):
+    (app.workspace_root / ".tapl/config.toml").write_text("[recall]\nenabled=true\n")
+    event(app, "UserPromptSubmit", mode, turn_id="cancel-me")
+    if kind:
+        app.summarize_run("Just a title", work_type=kind)
+    run_id = app.get_status()["active_run"]["id"]
+    outcome = event(app, "Interrupt", mode, turn_id="cancel-me", prompt="not stored")
+    assert outcome["deleted_run_id"] == run_id and not outcome["block"]
+    assert "archive" not in outcome and app.get_status()["active_run"] is None
+    assert "deleted_run_id" not in event(app, "Interrupt", mode, turn_id="cancel-me")
+    with app._connection() as conn:
+        assert not conn.execute("SELECT 1 FROM workflow_runs").fetchone()
+        assert not db.list_archives(conn) and not conn.execute("PRAGMA foreign_key_check").fetchall()
+        evidence = conn.execute("SELECT * FROM events WHERE event_type='Interrupt'").fetchall()
+        assert len(evidence) == 1 and evidence[0]["run_id"] is None
+        assert "not stored" not in evidence[0]["payload_json"] and "cancel-me" not in evidence[0]["payload_json"]
+    event(app, "UserPromptSubmit", mode, turn_id="new")
+    assert app.get_status()["active_run"]["id"] != run_id
+
+
+def test_interrupt_needs_strict_latest_turn_owner_and_active_run(app):
+    event(app, "UserPromptSubmit", turn_id="old")
+    event(app, "UserPromptSubmit", turn_id="current")
+    before = app.get_status()["active_run"]
+    for extra in ({}, {"turn_id": ""}, {"turn_id": "old"}, {"turn_id": "current", "run_id": "other"},
+                  {"turn_id": "current", "agent_id": "helper"}, {"turn_id": "current", "hook_event_name": "Stop"}):
+        assert "deleted_run_id" not in event(app, "Interrupt", **extra)
+    with pytest.raises(ValueError, match="another session"):
+        event(app, "Interrupt", turn_id="current", session_id="other")
+    other = WorkflowApplication(app.workspace_root, session_id="other")
+    with other._connection() as conn:
+        outcome = hooks.handle_event(conn, event="Interrupt", mode="observe", tool=None,
+                                     payload={"session_id": "other", "turn_id": "current"})
+        assert "deleted_run_id" not in outcome
+    with app._connection() as conn:
+        for payload in ({}, {"turn_id": "current"}):
+            result = hooks.handle_event(conn, event="Interrupt", mode="observe", payload=payload, tool=None)
+            assert "deleted_run_id" not in result
+        conn.execute("UPDATE events SET payload_json='{}' WHERE event_type='UserPromptSubmit'")
+        conn.commit()
+    assert "deleted_run_id" not in event(app, "Interrupt", turn_id="current")
+    assert app.get_status()["active_run"] == before
+
+
+@pytest.mark.parametrize("reason", ["plan", "finding", "result", "approval", "references", "memory",
+                                     "batch", "unknown", "split", "unbound"])
+def test_interrupt_preserves_nonempty_or_unbound_work(app, reason):
+    if reason == "split":
+        split(app)
+    else:
+        if reason != "unbound":
+            event(app, "UserPromptSubmit", turn_id="a")
+        app.summarize_run("Keep it", work_type="implementation")
+    run_id = app.get_status()["active_run"]["id"]
+    if reason == "plan":
+        app.apply_plan(title="Draft work")
+    elif reason == "finding":
+        app.add_finding("Actual observation")
+    elif reason == "result":
+        app.finish_run("Saved", expected_run_id=run_id)
+    elif reason == "approval":
+        # Legacy approvals can predate a plan. New clients require a finalized plan.
+        with app._connection() as conn:
+            conn.execute("INSERT INTO approvals(run_id,kind,decided_at) VALUES(?,'execution',?)",
+                         (run_id, db.utc_now()))
+            conn.commit()
+    elif reason == "batch":
+        with app._connection() as conn:
+            conn.execute("INSERT INTO execution_batches(id,run_id,parallel_group,state,created_at) VALUES('b',?,'g','active',?)",
+                         (run_id, db.utc_now()))
+            conn.commit()
+    elif reason in {"references", "memory", "unknown"}:
+        with app._connection() as conn:
+            db.record_event(conn, event_type={"references": "run_references_used", "memory": "memory_reviewed",
+                                              "unknown": "future_evidence"}[reason], mode="write")
+    assert "deleted_run_id" not in event(app, "Interrupt", turn_id="a")
+    assert app.get_status()["active_run"]["id"] == run_id
+
+
+def test_interrupt_cleanup_and_audit_roll_back_together(app, monkeypatch):
+    event(app, "UserPromptSubmit", turn_id="a")
+    before = app.get_status()["active_run"]
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise RuntimeError("audit failed")
+        patch.setattr(db, "record_event", fail)
+        with pytest.raises(RuntimeError, match="audit failed"):
+            event(app, "Interrupt", turn_id="a")
+    assert app.get_status()["active_run"] == before
+    assert event(app, "Interrupt", turn_id="a")["deleted_run_id"] == before["id"]
+
+
+def test_duplicate_interrupt_racing_new_prompt_cannot_delete_new_turn(app):
+    event(app, "UserPromptSubmit", turn_id="a")
+    barrier = Barrier(3)
+
+    def invoke(kind, turn_id):
+        barrier.wait(timeout=5)
+        return event(app, kind, turn_id=turn_id)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first = pool.submit(invoke, "Interrupt", "a")
+        duplicate = pool.submit(invoke, "Interrupt", "a")
+        successor = pool.submit(invoke, "UserPromptSubmit", "b")
+        successor.result()
+        assert sum("deleted_run_id" in f.result() for f in (first, duplicate)) <= 1
+    assert app.get_status()["active_run"]
+    assert event(app, "Interrupt", turn_id="b")["deleted_run_id"]

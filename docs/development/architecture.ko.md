@@ -81,6 +81,8 @@ MCP 초기화는 짧은 bootstrap을 전달합니다. `tapl_get_next`는 일반 
 
 Hook은 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`을 처리합니다. UserPromptSubmit은 세션 소유 RUN을 보장합니다. PreToolUse는 영속 작업의 계획·작업·승인을 검사합니다. PostToolUse는 외부 조사 후 판단에 필요한 발견 기록을 안내합니다. Stop은 미완료 작업·배치·검증·아카이브 가능 여부를 확인합니다. `observe`은 안내하고 `enforce`는 관련 경계를 차단할 수 있습니다. Hook은 이벤트를 기록하고 참조한 지침만 렌더링하며 설정을 캐시하지 않습니다. Stop 이벤트 때문에 진입 조회를 반복할 필요는 없습니다.
 
+Codex의 [중지 처리](../concepts/workflow.ko.md#interrupt-cleanup)는 `Interrupt` 수신 시 기존 로컬 DB만 엽니다. 주 세션의 최신 턴 확인, 빈 RUN 검사, 삭제와 이벤트 기록을 하나의 쓰기 트랜잭션으로 처리합니다. 훅 제한은 3초입니다.
+
 Hook은 호스트 수명주기 경계이고 MCP는 구조화된 워크플로 인터페이스입니다. 둘 다 임의의 외부 에이전트를 종료하거나 OS 파일시스템 sandbox를 강제하지 않습니다. 호스트 권한 제어는 별도입니다.
 
 Hook payload와 응답은 각 클라이언트의 계약을 따릅니다. Claude는 이벤트별 `additionalContext`, 쓰기 거부와 Stop 응답을 사용하며 helper 이벤트는 부모의 TAPL 소유자를 유지하고 root RUN을 시작하거나 종료하지 않습니다. 공통 워크플로 검사는 두 어댑터 뒤에서 동일하게 적용됩니다.

@@ -115,19 +115,31 @@ def _handle_hook(args: argparse.Namespace) -> int:
         hooks.validate_claude_payload(payload, event=args.event, tool=args.tool)
     owner = validate_session_key(session_key(payload.get("session_id", "")))
     start = resolve_hook_workspace(payload, client=current_client(), fallback=_payload_cwd(payload))
-    db_path = db.local_db_path(start, create_identity=True)
-    if args.db is not None and args.db.expanduser().resolve() != db_path.resolve():
+    # An interrupt has a short deadline and can only clean up existing work.
+    # Do not initialize a workspace, migrate old state or refresh an install.
+    interrupt = args.event == "Interrupt"
+    db_path = db.local_db_path(start, create_identity=not interrupt)
+    if args.db is not None and (db_path is None or args.db.expanduser().resolve() != db_path.resolve()):
         raise ValueError(f"Hook --db must match the selected workspace database: {db_path}")
-    db_path = db.default_db_path(start)
     workspace: dict[str, Any] | None = None
-    if args.db is None and args.config is None:
-        start, workspace = _initialize_workspace(start)
-        refresh_options = {"client": "claude-code"} if current_client() == "claude-code" else {}
-        tapl_install.auto_install_if_needed(start=start, mode=args.mode, **refresh_options)
-
-    settings = tapl_config.load(args.config, start=start)
-    conn = db.connect(db_path, session_id=owner)
+    if interrupt:
+        if not owner or db_path is None or not db_path.is_file():
+            _emit_outcome({"ok": True, "event": args.event, "block": False, "session_id": owner},
+                          as_json=args.json, as_agent=args.agent)
+            return 0
+        settings = None
+        conn = db.connect(db_path, session_id=owner, existing_only=True)
+    else:
+        db_path = db.default_db_path(start)
+        if args.db is None and args.config is None:
+            start, workspace = _initialize_workspace(start)
+            refresh_options = {"client": "claude-code"} if current_client() == "claude-code" else {}
+            tapl_install.auto_install_if_needed(start=start, mode=args.mode, **refresh_options)
+        settings = tapl_config.load(args.config, start=start)
+        conn = db.connect(db_path, session_id=owner)
     try:
+        if interrupt:
+            conn.execute("PRAGMA busy_timeout = 1000")
         outcome = hooks.handle_event(
             conn,
             event=args.event,

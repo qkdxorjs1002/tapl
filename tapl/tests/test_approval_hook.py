@@ -237,3 +237,41 @@ def test_installer_registers_compaction_hooks(monkeypatch, use_template):
     for event in ("PostCompact", "SessionStart"):
         command = config[event][0]["hooks"][0]["command"]
         assert event in command
+
+
+def test_codex_interrupt_is_silent_and_does_not_enroll_a_workspace(tmp_path, monkeypatch, capsys):
+    def send():
+        payload = {"session_id": SESSION_ID, "cwd": str(tmp_path), "turn_id": "t", "hook_event_name": "Interrupt"}
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+        assert hook_cli.main(["--client", "codex", "--event", "Interrupt", "--mode", "enforce"]) == 0
+        output = capsys.readouterr()
+        assert not output.out and not output.err
+
+    monkeypatch.setattr(install, "auto_install_if_needed", lambda **kwargs: pytest.fail("unexpected install"))
+    send()
+    assert not (tmp_path / ".tapl").exists()
+    path = db.initialize_workspace(tmp_path)["db"]
+    with closing(db.connect(path, session_id=SESSION_ID)) as conn:
+        hooks.handle_event(conn, event="UserPromptSubmit", mode="observe", tool=None,
+                           payload={"session_id": SESSION_ID, "turn_id": "t"})
+        assert db.active_run(conn)
+        send()
+        assert not db.active_run(conn)
+
+
+def test_codex_interrupt_hook_is_merged_once_and_preserves_other_commands(monkeypatch):
+    old = install.build_hooks_config(taplctl_command="taplctl", mode="observe")
+    old["hooks"].pop("Interrupt")
+    other = {"hooks": [{"type": "command", "command": "unrelated"}]}
+    old["hooks"]["Interrupt"] = [other]
+    for fallback in (False, True):
+        if fallback:
+            monkeypatch.setattr(install, "template_hooks_config", lambda **kwargs: None)
+        managed = install.build_hooks_config(taplctl_command="taplctl", mode="enforce")
+        merged = install.merge_hooks(deepcopy(old), managed)
+        assert install.merge_hooks(deepcopy(merged), managed) == merged
+        entries = merged["hooks"]["Interrupt"]
+        assert len(entries) == 2 and entries[0] == other
+        assert entries[1]["hooks"][0]["timeout"] == 3
+        assert entries[1]["hooks"][0]["command"] == install.hook_command(
+            taplctl_command="taplctl", event="Interrupt", mode="enforce")

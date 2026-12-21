@@ -90,10 +90,18 @@ def _handle_scoped_event(
     if "session_id" in payload:
         db.bind_session(conn, validate_session_key(session_key(payload["session_id"])))
     try:
-        # Keep the prompt binding or Stop decision, optional archive and
-        # durable event in a single writer transaction.
-        lifecycle = event in {"UserPromptSubmit", "Stop"}
+        # Match the latest prompt and settle its RUN under the same writer lock.
+        lifecycle = event in {"UserPromptSubmit", "Stop", "Interrupt"}
         with db.write_transaction(conn) if lifecycle else nullcontext():
+            if event == "Interrupt":
+                result = {"ok": True, "event": event, "mode": mode, "block": False,
+                          "session_id": db.connection_session_id(conn), "message": ""}
+                target = workflow_engine.interrupt_target(conn, payload)
+                if target and db.delete_empty_interrupted_run(conn, target):
+                    result["deleted_run_id"] = target
+                    db.record_event(conn, event_type=event, mode=mode, commit=False,
+                                    payload={"deleted_run_id": target})
+                return result
             return _handle_event(
                 conn, event=event, mode=mode, tool=tool, payload=payload,
                 tapl_settings=tapl_settings,
