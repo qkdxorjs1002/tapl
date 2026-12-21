@@ -13,6 +13,7 @@ from pathlib import Path
 import queue
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -55,6 +56,44 @@ def wait_for_windows_daemon(home, env, *, required=True):
         cwd=home, env=env, check=True, timeout=100,
     )
     assert not endpoint.exists(), "Daemon exited without removing its endpoint"
+
+
+def verify_windows_lock_recovery(command, home, repo, env, session_id):
+    """Force a real access denial in the disposable profile before the normal shared smoke."""
+    probe = "import json; from taplctl.daemon_ipc import runtime_dir; print(json.dumps(str(runtime_dir())))"
+    root = Path(json.loads(run([sys.executable, "-I", "-c", probe], cwd=repo, env=env)))
+    assert root.resolve().parent == (home / ".tapl" / "run").resolve()
+    lock = root / "start.lock"
+    lock.touch(exist_ok=False)
+    try:
+        lock.chmod(stat.S_IREAD)
+        for viewer in (False, True):
+            options = dict(env, TAPL_MCP_MODE="viewer" if viewer else "",
+                           TAPL_VIEWER_HANDOFF="1" if viewer else "0")
+            tool = "tapl_viewer_get_status" if viewer else "tapl_get_status"
+            requests = [
+                {"id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-11-25", "capabilities": {},
+                    "clientInfo": {"name": "tapl-lock-smoke", "version": "1"}}},
+                {"method": "notifications/initialized"},
+                {"id": 2, "method": "tools/list", "params": {}},
+                {"id": 3, "method": "tools/call", "params": {
+                    "name": tool, "arguments": {} if viewer else {"session_id": session_id}}},
+            ]
+            data = "".join(json.dumps(dict(jsonrpc="2.0", **request)) + "\n" for request in requests)
+            output = run([command], input=data, env=options, cwd=repo)
+            replies = [json.loads(line) for line in output.splitlines()]
+            assert sorted(row["id"] for row in replies) == [1, 2, 3]
+            results = {row["id"]: row["result"] for row in replies}
+            names = {row["name"] for row in results[2]["tools"]}
+            assert tool in names and ("tapl_summarize_run" in names) != viewer
+            status = results[3]["structuredContent"]
+            assert status["ok"] and (viewer or status["active_run"]["session_id"] == session_id)
+            assert not lock.stat().st_mode & stat.S_IWRITE
+            assert not (root / "endpoint.json").exists()
+            print(f"Read-only start.lock recovered through standalone {tool}", flush=True)
+    finally:
+        lock.chmod(stat.S_IREAD | stat.S_IWRITE)
 
 
 def rpc_smoke(command, repo, env, session_id):
@@ -200,6 +239,8 @@ def main():
             assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"], decision
 
         try:
+            if os.name == "nt":
+                verify_windows_lock_recovery(mcp["command"], home, repo, env, session_id)
             rpc_smoke(mcp["command"], repo, env, session_id)
         finally:
             if os.name == "nt":

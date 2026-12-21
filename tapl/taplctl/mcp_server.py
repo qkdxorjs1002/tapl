@@ -91,6 +91,28 @@ def _create_server(
     return server
 
 
+def continue_stdio(first: bytes, initialize: dict | None) -> None:
+    """Complete an unsent proxy request locally, retaining the launcher role and cwd."""
+    import asyncio
+    from contextlib import redirect_stdout
+
+    from .mcp_streams import BufferedStdio, Wire
+
+    stdio = BufferedStdio(first)
+    # A Viewer handoff has not acknowledged initialize yet. For an Agent,
+    # Wire restores only the handshake already served from packaged metadata.
+    wire = Wire(stdio, stdio, initialize, lambda: None)
+    viewer_mode = os.environ.get("TAPL_MCP_MODE") == "viewer"
+    browser = None if viewer_mode else viewer_runtime.SharedBrowser()
+    with redirect_stdout(sys.stderr):
+        try:
+            server = create_server(refresh_install=True, viewer_mode=viewer_mode, agent_viewer=browser)
+            asyncio.run(wire.serve(server))
+        finally:
+            if browser is not None:
+                browser.release()
+
+
 def main() -> None:
     """Run the local TAPL MCP server over stdio."""
     configure_stdio()

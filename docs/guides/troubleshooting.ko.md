@@ -26,6 +26,29 @@ taplctl config get
 | Homebrew formula 충돌 | 채널 전환 전에 현재 formula를 제거합니다. 기존 `taplctl-semantic`은 [이전 명령](../getting-started/installation.ko.md#macos와-homebrew)으로 `taplctl`로 이동하세요. |
 | 설정 변경이 적용되지 않음 | `taplctl config get`의 적용 값과 경로를 확인합니다. 명시적 설정이나 저장소 설정이 사용자 설정과 다른 파일을 선택할 수 있습니다. [설정](configuration.ko.md)을 보세요. |
 
+<a id="windows-start-lock"></a>
+
+### Windows에서 `start.lock` 접근이 거부될 때
+
+`transport closed` 앞에 `Permission denied`와 `start.lock`이 표시되면 공유 데몬 기동에 필요한 잠금 파일을 열지 못한 것입니다. `TAPL lock busy`는 파일을 열었지만 잠금을 얻지 못한 경우입니다. [공유 데몬의 자동 복구](../reference/mcp.ko.md#shared-daemon)가 작동하면 `tapl-mcp`가 표준 오류에 `Using standalone stdio`를 남깁니다. 이 연결은 독립 프로세스를 사용하므로 메모리 사용량이 늘어날 수 있습니다.
+
+오류에 표시된 전체 파일 경로를 PowerShell 프롬프트에 따옴표 없이 입력하세요. 다음 명령은 현재 셸 계정, 디렉터리와 파일의 접근 제어 목록(ACL), 읽기 전용 속성을 확인합니다.
+
+```powershell
+$lock = Read-Host 'Full path to start.lock'
+$dir = Split-Path -LiteralPath $lock
+[System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+Get-Acl -LiteralPath $dir | Format-List Owner, AccessToString
+if (Test-Path -LiteralPath $lock) {
+    Get-Item -Force -LiteralPath $lock | Select-Object Attributes
+    Get-Acl -LiteralPath $lock | Format-List Owner, AccessToString
+}
+```
+
+VS Code와 `tapl-mcp`의 실제 실행 계정이 이 셸과 같은지 확인하세요. [Windows용 Python의 `0o700`](https://docs.python.org/3/library/os.html#os.mkdir)은 새 실행 디렉터리 접근을 생성 계정과 관리자로 제한할 수 있습니다. 샌드박스 계정이나 조직 정책이 다르면 접근이 거부될 수 있습니다. 디렉터리에는 데몬 인증 정보가 있으므로 권한을 일괄 변경하거나 잠금 파일을 삭제하지 마세요. `endpoint.json` 내용은 공유하지 마세요.
+
+독립 실행을 강제하려면 작업을 저장하고 VS Code 창을 모두 닫은 뒤 프로젝트 폴더의 외부 PowerShell에서 `$env:TAPL_DAEMON = '0'`을 설정하고 `code .`을 실행하세요. Codex가 변수를 전달하지 않으면 사용 중인 Codex 설정의 `[mcp_servers.tapl.env]`에 `TAPL_DAEMON = "0"`을 추가하고 다시 연결하세요. 공유 모드로 돌아가려면 추가한 설정을 제거하고 새 셸에서 VS Code를 다시 여세요.
+
 ## Viewer와 VS Code
 
 | 증상 | 확인과 해결 |

@@ -213,3 +213,112 @@ def test_encoded_hook_preserves_block_decision_through_windows_shells(tmp_path):
         assert decision["hookEventName"] == "PreToolUse"
         assert decision["permissionDecision"] == "deny"
         assert decision["permissionDecisionReason"]
+
+
+def test_start_file_open_retries_outside_lock_body(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    monkeypatch.setattr(daemon_ipc, "time", mock.Mock(monotonic=lambda: 0))
+    lock = tmp_path / "start.lock"
+    msvcrt = mock.Mock()
+    monkeypatch.setitem(sys.modules, "msvcrt", msvcrt)
+    with lock.open("a+b") as handle, mock.patch.object(
+        Path, "open", side_effect=[PermissionError(13, "sharing violation"), handle],
+    ) as opening:
+        with pytest.raises(PermissionError, match="inside") as error:
+            with daemon_ipc.exclusive(lock, timeout=10):
+                raise PermissionError("inside")
+        assert type(error.value) is PermissionError
+        assert opening.call_count == 2 and msvcrt.locking.call_count == 1
+        daemon_ipc.time.sleep.assert_called_once_with(0.04)
+    with mock.patch.object(Path, "open", side_effect=PermissionError(13, "denied")) as opening:
+        with pytest.raises(daemon_ipc.DaemonAccessDenied) as denied:
+            with daemon_ipc.exclusive(lock, timeout=10):
+                pytest.fail("no lock held")
+        assert denied.value.resource == "start.lock" and opening.call_count == 26
+        monkeypatch.setattr(daemon_ipc, "WINDOWS", False)
+        with pytest.raises(PermissionError) as error:
+            with daemon_ipc.exclusive(lock, timeout=10):
+                pytest.fail("no lock held")
+        assert type(error.value) is PermissionError and opening.call_count == 27
+
+
+def test_contended_lock_does_not_enable_standalone(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    msvcrt = mock.Mock()
+    monkeypatch.setitem(sys.modules, "msvcrt", msvcrt)
+    msvcrt.locking.side_effect = PermissionError("another owner")
+    with pytest.raises(TimeoutError, match="TAPL lock busy: start.lock"):
+        with daemon_ipc.exclusive(tmp_path / "start.lock", timeout=0):
+            pytest.fail("cannot bypass an existing lock")
+
+
+@pytest.mark.parametrize("resource", ["runtime directory", "endpoint.json", "start.lock"])
+def test_private_runtime_permission_denial_is_classified_before_launch(tmp_path, monkeypatch, resource):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    monkeypatch.setattr(daemon_ipc, "time", mock.Mock())
+    launch = mock.Mock()
+    monkeypatch.setattr(daemon_ipc, "_launch", launch)
+    original = Path.open
+
+    def open_file(path, *args, **kwargs):
+        if path.name == resource:
+            raise PermissionError(13, "denied")
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if resource == "runtime directory":
+            patch.setattr(Path, "mkdir", mock.Mock(side_effect=PermissionError(13, "denied")))
+        else:
+            patch.setattr(daemon_ipc, "runtime_dir", lambda: tmp_path)
+            patch.setattr(Path, "open", open_file)
+        with pytest.raises(daemon_ipc.DaemonAccessDenied) as error:
+            daemon_ipc.connect({})
+    assert error.value.resource == resource
+    assert daemon_ipc.time.sleep.call_count == 25
+    launch.assert_not_called()
+
+
+@pytest.mark.parametrize(("client", "viewer"), [("codex", False), ("claude-code", False), ("codex", True)])
+def test_denied_proxy_preserves_first_call_and_buffered_input(tmp_path, client, viewer):
+    owner = "claude-code:local-test" if client == "claude-code" else "local-test"
+    path = db.initialize_workspace(tmp_path)["db"]
+    with db.connect(path, session_id=owner) as conn:
+        db.ensure_active_run(conn, request_summary="Confirm one delivery")
+    env = {**os.environ, "PYTHONPATH": str(Path(daemon_ipc.__file__).parents[1]),
+           "TAPL_CLIENT": client, "TAPL_DAEMON": "1", "TAPL_VIEWER_HANDOFF": "1" if viewer else "0",
+           "TAPL_MCP_MODE": "viewer" if viewer else ""}
+    script = """
+from taplctl import daemon_ipc as ipc, mcp_proxy
+def denied(*args):
+    raise ipc.DaemonAccessDenied("start.lock", PermissionError(13, "denied"))
+ipc.connect = denied
+mcp_proxy.main()
+"""
+    # Send a complete batch in one pipe write. The proxy's read-ahead must
+    # survive the switch, including a real request with the internal init ID.
+    requests = [
+        {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                                                     "clientInfo": {"name": "test", "version": "1"}}},
+        {"method": "notifications/initialized"},
+        {"id": 2, "method": "tools/list", "params": {}},
+        {"id": 0, "method": "tools/call", "params": (
+            {"name": "tapl_viewer_get_status", "arguments": {}} if viewer else
+            {"name": "tapl_add_finding", "arguments": {"session_id": owner, "title": "Exactly once"}}
+        )},
+        {"id": 3, "method": "ping", "params": {}},
+    ]
+    payload = "".join(json.dumps(dict(jsonrpc="2.0", **msg)) + "\n" for msg in requests)
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env, input=payload, timeout=35,
+                            capture_output=True, text=True, encoding="utf-8")
+    assert result.returncode == 0 and "standalone stdio" in result.stderr, result.stderr
+    replies = [json.loads(line) for line in result.stdout.splitlines()]
+    assert sorted(msg["id"] for msg in replies) == [0, 1, 2, 3]
+    results = {msg["id"]: msg["result"] for msg in replies}
+    tools = {tool["name"] for tool in results[2]["tools"]}
+    assert ("tapl_viewer_get_status" in tools) == viewer
+    assert ("tapl_add_finding" in tools) != viewer
+    assert results[0]["structuredContent"]["ok"]
+    if not viewer:
+        assert results[0]["structuredContent"]["session_id"] == owner
+    with db.connect(path, session_id=owner) as conn:
+        assert conn.execute("SELECT count(*) FROM items WHERE title='Exactly once'").fetchone()[0] == int(not viewer)

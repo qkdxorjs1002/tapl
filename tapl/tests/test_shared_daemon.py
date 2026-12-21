@@ -261,3 +261,23 @@ def test_inactive_workspace_expiry_and_shared_encoder(monkeypatch, tmp_path):
     assert embeddings._local_model.cache_info().currsize == 1
     embeddings.release_idle_model(embeddings._last_query + 300)
     assert embeddings._local_model.cache_info().currsize == 0
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_proxy_does_not_convert_other_errors_or_reconnects_to_standalone(monkeypatch, connected):
+    import io
+    from taplctl import mcp_server
+
+    proxy = mcp_proxy.Proxy()
+    if connected:
+        proxy.reader = Mock()  # A previously connected daemon is now gone.
+    cause = PermissionError("unclassified permission error")
+    failure = ipc.DaemonAccessDenied("start.lock", cause) if connected else cause
+    monkeypatch.setattr(ipc, "connect", Mock(side_effect=failure))
+    fallback = Mock()
+    monkeypatch.setattr(mcp_server, "continue_stdio", fallback)
+    request = b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"tapl_save_settings"}}\n'
+    monkeypatch.setattr(sys, "stdin", Mock(buffer=io.BytesIO(request)))
+    with pytest.raises(PermissionError):
+        proxy.run()
+    fallback.assert_not_called()

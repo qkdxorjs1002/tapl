@@ -11,10 +11,9 @@ from pathlib import Path
 import secrets
 import time
 
-from mcp.server.stdio import stdio_server
-
 from . import auto_reindex, daemon_ipc as ipc, embeddings, mcp_server, viewer_runtime
 from .clients import client_scope, resolve_client
+from .mcp_streams import Wire
 
 DISCONNECT_GRACE = 60
 WORKSPACE_IDLE = 600
@@ -27,40 +26,6 @@ class Binding:
     root: Path
     client: str
     viewer: bool
-
-
-class Wire:
-    """Adapt the local byte stream to the pinned SDK's explicit stdio streams.
-
-    Each connection owns a distinct SDK protocol session. A proxy that already
-    answered discovery replays only the initial handshake, never any tools.
-    """
-
-    def __init__(self, reader, writer, initialize, touch):
-        self.reader = reader
-        self.writer = writer
-        self.initialize = initialize
-        self.touch = touch
-        self.initializing = initialize is not None
-
-    async def __aiter__(self):
-        if self.initializing:
-            yield json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": self.initialize})
-            yield '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-        async for line in self.reader:
-            self.touch()
-            yield line.decode("utf-8", errors="replace")
-
-    async def write(self, line: str):
-        if self.initializing:
-            self.initializing = False
-            if "error" in json.loads(line):
-                raise ValueError("Invalid TAPL initialization")
-            return
-        self.writer.write(line.encode("utf-8"))
-
-    async def flush(self):
-        await self.writer.drain()
 
 
 class Backend:
@@ -136,9 +101,7 @@ class Backend:
                     writer.write(json.dumps({"protocol": ipc.PROTOCOL}).encode() + b"\n")
                     await writer.drain()
                 wire = Wire(reader, writer, header.get("initialize"), lambda: self.touch(binding))
-                low = server._lowlevel_server
-                async with stdio_server(stdin=wire, stdout=wire) as streams:
-                    await low.run(*streams, low.create_initialization_options())
+                await wire.serve(server)
             finally:
                 self.touch(binding)
                 self.active[binding] -= 1

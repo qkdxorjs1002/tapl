@@ -161,7 +161,19 @@ class Proxy:
     def run(self) -> None:
         try:
             for line in sys.stdin.buffer:
-                self.send(line)
+                try:
+                    self.send(line)
+                except daemon_ipc.DaemonAccessDenied as exc:
+                    # Only an initial, unsent request can change transports. A
+                    # previously attached proxy must never replay uncertain work.
+                    if self.reader is not None or self.sock is not None:
+                        raise
+                    from .mcp_server import continue_stdio
+
+                    print(f"tapl-mcp: access denied to {exc.resource}. "
+                          "Using standalone stdio for this connection.", file=sys.stderr, flush=True)
+                    continue_stdio(line, self.discovery.initialize)
+                    return
         finally:
             with self.lock:
                 # EOF on stdin can follow a piped request while stdout is

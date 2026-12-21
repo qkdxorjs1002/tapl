@@ -25,6 +25,30 @@ MAX_HEADER = 64 * 1024
 WINDOWS = os.name == "nt"
 
 
+class DaemonAccessDenied(PermissionError):
+    """Only a local Windows runtime file was inaccessible before request delivery."""
+
+    def __init__(self, resource: str, cause: PermissionError):
+        super().__init__(*cause.args)
+        self.resource = resource
+
+
+def _file_io(operation, *, fallback_resource: str | None = None):
+    # A Windows sharing violation can be transient. Never retry a tool call,
+    # a socket operation, or the body of a critical section here.
+    retries = 25 if WINDOWS else 0
+    while True:
+        try:
+            return operation()
+        except PermissionError as exc:
+            if not retries:
+                if WINDOWS and fallback_resource:
+                    raise DaemonAccessDenied(fallback_resource, exc) from exc
+                raise
+            retries -= 1
+            time.sleep(0.04)
+
+
 def _paths() -> dict[str, str]:
     # Overrides may be relative to the launcher's workspace. The daemon has
     # a different working directory and must see the same absolute paths.
@@ -41,8 +65,13 @@ def runtime_dir() -> Path:
     root = Path.home() / ".tapl" / "run" / name
     if not WINDOWS and len(os.fsencode(root / "mcp.sock")) >= 103:
         root = Path("/tmp") / f"tapl-{os.getuid()}-{name}"
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    info = root.lstat()
+    # The endpoint holds a secret. Do not relax the directory ACL for a
+    # differently restricted process, even if it shares the same home path.
+    def prepare():
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return root.lstat()
+
+    info = _file_io(prepare, fallback_resource="runtime directory")
     if not stat.S_ISDIR(info.st_mode) or (
         not WINDOWS and (info.st_uid != os.getuid() or info.st_mode & 0o077)
     ):
@@ -53,8 +82,11 @@ def runtime_dir() -> Path:
 @contextmanager
 def exclusive(path: Path, timeout: float):
     """Kernel releases the lock even if a launcher or server is killed."""
-    end = time.monotonic() + timeout
-    with path.open("a+b") as handle:
+    # Opening a lock file and contending for its lock are distinct failures.
+    # An active owner must never cause a launcher to bypass startup election.
+    resource = "start.lock" if path.name == "start.lock" else None
+    with _file_io(lambda: path.open("a+b"), fallback_resource=resource) as handle:
+        end = time.monotonic() + timeout
         while True:
             try:
                 if WINDOWS:
@@ -72,28 +104,14 @@ def exclusive(path: Path, timeout: float):
         yield
 
 
-def _endpoint_io(operation):
-    # Windows can expose the destination of a rename while the replacing
-    # handle still denies access. Retry only the file operation, never a dial.
-    retries = 25 if WINDOWS else 0
-    while True:
-        try:
-            return operation()
-        except PermissionError:
-            if not retries:
-                raise
-            retries -= 1
-            time.sleep(0.04)
-
-
 def read_endpoint(root: Path) -> dict:
     path = root / "endpoint.json"
-    return json.loads(_endpoint_io(lambda: path.read_text(encoding="utf-8")))
+    return json.loads(_file_io(lambda: path.read_text(encoding="utf-8"), fallback_resource="endpoint.json"))
 
 
 def remove_endpoint(root: Path) -> None:
     path = root / "endpoint.json"
-    _endpoint_io(lambda: path.unlink(missing_ok=True))
+    _file_io(lambda: path.unlink(missing_ok=True))
 
 
 def publish(root: Path, endpoint: dict) -> None:
@@ -101,7 +119,7 @@ def publish(root: Path, endpoint: dict) -> None:
     temporary.unlink(missing_ok=True)
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
         out.write(json.dumps(endpoint).encode())
-    _endpoint_io(lambda: temporary.replace(root / "endpoint.json"))
+    _file_io(lambda: temporary.replace(root / "endpoint.json"))
 
 
 def proof(secret: str, nonce: str) -> bytes:

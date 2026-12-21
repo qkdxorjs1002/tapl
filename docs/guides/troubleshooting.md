@@ -26,6 +26,29 @@ taplctl config get
 | Homebrew formula conflicts | Uninstall the installed formula before switching channels. Use the [migration commands](../getting-started/installation.md#macos-with-homebrew) to move from `taplctl-semantic` to `taplctl`. |
 | Configuration changes have no effect | Inspect `taplctl config get` and the reported path. An explicit config or repository configuration can select a different file from the user configuration. See [Configuration](configuration.md). |
 
+<a id="windows-start-lock"></a>
+
+### Windows access denied opening `start.lock`
+
+When `Permission denied` names `start.lock` before `transport closed`, the launcher could not open its startup lock file. `TAPL lock busy` means the file opened but the lock was unavailable. On [automatic recovery](../reference/mcp.md#shared-daemon), `tapl-mcp` writes `Using standalone stdio` to stderr. This connection runs independently and may use additional memory.
+
+At the PowerShell prompt, paste the full lock path from the error without quotes. These commands inspect the shell identity, directory and file access control lists (ACLs), and the read-only attribute.
+
+```powershell
+$lock = Read-Host 'Full path to start.lock'
+$dir = Split-Path -LiteralPath $lock
+[System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+Get-Acl -LiteralPath $dir | Format-List Owner, AccessToString
+if (Test-Path -LiteralPath $lock) {
+    Get-Item -Force -LiteralPath $lock | Select-Object Attributes
+    Get-Acl -LiteralPath $lock | Format-List Owner, AccessToString
+}
+```
+
+Check whether VS Code and `tapl-mcp` actually run as the same account as the shell. [Python on Windows](https://docs.python.org/3/library/os.html#os.mkdir) can restrict a new `0o700` runtime directory to the creating user and administrators. Sandbox identities or organizational policies may differ. The directory holds daemon credentials. Avoid broad permission changes, leave the lock file in place and keep the contents of `endpoint.json` private.
+
+To force standalone operation, save your work and close all VS Code windows. In an external PowerShell session in the project folder, set `$env:TAPL_DAEMON = '0'` and run `code .`. If Codex does not pass the variable through, add `TAPL_DAEMON = "0"` under `[mcp_servers.tapl.env]` in the active Codex configuration and reconnect. Remove the added setting and reopen VS Code from a fresh shell to return to sharing.
+
 ## Viewer and VS Code
 
 | Symptom | Check and remedy |
