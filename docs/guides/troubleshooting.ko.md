@@ -45,7 +45,9 @@ if (Test-Path -LiteralPath $lock) {
 }
 ```
 
-VS Code와 `tapl-mcp`의 실제 실행 계정이 이 셸과 같은지 확인하세요. [Windows용 Python의 `0o700`](https://docs.python.org/3/library/os.html#os.mkdir)은 새 실행 디렉터리 접근을 생성 계정과 관리자로 제한할 수 있습니다. 샌드박스 계정이나 조직 정책이 다르면 접근이 거부될 수 있습니다. 디렉터리에는 데몬 인증 정보가 있으므로 권한을 일괄 변경하거나 잠금 파일을 삭제하지 마세요. `endpoint.json` 내용은 공유하지 마세요.
+VS Code와 `tapl-mcp`의 실제 실행 계정이 이 셸과 같은지 확인하세요. 각 계정에는 `.tapl\run` 아래에 전용 디렉터리를 만들 권한이 필요합니다. 표준 오류에 `Windows account SID`가 표시되면 TAPL이 프로세스의 실행 계정을 확인하지 못해 공유 디렉터리 접근을 건너뛴 것입니다. 업데이트 후에는 다시 연결하고 현재 오류에 표시된 경로를 확인하세요. TAPL은 이전 실행 디렉터리를 그대로 둡니다.
+
+[Windows용 Python의 `0o700`](https://docs.python.org/3/library/os.html#os.mkdir)은 새 실행 디렉터리 접근을 생성 계정과 관리자로 제한할 수 있습니다. 디렉터리에는 데몬 인증 정보가 있으므로 권한을 일괄 변경하거나 잠금 파일을 삭제하지 마세요. `endpoint.json` 내용은 공유하지 마세요.
 
 독립 실행을 강제하려면 작업을 저장하고 VS Code 창을 모두 닫은 뒤 프로젝트 폴더의 외부 PowerShell에서 `$env:TAPL_DAEMON = '0'`을 설정하고 `code .`을 실행하세요. Codex가 변수를 전달하지 않으면 사용 중인 Codex 설정의 `[mcp_servers.tapl.env]`에 `TAPL_DAEMON = "0"`을 추가하고 다시 연결하세요. 공유 모드로 돌아가려면 추가한 설정을 제거하고 새 셸에서 VS Code를 다시 여세요.
 

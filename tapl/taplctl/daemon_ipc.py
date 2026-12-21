@@ -26,9 +26,9 @@ WINDOWS = os.name == "nt"
 
 
 class DaemonAccessDenied(PermissionError):
-    """Only a local Windows runtime file was inaccessible before request delivery."""
+    """Windows could not establish a private runtime before request delivery."""
 
-    def __init__(self, resource: str, cause: PermissionError):
+    def __init__(self, resource: str, cause: OSError):
         super().__init__(*cause.args)
         self.resource = resource
 
@@ -56,11 +56,64 @@ def _paths() -> dict[str, str]:
             for name in ("TAPL_MODEL_CACHE", "TAPL_SEARCHD_SOCKET") if (value := os.environ.get(name))}
 
 
+def _windows_user_sid() -> str:
+    """Read the account SID from the process token, independent of the inherited profile."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    current = kernel.GetCurrentProcess
+    current.argtypes = ()
+    current.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    open_token = security.OpenProcessToken
+    open_token.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+    open_token.restype = wintypes.BOOL
+    query = security.GetTokenInformation
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+                      ctypes.POINTER(wintypes.DWORD))
+    query.restype = wintypes.BOOL
+    sid_length = security.GetLengthSid
+    sid_length.argtypes = (wintypes.LPVOID,)
+    sid_length.restype = wintypes.DWORD
+
+    token = wintypes.HANDLE()
+    if not open_token(current(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        token_user = 1  # TOKEN_INFORMATION_CLASS.TokenUser
+        size = wintypes.DWORD()
+        query(token, token_user, None, 0, ctypes.byref(size))
+        if ctypes.get_last_error() != 122 or not size.value:  # ERROR_INSUFFICIENT_BUFFER
+            raise ctypes.WinError(ctypes.get_last_error())
+        data = ctypes.create_string_buffer(size.value)
+        if not query(token, token_user, data, len(data), ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # TOKEN_USER begins with SID_AND_ATTRIBUTES.Sid. Only the SID bytes
+        # are stable across processes, never the pointer or struct padding.
+        sid = wintypes.LPVOID.from_buffer(data).value
+        if not sid or not (length := sid_length(sid)):
+            raise OSError("Missing Windows account SID")
+        return ctypes.string_at(sid, length).hex()
+    finally:
+        close(token)
+
+
 def runtime_dir() -> Path:
     # Incompatible installations and explicitly different model stores cannot
     # share an interpreter. In particular, never inherit a different searchd.
     key = [PROTOCOL, __version__, str(Path(__file__).resolve()), str(Path(sys.prefix).resolve()), str(Path.home()),
            _paths()]
+    if WINDOWS:
+        # Sandbox accounts can share USERPROFILE. Never touch another
+        # account's locks or endpoint, even when token lookup fails.
+        try:
+            key.append(_windows_user_sid())
+        except OSError as exc:
+            raise DaemonAccessDenied("Windows account SID", exc) from exc
     name = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20]
     root = Path.home() / ".tapl" / "run" / name
     if not WINDOWS and len(os.fsencode(root / "mcp.sock")) >= 103:

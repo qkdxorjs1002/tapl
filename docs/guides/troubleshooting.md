@@ -45,7 +45,9 @@ if (Test-Path -LiteralPath $lock) {
 }
 ```
 
-Check whether VS Code and `tapl-mcp` actually run as the same account as the shell. [Python on Windows](https://docs.python.org/3/library/os.html#os.mkdir) can restrict a new `0o700` runtime directory to the creating user and administrators. Sandbox identities or organizational policies may differ. The directory holds daemon credentials. Avoid broad permission changes, leave the lock file in place and keep the contents of `endpoint.json` private.
+Check whether VS Code and `tapl-mcp` actually run as the same account as the shell. Each account needs permission to create its own directory under `.tapl\run`. If stderr mentions `Windows account SID`, TAPL could not identify the process account and skipped the shared directory. After updating, reconnect and check the path from the current error. TAPL leaves older runtime directories untouched.
+
+[Python on Windows](https://docs.python.org/3/library/os.html#os.mkdir) can restrict a new `0o700` runtime directory to the creating user and administrators. The directory holds daemon credentials. Avoid broad permission changes, leave the lock file in place and keep the contents of `endpoint.json` private.
 
 To force standalone operation, save your work and close all VS Code windows. In an external PowerShell session in the project folder, set `$env:TAPL_DAEMON = '0'` and run `code .`. If Codex does not pass the variable through, add `TAPL_DAEMON = "0"` under `[mcp_servers.tapl.env]` in the active Codex configuration and reconnect. Remove the added setting and reopen VS Code from a fresh shell to return to sharing.
 

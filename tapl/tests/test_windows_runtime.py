@@ -58,6 +58,97 @@ def test_windows_resolves_native_executable_before_public_cmd(tmp_path, monkeypa
     assert install.resolved_taplctl_command("custom") == "custom"
 
 
+def _legacy_runtime_name():
+    key = [daemon_ipc.PROTOCOL, daemon_ipc.__version__, str(Path(daemon_ipc.__file__).resolve()),
+           str(Path(sys.prefix).resolve()), str(Path.home()), daemon_ipc._paths()]
+    return hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20]
+
+
+def test_windows_runtime_separates_accounts_sharing_one_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    for name in ("TAPL_MODEL_CACHE", "TAPL_SEARCHD_SOCKET"):
+        monkeypatch.delenv(name, raising=False)
+    parent = Path.home() / ".tapl" / "run"
+    legacy = parent / _legacy_runtime_name()
+    legacy.mkdir(parents=True)
+    (legacy / "start.lock").write_bytes(b"existing")
+
+    identity = mock.Mock()
+    monkeypatch.setattr(daemon_ipc, "_windows_user_sid", identity)
+    roots = {}
+    for sid in ("account", "offline", "online"):
+        identity.return_value = sid
+        root = daemon_ipc.runtime_dir()
+        assert root.parent == parent and root != legacy
+        assert not any(root.iterdir())
+        (root / "start.lock").write_text(sid)
+        (root / "server.lock").touch()
+        (root / "endpoint.json").write_text(json.dumps({"secret": sid}))
+        roots[sid] = root
+
+    # The daemon re-enters with a different cwd and a filtered environment.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("USERNAME", raising=False)
+    monkeypatch.setenv("TAPL_MCP_MODE", "viewer")
+    for sid, root in reversed(roots.items()):
+        identity.return_value = sid
+        assert daemon_ipc.runtime_dir() == root
+        assert daemon_ipc.read_endpoint(root)["secret"] == sid
+        assert (root / "start.lock").read_text() == sid
+    assert (legacy / "start.lock").read_bytes() == b"existing"
+    monkeypatch.setenv("TAPL_MODEL_CACHE", str(tmp_path / "other-cache"))
+    assert daemon_ipc.runtime_dir() not in roots.values()
+
+
+def test_unknown_windows_account_never_contacts_unscoped_daemon(monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    monkeypatch.setattr(daemon_ipc, "_windows_user_sid", mock.Mock(side_effect=OSError("token unavailable")))
+    with mock.patch.object(daemon_ipc, "_dial") as dial, mock.patch.object(daemon_ipc, "_launch") as launch:
+        with pytest.raises(daemon_ipc.DaemonAccessDenied) as denied:
+            daemon_ipc.connect({})
+    assert denied.value.resource == "Windows account SID"
+    assert not (Path.home() / ".tapl" / "run").exists()
+    dial.assert_not_called()
+    launch.assert_not_called()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Unix socket path")
+def test_unix_runtime_key_is_unchanged(monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "_windows_user_sid", mock.Mock(side_effect=AssertionError))
+    name = _legacy_runtime_name()
+    expected = Path.home() / ".tapl" / "run" / name
+    if len(os.fsencode(expected / "mcp.sock")) >= 103:
+        expected = Path("/tmp") / f"tapl-{os.getuid()}-{name}"
+    root = daemon_ipc.runtime_dir()
+    try:
+        assert root == expected
+        assert not root.stat().st_mode & 0o077
+    finally:
+        root.rmdir()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows process token")
+def test_windows_sid_matches_windows_identity(monkeypatch):
+    script = (
+        "$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User; "
+        "$bytes = New-Object byte[] $sid.BinaryLength; $sid.GetBinaryForm($bytes, 0); "
+        "[BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()"
+    )
+    expected = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], timeout=20,
+    ).strip().decode("ascii")
+    monkeypatch.setenv("USERNAME", "unrelated-name")
+    assert expected and daemon_ipc._windows_user_sid() == expected
+    root = daemon_ipc.runtime_dir()
+    child = subprocess.check_output(
+        [sys.executable, "-I", "-c",
+         "import sys, json; sys.path.insert(0, sys.argv[1]); from taplctl import daemon_ipc; "
+         "print(json.dumps(str(daemon_ipc.runtime_dir())))", str(Path(daemon_ipc.__file__).parents[1])],
+        cwd=root, env={k: v for k, v in os.environ.items() if k != "USERNAME"}, timeout=20,
+    )
+    assert Path(json.loads(child)) == root
+
+
 def test_windows_endpoint_recovers_from_transient_sharing_violations(tmp_path, monkeypatch):
     monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
     endpoint = {"pid": 1234, "port": 5678}
@@ -255,6 +346,7 @@ def test_contended_lock_does_not_enable_standalone(tmp_path, monkeypatch):
 @pytest.mark.parametrize("resource", ["runtime directory", "endpoint.json", "start.lock"])
 def test_private_runtime_permission_denial_is_classified_before_launch(tmp_path, monkeypatch, resource):
     monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    monkeypatch.setattr(daemon_ipc, "_windows_user_sid", lambda: "account")
     monkeypatch.setattr(daemon_ipc, "time", mock.Mock())
     launch = mock.Mock()
     monkeypatch.setattr(daemon_ipc, "_launch", launch)

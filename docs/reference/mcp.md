@@ -12,7 +12,9 @@ Each Agent stdio connection starts a lightweight `tapl-mcp` proxy. Initializatio
 
 The connection fixes the starting folder, host and Agent or Viewer role. Each call uses the selected workspace's database and its own session rules. Closing one connection leaves other workspaces running. The daemon drops an unused workspace binding after 10 minutes if it is still running. It can exit 60 seconds after the last connection closes, once pending Viewer connections, the [automatic browser Viewer](../guides/viewer.md) and background indexing have finished. Hook commands run per event.
 
-On Windows, TAPL retries a denied file operation for about one second when preparing the private daemon directory, reading `endpoint.json` or opening `start.lock`. If access remains denied on the first connection, the proxy switches to standalone stdio in the same process. It restores an acknowledged Agent handshake internally and keeps the Viewer tool set restricted to its original role. It processes the unsent request once. A new proxy tries the shared daemon again.
+On Windows, TAPL identifies the account running `tapl-mcp` by its security identifier (SID). Accounts that share a home directory use separate daemons, even with the same installation. Agent and Viewer connections under the same account can still share one daemon across workspaces.
+
+If TAPL cannot determine the SID, it skips daemon discovery. If access is denied while preparing the private daemon directory, reading `endpoint.json` or opening `start.lock`, TAPL retries that file operation for about one second. On the first connection, a failed SID lookup or continued file access denial switches the proxy to standalone stdio in the same process. It restores an acknowledged Agent handshake internally, preserves the Viewer role and processes the unsent request once. A new proxy tries the shared daemon again.
 
 This recovery leaves permissions unchanged and does not apply to lock contention, failed daemon authentication or failures after connection. See [Windows permission checks](../guides/troubleshooting.md#windows-start-lock) for diagnosis and manual fallback.
 

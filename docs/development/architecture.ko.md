@@ -53,7 +53,7 @@ flowchart LR
 
 [공유 데몬](../reference/mcp.ko.md#shared-daemon)은 작업 폴더의 절대 경로와 호스트·역할 조합별로 MCP 애플리케이션을 재사용합니다. 각 연결은 독립된 SDK 세션을 갖습니다. `WorkflowApplication`은 공개 호출마다 SQLite 연결을 열고 닫습니다. 자동 Viewer의 HTTP 요청은 같은 프로세스에서 처리합니다.
 
-실행 정보는 사용자 홈의 `.tapl/run/` 아래 설치별 디렉터리에 저장합니다. Unix 소켓 경로가 너무 길면 `/tmp` 아래의 사용자 전용 디렉터리를 사용합니다. Windows에서는 임시 루프백 포트에 연결해 서버를 확인합니다. [VS Code](../guides/vscode.ko.md) 연결에는 유효 기간이 15초이고 해당 작업 영역의 Viewer 역할만 허용하는 일회용 티켓을 발급합니다.
+실행 정보는 사용자 홈의 `.tapl/run/` 아래 설치별 디렉터리에 저장합니다. Unix 소켓 경로가 너무 길면 `/tmp` 아래의 사용자 전용 디렉터리를 사용합니다. Windows에서는 프록시와 데몬이 디렉터리 해시를 계산할 때 프로세스 토큰의 사용자 SID를 포함합니다. 같은 `USERPROFILE`을 상속한 계정도 `start.lock`, `server.lock`, `endpoint.json`을 따로 사용합니다. 클라이언트는 Windows에서 임시 루프백 포트에 연결해 서버를 확인합니다. [VS Code](../guides/vscode.ko.md) 연결에는 유효 기간이 15초이고 해당 작업 영역의 Viewer 역할만 허용하는 일회용 티켓을 발급합니다.
 
 도구 스키마, 설명, 초기화 정보나 MCP SDK 버전이 바뀌면 `tapl/`에서 `python -m taplctl.mcp_catalog`로 `mcp_catalog.json`을 다시 생성합니다. `tests/test_shared_daemon.py`에서 설치된 SDK와 목록이 일치하는지 검사합니다.
 

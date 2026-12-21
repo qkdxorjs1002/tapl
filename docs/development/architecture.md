@@ -53,7 +53,7 @@ flowchart LR
 
 The [shared daemon](../reference/mcp.md#shared-daemon) reuses an MCP application for each combination of canonical folder, host and role. Each connection has its own SDK session. `WorkflowApplication` opens and closes a SQLite connection per public call. The automatic HTTP Viewer runs in that same process.
 
-Each installation stores its endpoint under the user's `.tapl/run/` directory. Long Unix socket paths use a private directory under `/tmp`. On Windows the client verifies the server on an ephemeral loopback port. [VS Code](../guides/vscode.md) receives a single-use ticket valid for 15 seconds and bound to the workspace's Viewer role.
+Each installation stores its endpoint under the user's `.tapl/run/` directory. Long Unix socket paths use a private directory under `/tmp`. On Windows the proxy and daemon include the process token's user SID in the directory hash. This separates `start.lock`, `server.lock` and `endpoint.json` across accounts that inherit the same `USERPROFILE`. The client verifies the Windows server on an ephemeral loopback port. [VS Code](../guides/vscode.md) receives a single-use ticket valid for 15 seconds and bound to the workspace's Viewer role.
 
 After changing tool schemas, descriptions, initialization metadata or the MCP SDK version, regenerate `mcp_catalog.json` with `python -m taplctl.mcp_catalog` from `tapl/`. The contract test in `tests/test_shared_daemon.py` compares the catalog with the installed SDK.
 
