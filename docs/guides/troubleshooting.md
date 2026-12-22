@@ -26,6 +26,12 @@ taplctl config get
 | Homebrew formula conflicts | Uninstall the installed formula before switching channels. Use the [migration commands](../getting-started/installation.md#macos-with-homebrew) to move from `taplctl-semantic` to `taplctl`. |
 | Configuration changes have no effect | Inspect `taplctl config get` and the reported path. An explicit config or repository configuration can select a different file from the user configuration. See [Configuration](configuration.md). |
 
+### MCP connection fails after a restart
+
+Reconnect the client and leave `.tapl/run` intact. The [shared daemon](../reference/mcp.md#shared-daemon) can recover stale connection files. If a process still holds the server lock, TAPL keeps its files in place. A timeout or failed server verification alone cannot start another daemon.
+
+If the error persists, record the first `tapl-mcp` error before `transport closed`. Include the operating system and client. Keep the contents of `endpoint.json` private. A timeout waiting for the endpoint means the proxy could not obtain valid connection details. A connection timeout means the handshake did not complete in time.
+
 <a id="windows-start-lock"></a>
 
 ### Windows access denied opening `start.lock`

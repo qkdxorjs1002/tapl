@@ -14,7 +14,9 @@ The connection fixes the starting folder, host and Agent or Viewer role. Each ca
 
 On Windows, TAPL identifies the account running `tapl-mcp` by its security identifier (SID). Accounts that share a home directory use separate daemons, even with the same installation. Agent and Viewer connections under the same account can still share one daemon across workspaces.
 
-If TAPL cannot determine the SID, it skips daemon discovery. If access is denied while preparing the private daemon directory, reading `endpoint.json` or opening `start.lock`, TAPL retries that file operation for about one second. On the first connection, a failed SID lookup or continued file access denial switches the proxy to standalone stdio in the same process. It restores an acknowledged Agent handshake internally, preserves the Viewer role and processes the unsent request once. A new proxy tries the shared daemon again.
+After a reboot or forced shutdown, reconnect normally. On Windows, macOS and Linux, the proxy checks whether a daemon holds the runtime lock. If the lock is free, one launcher starts a daemon and waits for fresh connection details, even if the old file is corrupt. Lock acquisition, startup and the connection handshake share an eight-second budget. This limit does not apply to tool execution.
+
+If Windows cannot report the account SID, TAPL skips daemon discovery. If access is denied while preparing the private daemon directory, reading `endpoint.json` or opening `start.lock` or `server.lock`, TAPL retries that file operation for up to about one second. On the first connection, a failed SID lookup or continued file access denial switches the proxy to standalone stdio in the same process. It restores an acknowledged Agent handshake internally, preserves the Viewer role and processes the unsent request once. A new proxy tries the shared daemon again.
 
 This recovery leaves permissions unchanged and does not apply to lock contention, failed daemon authentication or failures after connection. See [Windows permission checks](../guides/troubleshooting.md#windows-start-lock) for diagnosis and manual fallback.
 

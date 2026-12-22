@@ -20,6 +20,8 @@ from . import __version__
 from .command_runtime import background_process_options
 
 START_TIMEOUT = 10.0
+# Leave room for the Viewer's own initialization within its 10 s timeout.
+CONNECT_TIMEOUT = 8.0
 PROTOCOL = 1
 MAX_HEADER = 64 * 1024
 WINDOWS = os.name == "nt"
@@ -33,7 +35,11 @@ class DaemonAccessDenied(PermissionError):
         self.resource = resource
 
 
-def _file_io(operation, *, fallback_resource: str | None = None):
+class _LockBusy(TimeoutError):
+    """A lock was contested after successfully opening the file."""
+
+
+def _file_io(operation, *, fallback_resource: str | None = None, deadline: float | None = None):
     # A Windows sharing violation can be transient. Never retry a tool call,
     # a socket operation, or the body of a critical section here.
     retries = 25 if WINDOWS else 0
@@ -41,12 +47,19 @@ def _file_io(operation, *, fallback_resource: str | None = None):
         try:
             return operation()
         except PermissionError as exc:
-            if not retries:
+            if not retries or (deadline is not None and time.monotonic() >= deadline):
                 if WINDOWS and fallback_resource:
                     raise DaemonAccessDenied(fallback_resource, exc) from exc
                 raise
             retries -= 1
-            time.sleep(0.04)
+            _pause(deadline)
+
+
+def _pause(deadline: float | None) -> None:
+    delay = 0.04
+    if deadline is not None:
+        delay = min(delay, max(0, deadline - time.monotonic()))
+    time.sleep(delay)
 
 
 def _paths() -> dict[str, str]:
@@ -133,13 +146,19 @@ def runtime_dir() -> Path:
 
 
 @contextmanager
-def exclusive(path: Path, timeout: float):
+def exclusive(path: Path, timeout: float, *, deadline: float | None = None):
     """Kernel releases the lock even if a launcher or server is killed."""
     # Opening a lock file and contending for its lock are distinct failures.
     # An active owner must never cause a launcher to bypass startup election.
-    resource = "start.lock" if path.name == "start.lock" else None
-    with _file_io(lambda: path.open("a+b"), fallback_resource=resource) as handle:
-        end = time.monotonic() + timeout
+    end = time.monotonic() + timeout
+    if deadline is not None:
+        end = min(end, deadline)
+
+    def open_lock():
+        _check_metadata_path(path)
+        return path.open("a+b")
+
+    with _file_io(open_lock, fallback_resource=path.name, deadline=deadline) as handle:
         while True:
             try:
                 if WINDOWS:
@@ -152,14 +171,48 @@ def exclusive(path: Path, timeout: float):
                 break
             except (BlockingIOError, PermissionError):
                 if time.monotonic() >= end:
-                    raise TimeoutError(f"TAPL lock busy: {path.name}")
-                time.sleep(0.04)
+                    raise _LockBusy(f"TAPL lock busy: {path.name}")
+                _pause(end)
         yield
 
 
-def read_endpoint(root: Path) -> dict:
+def _check_metadata_path(path: Path) -> None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode):
+        raise RuntimeError(f"Unexpected file type at TAPL {path.name}")
+
+
+def read_endpoint(root: Path, *, deadline: float | None = None) -> dict:
     path = root / "endpoint.json"
-    return json.loads(_file_io(lambda: path.read_text(encoding="utf-8"), fallback_resource="endpoint.json"))
+
+    def read():
+        _check_metadata_path(path)
+        return path.read_text(encoding="utf-8")
+
+    return json.loads(_file_io(read, fallback_resource="endpoint.json", deadline=deadline))
+
+
+def _published_endpoint(root: Path, deadline: float) -> dict | None:
+    # Only local metadata can be stale. Never classify an invalid response
+    # from an authenticated peer as a stale file.
+    try:
+        value = read_endpoint(root, deadline=deadline)
+    except (FileNotFoundError, ValueError, RecursionError):
+        return None
+    if not isinstance(value, dict) or type(value.get("pid")) is not int or value["pid"] <= 0:
+        return None
+    secret = value.get("secret")
+    if not isinstance(secret, str) or len(secret) != 64 or any(c not in "0123456789abcdef" for c in secret):
+        return None
+    if WINDOWS:
+        if type(value.get("port")) is not int or not 0 < value["port"] < 65536:
+            return None
+    elif value.get("path") != str(root / "mcp.sock"):
+        return None
+    return value
 
 
 def remove_endpoint(root: Path) -> None:
@@ -169,7 +222,9 @@ def remove_endpoint(root: Path) -> None:
 
 def publish(root: Path, endpoint: dict) -> None:
     temporary = root / "endpoint.new"
-    temporary.unlink(missing_ok=True)
+    _check_metadata_path(root / "endpoint.json")
+    _check_metadata_path(temporary)
+    _file_io(lambda: temporary.unlink(missing_ok=True))
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
         out.write(json.dumps(endpoint).encode())
     _file_io(lambda: temporary.replace(root / "endpoint.json"))
@@ -179,28 +234,50 @@ def proof(secret: str, nonce: str) -> bytes:
     return hmac.digest(secret.encode(), nonce.encode(), "sha256").hex().encode() + b"\n"
 
 
-def _dial(root: Path, header: dict) -> tuple[socket.socket, dict]:
-    endpoint = read_endpoint(root)
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Timed out connecting to TAPL daemon")
+    return remaining
+
+
+def _reply(sock: socket.socket, deadline: float, limit: int) -> bytes:
+    # Socket timeouts apply per recv. A trickle of partial data must not
+    # extend the deadline. Neither side pipelines handshake messages.
+    data = bytearray()
+    while len(data) < limit:
+        sock.settimeout(_remaining(deadline))
+        chunk = sock.recv(min(limit - len(data), 4096))
+        if not chunk:
+            raise ConnectionResetError("TAPL closed the handshake")
+        data.extend(chunk)
+        if b"\n" in chunk:
+            return bytes(data)
+    raise RuntimeError("Oversized TAPL daemon reply")
+
+
+def _dial(root: Path, header: dict, endpoint: dict, deadline: float) -> tuple[socket.socket, dict]:
+    timeout = min(1.0, _remaining(deadline))
     if WINDOWS:
-        sock = socket.create_connection(("127.0.0.1", endpoint["port"]), timeout=1)
+        sock = socket.create_connection(("127.0.0.1", endpoint["port"]), timeout=timeout)
     else:
         sock = socket.socket(socket.AF_UNIX)
     try:
-        sock.settimeout(START_TIMEOUT)
+        sock.settimeout(timeout)
         if not WINDOWS:
             sock.connect(str(root / "mcp.sock"))
-        with sock.makefile("rb") as stream:
-            if WINDOWS:
-                # A stale port can be reused by an unrelated local service.
-                nonce = secrets.token_hex(32)
-                sock.sendall(json.dumps({"nonce": nonce}).encode() + b"\n")
-                if not hmac.compare_digest(stream.readline(66), proof(endpoint["secret"], nonce)):
-                    raise ConnectionResetError("Invalid TAPL daemon proof")
-            sock.sendall(json.dumps(dict(header, secret=endpoint["secret"])).encode() + b"\n")
-            data = stream.readline(MAX_HEADER)
-            if not data:
-                raise ConnectionResetError("TAPL closed the handshake")
-            answer = json.loads(data)
+        # Verify the listener before disclosing credentials on either transport.
+        nonce = secrets.token_hex(32)
+        sock.settimeout(_remaining(deadline))
+        sock.sendall(json.dumps({"nonce": nonce}).encode() + b"\n")
+        signature = _reply(sock, min(deadline, time.monotonic() + 1), 66)
+        if not hmac.compare_digest(signature, proof(endpoint["secret"], nonce)):
+            raise RuntimeError("Invalid TAPL daemon proof")
+        sock.settimeout(_remaining(deadline))
+        sock.sendall(json.dumps(dict(header, secret=endpoint["secret"])).encode() + b"\n")
+        answer = json.loads(_reply(sock, deadline, MAX_HEADER))
+        if not isinstance(answer, dict):
+            raise RuntimeError("Invalid TAPL daemon reply")
         if "error" in answer:
             raise RuntimeError(answer["error"])
         if answer.get("protocol") != PROTOCOL:
@@ -212,12 +289,12 @@ def _dial(root: Path, header: dict) -> tuple[socket.socket, dict]:
         raise
 
 
-def _launch(root: Path) -> subprocess.Popen:
+def _launch(root: Path, instance: str) -> subprocess.Popen:
     # Do not import from a requesting project or its PYTHONPATH. The explicit
     # path also works for editable installs and the development test runner.
     source = Path(__file__).resolve().parents[1]
     bootstrap = ("import sys; sys.path.insert(0, sys.argv[1]); "
-                 "from taplctl.daemon import main; main()")
+                 "from taplctl.daemon import main; main(sys.argv[2])")
     # Keep the host session, credentials and project-specific Python settings
     # out of a process that will outlive its first caller.
     keep = {"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "WINDIR", "APPDATA",
@@ -226,7 +303,7 @@ def _launch(root: Path) -> subprocess.Popen:
     env = {key: value for key, value in os.environ.items() if key.upper() in keep}
     env.update(_paths())
     child = subprocess.Popen(
-        [sys.executable, "-I", "-c", bootstrap, str(source)], cwd=root, env=env,
+        [sys.executable, "-I", "-c", bootstrap, str(source), instance], cwd=root, env=env,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         **background_process_options(),
     )
@@ -234,26 +311,48 @@ def _launch(root: Path) -> subprocess.Popen:
     return child
 
 
-def connect(header: dict) -> tuple[socket.socket, dict]:
-    """Only retry the binding handshake. A tool message is never replayed."""
-    root = runtime_dir()
-    unavailable = (FileNotFoundError, ConnectionRefusedError, ConnectionResetError, BrokenPipeError)
+def _server_locked(root: Path, deadline: float) -> bool:
+    # Only probe under start.lock. Release before launching the new owner.
     try:
-        return _dial(root, header)
-    except unavailable:
-        pass
-    with exclusive(root / "start.lock", START_TIMEOUT):
-        try:
-            return _dial(root, header)
-        except unavailable:
-            pass
-        child = _launch(root)
-        end = time.monotonic() + START_TIMEOUT
-        while time.monotonic() < end:
-            try:
-                return _dial(root, header)
-            except unavailable:
+        with exclusive(root / "server.lock", 0, deadline=deadline):
+            return False
+    except _LockBusy:
+        return True
+
+
+def _select_endpoint(root: Path, deadline: float) -> dict:
+    """Serialize election through publication, never through SDK initialization."""
+    with exclusive(root / "start.lock", CONNECT_TIMEOUT, deadline=deadline):
+        child = None
+        instance = None
+        while time.monotonic() < deadline:
+            endpoint = _published_endpoint(root, deadline)
+            if child is not None:
                 if child.poll() is not None:
                     raise RuntimeError(f"TAPL daemon exited during startup ({child.returncode})")
-                time.sleep(0.04)
-    raise TimeoutError("Timed out starting TAPL daemon")
+                # PID, port and even socket path may all be reused after a reboot.
+                if endpoint is not None and endpoint.get("instance") == instance:
+                    return endpoint
+            elif not _server_locked(root, deadline):
+                _remaining(deadline)
+                instance = secrets.token_hex(16)
+                child = _launch(root, instance)
+            elif endpoint is not None:
+                return endpoint
+            _pause(deadline)
+    raise TimeoutError("Timed out waiting for TAPL daemon endpoint")
+
+
+def connect(header: dict) -> tuple[socket.socket, dict]:
+    """Only retry the binding handshake. A tool message is never replayed."""
+    deadline = time.monotonic() + CONNECT_TIMEOUT
+    root = runtime_dir()
+    while time.monotonic() < deadline:
+        endpoint = _select_endpoint(root, deadline)
+        try:
+            return _dial(root, header, endpoint, deadline)
+        except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError, BrokenPipeError, TimeoutError):
+            # A timeout alone never authorizes a replacement. Recheck the
+            # lifetime lock under start.lock before any further launch.
+            _pause(deadline)
+    raise TimeoutError("Timed out connecting to TAPL daemon")

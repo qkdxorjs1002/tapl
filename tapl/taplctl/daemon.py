@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
+import stat
 import time
 
 from . import auto_reindex, daemon_ipc as ipc, embeddings, mcp_server, viewer_runtime
@@ -19,6 +21,30 @@ DISCONNECT_GRACE = 60
 WORKSPACE_IDLE = 600
 TICKET_TTL = 15
 MAX_LINE = 64 * 1024 * 1024
+
+
+def _remove_unix_socket(path: Path, owned: os.stat_result | None = None) -> None:
+    """Under server.lock, remove only an abandoned socket or our own listener."""
+    try:
+        info = path.lstat()
+        if owned is None:
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+                raise RuntimeError("Unexpected file at TAPL socket path")
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.settimeout(0.25)
+                try:
+                    probe.connect(str(path))
+                except ConnectionRefusedError:
+                    pass
+                else:
+                    raise RuntimeError("TAPL socket path is still in use")
+            if not os.path.samestat(info, path.lstat()):
+                raise RuntimeError("TAPL socket changed during startup")
+        elif not os.path.samestat(owned, info):
+            return
+        path.unlink()
+    except FileNotFoundError:
+        pass
 
 
 @dataclass(frozen=True)
@@ -139,17 +165,18 @@ class Backend:
         return (not (self.clients or self.tickets or self.browser.serving() or auto_reindex.busy())
                 and now - self.idle_since >= DISCONNECT_GRACE)
 
-    async def run(self):
+    async def run(self, instance: str):
         path = self.root / "mcp.sock"
         if os.name == "nt":
             listener = await asyncio.start_server(self.accept, "127.0.0.1", 0, limit=MAX_LINE)
             self.address = {"port": listener.sockets[0].getsockname()[1]}
         else:
-            path.unlink(missing_ok=True)
+            _remove_unix_socket(path)
             listener = await asyncio.start_unix_server(self.accept, path, limit=MAX_LINE)
+            owned = path.lstat()
             self.address = {"path": str(path)}
         async with listener:
-            ipc.publish(self.root, dict(self.address, secret=self.secret, pid=os.getpid()))
+            ipc.publish(self.root, dict(self.address, secret=self.secret, pid=os.getpid(), instance=instance))
             try:
                 while True:
                     await asyncio.sleep(0.5)
@@ -159,15 +186,15 @@ class Backend:
             finally:
                 ipc.remove_endpoint(self.root)
                 if os.name != "nt":
-                    path.unlink(missing_ok=True)
+                    _remove_unix_socket(path, owned)
         if self.clients:
             await asyncio.gather(*self.clients, return_exceptions=True)
 
 
-def main() -> None:
+def main(instance: str | None = None) -> None:
     root = ipc.runtime_dir()
     with ipc.exclusive(root / "server.lock", ipc.START_TIMEOUT):
-        asyncio.run(Backend(root).run())
+        asyncio.run(Backend(root).run(instance or secrets.token_hex(16)))
 
 
 if __name__ == "__main__":

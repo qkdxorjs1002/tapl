@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -175,11 +176,102 @@ def test_windows_endpoint_recovers_from_transient_sharing_violations(tmp_path, m
     assert not (tmp_path / "endpoint.json").exists()
 
 
+@pytest.fixture
+def windows_ipc(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
+    monkeypatch.setattr(daemon_ipc, "runtime_dir", lambda: tmp_path)
+    if os.name != "nt":
+        import fcntl
+
+        def lock(fd, mode, length):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        monkeypatch.setitem(sys.modules, "msvcrt", mock.Mock(locking=lock))
+    return tmp_path
+
+
+@pytest.mark.parametrize("viewer", [True, False])
+def test_windows_does_not_contact_reused_port_before_fresh_publication(windows_ipc, monkeypatch, viewer):
+    root = windows_ipc
+    stale = {"pid": 123, "port": 40001, "secret": "1" * 64, "instance": "2" * 32}
+    daemon_ipc.publish(root, stale)
+    dial = mock.Mock(side_effect=AssertionError("old TCP address was contacted"))
+    monkeypatch.setattr(socket, "create_connection", dial)
+    child = mock.Mock(pid=123)  # PIDs can also be reused across boots.
+    child.poll.side_effect = [None, 1]
+    launch = mock.Mock(return_value=child)
+    monkeypatch.setattr(daemon_ipc, "_launch", launch)
+    with pytest.raises(RuntimeError, match="exited during startup"):
+        daemon_ipc.connect({"viewer": viewer, "handoff": viewer})
+    launch.assert_called_once()
+    dial.assert_not_called()
+
+
+def test_windows_live_server_timeout_never_launches_a_second_daemon(windows_ipc, monkeypatch):
+    root = windows_ipc
+    daemon_ipc.publish(root, {"pid": 123, "port": 40001, "secret": "1" * 64})
+    monkeypatch.setattr(daemon_ipc, "CONNECT_TIMEOUT", 0.25, raising=False)
+    launch = mock.Mock()
+    monkeypatch.setattr(daemon_ipc, "_launch", launch)
+    with daemon_ipc.exclusive(root / "server.lock", 1), mock.patch.object(
+        socket, "create_connection", side_effect=TimeoutError("timed out")
+    ) as dial:
+        with pytest.raises(TimeoutError):
+            daemon_ipc.connect({})
+    assert dial.called and all(0 < call.kwargs["timeout"] <= 0.25 for call in dial.call_args_list)
+    assert (root / "endpoint.json").exists()
+    launch.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [{"port": True}, {"port": 65536}, {"secret": None}, {"pid": -1}])
+def test_windows_malformed_live_endpoint_is_preserved(windows_ipc, monkeypatch, invalid):
+    root = windows_ipc
+    metadata = {"pid": 123, "port": 40001, "secret": "a" * 64, **invalid}
+    daemon_ipc.publish(root, metadata)
+    monkeypatch.setattr(daemon_ipc, "CONNECT_TIMEOUT", 0.15)
+    monkeypatch.setattr(daemon_ipc, "_launch", mock.Mock(side_effect=AssertionError))
+    monkeypatch.setattr(socket, "create_connection", mock.Mock(side_effect=AssertionError))
+    with daemon_ipc.exclusive(root / "server.lock", 1), pytest.raises(TimeoutError, match="endpoint"):
+        daemon_ipc.connect({})
+    assert daemon_ipc.read_endpoint(root) == metadata
+
+
+def test_handshake_partial_reads_do_not_reset_deadline(monkeypatch):
+    sock = mock.Mock()
+    sock.recv.return_value = b"x"
+    clock = mock.Mock()
+    clock.monotonic.side_effect = [0, 0.75, 1.1]
+    monkeypatch.setattr(daemon_ipc, "time", clock)
+    with pytest.raises(TimeoutError):
+        daemon_ipc._reply(sock, 1, 66)
+    assert sock.settimeout.call_args_list == [mock.call(1), mock.call(0.25)]
+
+
+def test_windows_invalid_proof_fails_without_disclosing_secret_or_restarting(windows_ipc, monkeypatch):
+    root = windows_ipc
+    secret = "a" * 64
+    daemon_ipc.publish(root, {"pid": 123, "port": 40001, "secret": secret})
+    launch = mock.Mock(side_effect=AssertionError("authentication failure must not start a daemon"))
+    monkeypatch.setattr(daemon_ipc, "_launch", launch)
+    client, peer = socket.socketpair()
+    with daemon_ipc.exclusive(root / "server.lock", 1), client, peer:
+        peer.settimeout(1)
+        peer.sendall(b"wrong proof\n")
+        monkeypatch.setattr(socket, "create_connection", lambda *a, **k: client)
+        with pytest.raises(RuntimeError, match="proof"):
+            daemon_ipc.connect({})
+        assert set(json.loads(peer.recv(4096))) == {"nonce"}
+        assert peer.recv(1) == b""
+    launch.assert_not_called()
+
+
 def test_endpoint_permission_failure_is_bounded_and_never_launches_another_daemon(tmp_path, monkeypatch):
     monkeypatch.setattr(daemon_ipc, "runtime_dir", lambda: tmp_path)
     launch = mock.Mock()
     monkeypatch.setattr(daemon_ipc, "_launch", launch)
-    monkeypatch.setattr(daemon_ipc, "time", mock.Mock())
+    monkeypatch.setattr(daemon_ipc, "time", mock.Mock(monotonic=lambda: 0))
+    # Exercise both file retry policies regardless of the host locking API.
+    monkeypatch.setattr(daemon_ipc, "exclusive", mock.MagicMock())
     with mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "denied")) as read:
         for windows in (True, False):
             monkeypatch.setattr(daemon_ipc, "WINDOWS", windows)
@@ -343,11 +435,13 @@ def test_contended_lock_does_not_enable_standalone(tmp_path, monkeypatch):
             pytest.fail("cannot bypass an existing lock")
 
 
-@pytest.mark.parametrize("resource", ["runtime directory", "endpoint.json", "start.lock"])
+@pytest.mark.parametrize("resource", ["runtime directory", "endpoint.json", "start.lock", "server.lock"])
 def test_private_runtime_permission_denial_is_classified_before_launch(tmp_path, monkeypatch, resource):
     monkeypatch.setattr(daemon_ipc, "WINDOWS", True)
     monkeypatch.setattr(daemon_ipc, "_windows_user_sid", lambda: "account")
-    monkeypatch.setattr(daemon_ipc, "time", mock.Mock())
+    monkeypatch.setattr(daemon_ipc, "time", mock.Mock(monotonic=lambda: 0))
+    if os.name != "nt":
+        monkeypatch.setitem(sys.modules, "msvcrt", mock.Mock())
     launch = mock.Mock()
     monkeypatch.setattr(daemon_ipc, "_launch", launch)
     original = Path.open

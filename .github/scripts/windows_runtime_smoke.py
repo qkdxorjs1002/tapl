@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import queue
 import shutil
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -94,6 +95,47 @@ def verify_windows_lock_recovery(command, home, repo, env, session_id):
             print(f"Read-only start.lock recovered through standalone {tool}", flush=True)
     finally:
         lock.chmod(stat.S_IREAD | stat.S_IWRITE)
+    return root
+
+
+def verify_windows_restart(command, home, repo, env, session_id):
+    root = verify_windows_lock_recovery(command, home, repo, env, session_id)
+    endpoint = root / "endpoint.json"
+    (root / "server.lock").touch()
+    # A previous boot's PID and port can both be reassigned. Keep the port
+    # listening without responding so even one stale connection is observable.
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        stale = json.dumps({"pid": os.getpid(), "port": other.getsockname()[1],
+                            "secret": "a" * 64, "instance": "b" * 32})
+        endpoint.write_text(stale, encoding="utf-8")
+        try:
+            rpc_smoke(command, repo, env, session_id)
+            current = json.loads(endpoint.read_text(encoding="utf-8"))
+            assert current["instance"] != "b" * 32 and current["pid"] != os.getpid()
+            # A second launcher must see the Windows lifetime lock and hand
+            # the Viewer off to the same live server instead of spawning one.
+            init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": {"name": "tapl-restart-smoke", "version": "1"}}}
+            options = dict(env, TAPL_MCP_MODE="viewer", TAPL_VIEWER_HANDOFF="1")
+            handoff = json.loads(run([command], input=json.dumps(init) + "\n", cwd=repo, env=options))
+            assert handoff["method"] == "notifications/tapl/viewer"
+            assert handoff["params"]["port"] == current["port"] and "secret" not in handoff["params"]
+            assert json.loads(endpoint.read_text(encoding="utf-8"))["instance"] == current["instance"]
+            other.settimeout(0.2)
+            try:
+                unexpected, _ = other.accept()
+            except TimeoutError:
+                print("Agent and Viewer reused the recovered daemon without contacting the previous port", flush=True)
+            else:
+                unexpected.close()
+                raise AssertionError("TAPL contacted the old endpoint")
+        finally:
+            # Do not wait on the fixture's own PID if startup failed.
+            if endpoint.exists() and endpoint.read_text(encoding="utf-8") == stale:
+                endpoint.unlink()
 
 
 def rpc_smoke(command, repo, env, session_id):
@@ -243,8 +285,9 @@ def main():
 
         try:
             if os.name == "nt":
-                verify_windows_lock_recovery(mcp["command"], home, repo, env, session_id)
-            rpc_smoke(mcp["command"], repo, env, session_id)
+                verify_windows_restart(mcp["command"], home, repo, env, session_id)
+            else:
+                rpc_smoke(mcp["command"], repo, env, session_id)
         finally:
             if os.name == "nt":
                 wait_for_windows_daemon(home, env, required=sys.exc_info()[0] is None)

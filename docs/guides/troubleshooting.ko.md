@@ -26,6 +26,12 @@ taplctl config get
 | Homebrew formula 충돌 | 채널 전환 전에 현재 formula를 제거합니다. 기존 `taplctl-semantic`은 [이전 명령](../getting-started/installation.ko.md#macos와-homebrew)으로 `taplctl`로 이동하세요. |
 | 설정 변경이 적용되지 않음 | `taplctl config get`의 적용 값과 경로를 확인합니다. 명시적 설정이나 저장소 설정이 사용자 설정과 다른 파일을 선택할 수 있습니다. [설정](configuration.ko.md)을 보세요. |
 
+### 재시작 후 MCP 연결이 실패할 때
+
+`.tapl/run`은 그대로 두고 클라이언트를 다시 연결하세요. [공유 데몬](../reference/mcp.ko.md#shared-daemon)은 이전 실행의 연결 파일을 자동으로 복구할 수 있습니다. 프로세스가 서버 잠금을 계속 보유하면 TAPL은 해당 파일을 보존합니다. 시간 초과나 서버 검증 실패만으로 다른 데몬을 시작하지 않습니다.
+
+문제가 계속되면 운영체제와 클라이언트, `transport closed` 직전의 첫 `tapl-mcp` 오류를 기록하세요. `endpoint.json` 내용은 공유하지 마세요. 연결 정보 대기 시간 초과는 프록시가 유효한 연결 정보를 얻지 못했다는 뜻입니다. 연결 시간 초과는 제한 시간 내에 연결 협상을 마치지 못했다는 뜻입니다.
+
 <a id="windows-start-lock"></a>
 
 ### Windows에서 `start.lock` 접근이 거부될 때

@@ -41,7 +41,7 @@ def runtime(tmp_path, monkeypatch):
     real_launch = ipc._launch
     popen = subprocess.Popen
 
-    def launch(root):
+    def launch(root, instance):
         # Accelerate expiry, use isolated ports and retain handles for cleanup.
         def start(cmd, **kwargs):
             assert cmd[1:3] == ["-I", "-c"]
@@ -55,7 +55,7 @@ def runtime(tmp_path, monkeypatch):
 
         with monkeypatch.context() as patch:
             patch.setattr(ipc.subprocess, "Popen", start)
-            child = real_launch(root)
+            child = real_launch(root, instance)
         children.append(child)
         return child
 
@@ -70,7 +70,7 @@ def runtime(tmp_path, monkeypatch):
                 child.terminate()
             child.wait(timeout=10)
         if root.parent == Path("/tmp"):
-            for name in ("mcp.sock", "endpoint.json", "start.lock", "server.lock"):
+            for name in ("mcp.sock", "endpoint.json", "endpoint.new", "start.lock", "server.lock"):
                 (root / name).unlink(missing_ok=True)
             root.rmdir()
 
@@ -106,6 +106,62 @@ def test_discovery_matches_pinned_sdk_and_does_not_launch(runtime, tmp_path):
 
 def binding(root, *, viewer=False):
     return {"root": str(root.resolve()), "client": "codex", "viewer": viewer}
+
+
+@pytest.mark.parametrize("contents", [b"{", b"\xff", b"[]", b'{"pid":1}'])
+def test_interrupted_publication_recovers_once(runtime, tmp_path, contents):
+    endpoint, children = runtime
+    root = endpoint.parent
+    endpoint.write_bytes(contents)
+    (root / "endpoint.new").write_bytes(b"interrupted")
+    for name in ("start.lock", "server.lock"):
+        (root / name).touch()
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        connections = list(workers.map(ipc.connect, [binding(tmp_path, viewer=v) for v in (True, False) * 2]))
+    for sock, reply in connections:
+        sock.close()
+        assert reply == {"protocol": ipc.PROTOCOL}
+    assert len(children) == 1
+    current = json.loads(endpoint.read_bytes())
+    assert current["pid"] == children[0].pid and current["instance"]
+    assert not (root / "endpoint.new").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Unix socket path")
+@pytest.mark.parametrize("kind", ["file", "symlink", "listener"])
+def test_start_preserves_foreign_socket_path(runtime, tmp_path, kind):
+    endpoint, _ = runtime
+    path = endpoint.parent / "mcp.sock"
+    with socket.socket(socket.AF_UNIX) as foreign:
+        if kind == "file":
+            path.write_text("unrelated")
+        elif kind == "symlink":
+            path.symlink_to(tmp_path / "missing")
+        else:
+            foreign.bind(str(path))
+            foreign.listen()
+        before = path.lstat()
+        with pytest.raises((RuntimeError, OSError)):
+            ipc.connect(binding(tmp_path))
+        assert os.path.samestat(before, path.lstat())
+        assert not endpoint.exists()
+
+
+def test_live_daemon_with_invalid_metadata_is_not_replaced(runtime, tmp_path, monkeypatch):
+    endpoint, children = runtime
+    sock, _ = ipc.connect(binding(tmp_path))
+    with sock:
+        original = endpoint.read_bytes()
+        endpoint.write_bytes(b"{")
+        monkeypatch.setattr(ipc, "CONNECT_TIMEOUT", 0.25, raising=False)
+        with pytest.raises(TimeoutError, match="endpoint"):
+            ipc.connect(binding(tmp_path))
+        assert endpoint.read_bytes() == b"{" and len(children) == 1
+        assert children[0].poll() is None
+        endpoint.write_bytes(original)
+        other, _ = ipc.connect(binding(tmp_path))
+        other.close()
+        assert len(children) == 1
 
 
 def test_concurrent_start_ticket_replay_crash_recovery_and_idle_exit(runtime, tmp_path):
