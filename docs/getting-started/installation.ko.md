@@ -85,7 +85,7 @@ Linux 설치 스크립트에는 `-Pre` 옵션이 없습니다. 특정 릴리스�
 curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh | TAPL_INSTALL_MANIFEST_URL="https://github.com/qkdxorjs1002/tapl/releases/download/TAG/taplctl-install-manifest.json" sh
 ```
 
-`taplctl update`는 저장된 manifest URL을 다시 사용하므로 고정한 릴리스만 확인합니다. 안정 채널로 돌아가려면 `unset TAPL_INSTALL_MANIFEST_URL`을 실행한 뒤 같은 설치 경로로 위의 Linux 기본 설치 명령을 다시 실행하세요. 설치된 버전이 안정판보다 최신이면 설치 스크립트가 버전과 고정 설정을 그대로 유지합니다. 안정판이 설치된 버전과 같거나 더 높아졌을 때 다시 실행하세요.
+고정 버전을 올리려면 [업데이트](#업데이트)를 참고하세요. 안정 채널로 돌아가려면 `unset TAPL_INSTALL_MANIFEST_URL`을 실행한 뒤 같은 설치 경로로 위의 Linux 기본 설치 명령을 다시 실행하세요. 설치된 버전이 안정판보다 최신이면 설치 스크립트가 버전과 고정 설정을 그대로 유지합니다. 안정판이 설치된 버전과 같거나 더 높아졌을 때 다시 실행하세요.
 
 ## Windows
 
@@ -156,16 +156,20 @@ TAPL 전용 UUID는 `~/.tapl/installation_id`에 보관하며 실행 파일 제�
 
 ## 업데이트
 
-Linux·Windows 독립 설치에서는 다음 명령을 사용합니다.
+Linux·Windows 독립 설치에서는 `taplctl update`로 신버전을 확인하고, 설치하려면 `taplctl upgrade`를 실행하세요.
 
 ```sh
-taplctl update --check
 taplctl update
+taplctl upgrade
 ```
 
-업데이터는 관리 설치 메타데이터를 확인하고 manifest와 wheel SHA-256을 검증합니다. 새 릴리스를 설치할 때는 Linux에서 명시적으로 제외한 경우를 빼고 과거에 기본 기능만 설치한 환경에서도 검색 설정을 다시 시도합니다. 검색 설정 실패 시 업데이트 결과에 `warning`이 표시됩니다. `--check`를 사용하거나 최신 버전이면 패키지나 모델을 설치하지 않습니다.
+`update`는 설치 상태와 색인을 변경하지 않습니다. `update --check`도 같은 동작을 합니다. 기존 스크립트에서 `taplctl update`로 새 버전을 설치했다면 해당 단계를 `taplctl upgrade`로 바꾸세요.
 
-Windows 업데이트는 채널을 유지합니다. 고정 채널은 기록된 릴리스 manifest를 계속 사용합니다. 채널을 변경하려면 Windows 진입 스크립트를 사용하세요. `TAPL_INSTALL_MANIFEST_URL`은 manifest 선택을 덮어씁니다.
+두 명령 모두 안정 채널과 버전 고정 설치에서 최신 안정판을 확인합니다. Windows의 `-Pre` 채널에서는 프리릴리스를 포함해 가장 최근에 공개된 릴리스를 확인합니다. `TAPL_INSTALL_MANIFEST_URL`을 설정하면 해당 URL이 우선합니다. 채널을 변경하려면 Windows 진입 스크립트를 사용하세요.
+
+`upgrade`는 버전을 다시 확인하고 현재보다 높은 버전만 설치합니다. Windows에서 `-Version`으로 설치했거나 Linux에서 공식 릴리스 URL로 버전을 고정했다면 업그레이드 성공 시 새로 설치한 버전에 다시 고정됩니다. 이후에도 `update`로 신버전을 확인할 수 있습니다.
+
+업그레이드 전에 설치 메타데이터와 manifest, wheel의 SHA-256을 검증합니다. Linux에서 명시적으로 제외한 경우를 빼고 과거에 기본 기능만 설치한 환경에서도 검색 설정을 다시 시도합니다. 검색 설정 실패 시 업그레이드 결과에 `warning`이 표시됩니다.
 
 Homebrew는 설치한 formula를 갱신합니다.
 
@@ -175,7 +179,7 @@ brew upgrade taplctl
 # 설치한 formula가 taplctl-pre라면 그 이름을 사용합니다.
 ```
 
-`taplctl update`는 Homebrew나 소스 체크아웃을 갱신하지 않습니다. Homebrew 업그레이드·재설치 중 Viewer 서비스가 이미 실행 중인 경우에만 재시작을 시도합니다. 신규 설치나 중지된 서비스는 중지 상태를 유지하며, 수동으로 시작한 MCP stdio와 `searchd` 프로세스는 재시작하지 않습니다. `taplctl viewer status`를 지원하지 않는 버전에서 업그레이드할 때는 [Viewer 서비스 전환 절차](../guides/viewer.ko.md#homebrew-서비스로-실행)를 참고하세요.
+소스 체크아웃은 원래 설치 방법으로 갱신하세요. Homebrew 업그레이드·재설치 중 Viewer 서비스가 이미 실행 중인 경우에만 재시작을 시도합니다. 신규 설치나 중지된 서비스는 중지 상태를 유지하며, 수동으로 시작한 MCP stdio와 `searchd` 프로세스는 재시작하지 않습니다. `taplctl viewer status`를 지원하지 않는 버전에서 업그레이드할 때는 [Viewer 서비스 전환 절차](../guides/viewer.ko.md#homebrew-서비스로-실행)를 참고하세요.
 
 첫 색인 자동 생성, 증분 갱신과 수동 확인 방법은 [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 

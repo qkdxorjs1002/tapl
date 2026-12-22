@@ -21,6 +21,7 @@ MANAGEMENT_COMMANDS = {
     "compact-events",
     "export-archive",
     "update",
+    "upgrade",
     "install",
     "uninstall",
     "viewer",

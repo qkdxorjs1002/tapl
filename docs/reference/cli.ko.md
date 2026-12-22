@@ -24,7 +24,7 @@ taplctl [--session-id ID] [--db PATH] [--config PATH] COMMAND ...
 
 DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/tapl-{UUID}.db`를 선택하며 상위 DB를 찾지 않습니다. 설정은 정확한 작업 폴더의 `.tapl/config.toml`, 다음으로 `~/.tapl/config.toml`을 선택합니다. [설정](../guides/configuration.ko.md)을 참고하세요. Codex hook은 별도로 검증한 세션 메타데이터에서 Codex가 선택한 작업 영역을 정하며 관리 명령의 폴더 선택은 바뀌지 않습니다. Hook의 `--db`는 해석한 작업 영역의 DB를 가리켜야 합니다. [작업 영역 해석과 저장](../guides/storage.ko.md)을 참고하세요.
 
-`init`, `doctor`, `compact-events`, `export-archive`, `update`, 두 `install`·`uninstall` 범위, 모든 `config` 하위 명령, `reindex`, 공개 `searchd` 하위 명령은 `--json`(구조화 JSON)과 `--agent`(간결한 XML 유사 Agent 출력) 중 **하나**를 받습니다. `viewer`에는 두 출력 옵션이 없습니다. `--dry-run`은 `compact-events`, `install`, `uninstall`, `reindex`가 수행할 변경을 미리 보여 줍니다.
+`init`, `doctor`, `compact-events`, `export-archive`, `update`, `upgrade`, 두 `install`·`uninstall` 범위, 모든 `config` 하위 명령, `reindex`, 공개 `searchd` 하위 명령은 `--json`(구조화 JSON)과 `--agent`(간결한 XML 유사 Agent 출력) 중 **하나**를 받습니다. `viewer`에는 두 출력 옵션이 없습니다. `--dry-run`은 `compact-events`, `install`, `uninstall`, `reindex`가 수행할 변경을 미리 보여 줍니다.
 
 일부 DB·서비스 명령은 명시적 `--db`나 `--config`가 없으면 실행 전에 기존 설치를 갱신할 수 있습니다. 도움말과 버전은 handler 실행 전에 종료합니다. `doctor`는 DB 상태를 초기화할 수 있고 `config get`은 파일을 쓰지 않습니다.
 
@@ -39,7 +39,8 @@ DB를 명시하지 않으면 DB 사용 명령은 현재 작업 폴더의 `.tapl/
 | `behavior review` / `approve` / `revoke` | 현재 폴더의 행동 지침 검토·개인 승인·철회 |
 | `config get` / `set` / `unset` / `upgrade` | 지원 설정 읽기·수정 |
 | `viewer` | Loopback에서 브라우저 Viewer 제공 |
-| `update` | 공식 독립 설치의 업데이트 확인·실행 |
+| `update` | 공식 독립 설치의 신버전 확인 |
+| `upgrade` | 공식 독립 설치의 신버전 설치 |
 | `reindex` | 선택적 시맨틱 인덱스 생성 |
 | `export-archive` | 지정한 아카이브가 포함된 로컬 DB 전체를 새 파일로 복사 |
 | `compact-events` | 로컬 DB의 아카이브 훅 JSON 정리 |
@@ -185,13 +186,22 @@ Viewer를 새로 시작할 때 `--port PORT` 기본값은 `8000`입니다. `--al
 ## update
 
 ```sh
-taplctl update --check
+taplctl update
 taplctl update --json
 ```
 
-`--check`는 설치하지 않고 확인합니다. 생략하면 manifest와 SHA-256을 검증한 뒤 사용 가능한 새 릴리스를 설치합니다. 두 형식 모두 유효한 공식 독립 설치 메타데이터가 필요합니다. Homebrew·소스 설치는 각자의 업데이트 방법을 사용해야 합니다. 채널 보존과 의도적 버전 변경은 [설치](../getting-started/installation.ko.md#업데이트)를 참고하세요.
+`update`는 신버전만 확인합니다. 기존 `update --check`도 그대로 사용할 수 있습니다. `--json`으로 `current_version`, `latest_version`, `update_available`, `manifest_url`을 확인할 수 있습니다.
 
-새 릴리스를 활성화하면 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. `update`, `config set`, `config unset`의 구조화된 출력에 선택적으로 포함되는 `reindex`는 백그라운드 확인이 예약되면 `status="scheduled"`, 예약에 실패하면 `status="failed"`와 `error`를 반환합니다. 색인 상태는 `taplctl reindex --dry-run --json`으로 확인하세요. [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
+## upgrade
+
+```sh
+taplctl upgrade
+taplctl upgrade --json
+```
+
+`upgrade`는 신버전을 다시 확인하고 검증을 거쳐 설치합니다. 스크립트에서는 `updated` 필드로 실제 버전 변경 여부를 확인하세요. 두 명령 모두 공식 독립 설치에서 사용할 수 있습니다. 채널과 버전 고정은 [설치](../getting-started/installation.ko.md#업데이트)를 참고하세요.
+
+새 릴리스를 활성화하면 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. `upgrade`, `config set`, `config unset`의 구조화된 출력에 선택적으로 포함되는 `reindex`는 백그라운드 확인이 예약되면 `status="scheduled"`, 예약에 실패하면 `status="failed"`와 `error`를 반환합니다. 색인 상태는 `taplctl reindex --dry-run --json`으로 확인하세요. [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 
 ## reindex
 

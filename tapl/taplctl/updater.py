@@ -38,9 +38,11 @@ _MAX_RELEASE_LIST_BYTES = 16 * 1024 * 1024
 _MAX_RELEASE_PAGES = 10
 _RELEASES_API = "https://api.github.com/repos/qkdxorjs1002/tapl/releases"
 _RELEASE_DOWNLOAD = "https://github.com/qkdxorjs1002/tapl/releases"
-_RELEASE_TAG_RE = re.compile(
-    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    r"(?:-(?:alpha|beta|rc)(?:0|[1-9][0-9]*))?"
+_STABLE_MANIFEST_URL = f"{_RELEASE_DOWNLOAD}/latest/download/taplctl-install-manifest.json"
+_STABLE_TAG = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+_RELEASE_TAG_RE = re.compile(_STABLE_TAG + r"(?:-(?:alpha|beta|rc)(?:0|[1-9][0-9]*))?")
+_PINNED_MANIFEST_RE = re.compile(
+    re.escape(_RELEASE_DOWNLOAD) + r"/download/" + _RELEASE_TAG_RE.pattern + r"/taplctl-install-manifest\.json"
 )
 
 
@@ -86,6 +88,14 @@ class _Installation:
     method: str
     version: str
     manifest_url: str
+
+    @property
+    def pinned(self) -> bool:
+        channel = self.metadata.get("channel")
+        if channel is not None:
+            return channel == "pinned"
+        # Older installers and install.sh record just the selected URL.
+        return _PINNED_MANIFEST_RE.fullmatch(self.manifest_url) is not None
 
 
 @dataclass(frozen=True)
@@ -140,6 +150,7 @@ def update_installation(
 ) -> dict[str, Any]:
     """Atomically update a validated installer-managed installation.
 
+    An upgrade moves a pin to a newer stable release. Checks never move it.
     The old environment is retained.  A failed candidate build is removed, and
     a metadata activation failure restores the previous command symlink or
     launcher before returning an error.
@@ -156,10 +167,13 @@ def update_installation(
     if not check_payload["update_available"]:
         return {
             **check_payload,
-            "action": "update",
+            "action": "upgrade",
             "updated": False,
-            "status": _no_update_status(installation, manifest),
         }
+
+    # Never persist the moving Latest URL for a pinned installation.
+    if installation.pinned and selected_manifest_url == _STABLE_MANIFEST_URL:
+        selected_manifest_url = _release_manifest_url(manifest.version)
 
     python_path = _absolute_path(current_python if current_python is not None else sys.executable)
     command_runner = runner or subprocess.run
@@ -206,8 +220,11 @@ def update_installation(
                     code="installation_changed",
                 )
 
+            metadata = {**installation.metadata, "semantic": semantic}
+            if installation.pinned:
+                metadata["channel"] = "pinned"
             _activate_candidate(
-                replace(installation, metadata={**installation.metadata, "semantic": semantic}),
+                replace(installation, metadata=metadata),
                 candidate,
                 manifest,
                 selected_manifest_url,
@@ -231,8 +248,9 @@ def update_installation(
 
     return {
         "ok": True,
-        "action": "update",
+        "action": "upgrade",
         "status": "updated",
+        **({"pinned": True} if installation.pinned else {}),
         **({"warning": warning} if warning else {}),
         "updated": True,
         "update_available": False,
@@ -415,6 +433,10 @@ def _windows_launcher_bytes(command: Path) -> bytes:
     return _windows_launcher_text(command).replace("\n", "\r\n").encode("utf-8")
 
 
+def _release_manifest_url(tag: str) -> str:
+    return f"{_RELEASE_DOWNLOAD}/download/{tag}/taplctl-install-manifest.json"
+
+
 def _select_manifest_url(
     override: str | None,
     installation: _Installation,
@@ -426,8 +448,8 @@ def _select_manifest_url(
         override = os.environ.get("TAPL_INSTALL_MANIFEST_URL") or None
     if override is None:
         channel = installation.metadata.get("channel")
-        if channel == "stable":
-            return f"{_RELEASE_DOWNLOAD}/latest/download/taplctl-install-manifest.json"
+        if channel == "stable" or installation.pinned:
+            return _STABLE_MANIFEST_URL
         if channel == "pre":
             return _newest_published_manifest_url(opener=opener, timeout=timeout)
         return installation.manifest_url
@@ -482,7 +504,7 @@ def _newest_published_manifest_url(*, opener: UrlOpener | None, timeout: float) 
         if len(releases) < 100:
             if newest is None:
                 raise UpdateError("no supported published release was found", code="release_not_found")
-            return f"{_RELEASE_DOWNLOAD}/download/{newest[1]}/taplctl-install-manifest.json"
+            return _release_manifest_url(newest[1])
     raise UpdateError("release list pagination limit exceeded", code="invalid_release_list")
 
 
@@ -570,6 +592,8 @@ def _fetch_manifest(url: str, *, opener: UrlOpener | None, timeout: float) -> _M
         if schema != 1 or isinstance(schema, bool):
             raise ValueError("unsupported schema_version")
         version = _required_version(manifest.get("version"), "release manifest version")
+        if url == _STABLE_MANIFEST_URL and not re.fullmatch(_STABLE_TAG, version):
+            raise ValueError("expected a stable release version")
         wheel = manifest.get("wheel")
         if not isinstance(wheel, dict):
             raise ValueError("wheel must be an object")
@@ -628,6 +652,7 @@ def _check_payload(
     return {
         "ok": True,
         "action": "check",
+        **({"pinned": True} if installation.pinned else {}),
         "status": "update-available" if update_available else _no_update_status(installation, manifest),
         "update_available": update_available,
         "current_version": installation.version,

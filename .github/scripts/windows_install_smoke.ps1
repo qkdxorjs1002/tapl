@@ -135,12 +135,17 @@ project.write_text(text)
     Assert-Smoke ($nextWheels.Count -eq 1) 'Expected exactly one next actual wheel.'
     $nextVersion = Write-Manifest $nextWheels[0].FullName
     $launcher = Join-Path $env:TAPL_BIN_DIR 'taplctl.cmd'
-    & $launcher update --check
+    $checkJson = & $launcher update --json
     Assert-Smoke ($LASTEXITCODE -eq 0) 'Actual wheel update check failed.'
-    & $launcher update
-    Assert-Smoke ($LASTEXITCODE -eq 0) 'Actual wheel update failed.'
+    $check = ($checkJson -join "`n") | ConvertFrom-Json
+    Assert-Smoke ($check.update_available -and $check.latest_version -eq $nextVersion) 'Update did not report the next wheel.'
+    $afterCheck = Get-InstallMetadata
+    Assert-Smoke ($afterCheck.version -eq $firstVersion -and $afterCheck.venv -eq $first.venv) 'Update changed the active installation.'
+    & $launcher upgrade
+    Assert-Smoke ($LASTEXITCODE -eq 0) 'Actual wheel upgrade failed.'
     $updated = Get-InstallMetadata
     Assert-Smoke ($updated.version -eq $nextVersion -and $updated.venv -ne $first.venv) 'Updater did not activate the next actual wheel.'
+    Assert-Smoke ($updated.channel -eq 'pinned') 'Upgrade lost the version pin.'
     Assert-Smoke ($updated.semantic -eq $false) 'Updater did not preserve text search fallback.'
     & (Join-Path $updated.venv 'Scripts\python.exe') (Join-Path $PSScriptRoot 'windows_runtime_smoke.py')
     Assert-Smoke ($LASTEXITCODE -eq 0) 'Updated wheel CLI/MCP/hook smoke failed.'

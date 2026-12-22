@@ -61,7 +61,7 @@ Both models use up to 128 tokens and produce 384-dimensional vectors. In `semant
 
 - The Agent backend opens a workspace or a RUN is archived through MCP or the Stop hook.
 - Settings change through the Viewer, VS Code, `taplctl config set` or `taplctl config unset`.
-- `taplctl update` activates a new release, or a Homebrew Viewer first opens the workspace. `update --check` only checks versions.
+- `taplctl upgrade` activates a new release, or a Homebrew Viewer first opens the workspace. `taplctl update` only checks versions.
 
 Automatic first indexing and archive refreshes never download models. When an existing index has a different model or fingerprint, a rebuild after a settings change or upgrade can download the selected model. A `--db` override must identify the local database for automatic indexing. Peer databases are untouched. BM25 remains available while a matching index is missing.
 

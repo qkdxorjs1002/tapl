@@ -61,7 +61,7 @@ Viewer **설정 → 검색 → 검색 임베딩 모델**에서 선택하거나 `
 
 - Agent 백엔드가 작업 영역을 열거나 MCP 또는 Stop 후크에서 RUN을 보관한 경우
 - Viewer, VS Code, `taplctl config set` 또는 `taplctl config unset`으로 설정을 변경한 경우
-- `taplctl update`로 새 릴리스를 활성화하거나 Homebrew Viewer에서 작업 공간을 처음 연 경우. `update --check`는 버전만 확인합니다.
+- `taplctl upgrade`로 새 릴리스를 활성화하거나 Homebrew Viewer에서 작업 공간을 처음 연 경우. `taplctl update`는 버전만 확인합니다.
 
 첫 자동 색인과 보관 후 갱신은 모델을 다운로드하지 않습니다. 기존 색인의 모델이나 지문이 다르면 설정 변경이나 업그레이드 후 재색인 과정에서 선택한 모델을 받을 수 있습니다. `--db`를 지정했다면 해당 경로가 로컬 DB일 때만 자동 색인 대상이 됩니다. 다른 설치의 DB는 변경하지 않습니다. 모델에 맞는 색인이 없는 동안에는 BM25로 검색합니다.
 

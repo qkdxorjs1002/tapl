@@ -3522,7 +3522,7 @@ class TaplUpdaterTests(unittest.TestCase):
             self.assertEqual(self.resolved_target(executable), original_target)
             self.assertEqual(list(versions_dir.iterdir()), [fixture["venv"]])
 
-    def test_update_cli_renders_check_and_update_payloads_without_auto_install(self) -> None:
+    def test_update_and_upgrade_cli_render_without_auto_install(self) -> None:
         check_payload = {
             "ok": True,
             "action": "check",
@@ -3533,9 +3533,10 @@ class TaplUpdaterTests(unittest.TestCase):
         }
         update_payload = {
             "ok": True,
-            "action": "update",
+            "action": "upgrade",
             "status": "updated",
             "updated": True,
+            "pinned": True,
             "previous_version": "1.0.0",
             "current_version": "1.1.0",
             "latest_version": "1.1.0",
@@ -3544,9 +3545,12 @@ class TaplUpdaterTests(unittest.TestCase):
             ("check human", ["update", "--check"], check_payload, "check"),
             ("check json", ["update", "--check", "--json"], check_payload, "check"),
             ("check agent", ["update", "--check", "--agent"], check_payload, "check"),
-            ("update human", ["update"], update_payload, "update"),
-            ("update json", ["update", "--json"], update_payload, "update"),
-            ("update agent", ["update", "--agent"], update_payload, "update"),
+            ("update human", ["update"], check_payload, "check"),
+            ("update json", ["update", "--json"], check_payload, "check"),
+            ("update agent", ["update", "--agent"], check_payload, "check"),
+            ("upgrade human", ["upgrade"], update_payload, "upgrade"),
+            ("upgrade json", ["upgrade", "--json"], update_payload, "upgrade"),
+            ("upgrade agent", ["upgrade", "--agent"], update_payload, "upgrade"),
         )
         for name, argv, payload, handler in cases:
             with self.subTest(output=name):
@@ -3580,8 +3584,9 @@ class TaplUpdaterTests(unittest.TestCase):
                     self.assertIn(f"<status>{payload['status']}</status>", rendered)
                 elif handler == "check":
                     self.assertIn("Update available: taplctl 1.0.0 → 1.1.0", rendered)
+                    self.assertIn("Run taplctl upgrade to install it.", rendered)
                 else:
-                    self.assertEqual(rendered, "Updated taplctl: 1.0.0 → 1.1.0.\n")
+                    self.assertEqual(rendered, "Upgraded taplctl: 1.0.0 → 1.1.0. Pinned to 1.1.0.\n")
 
     def test_update_cli_renders_structured_unsupported_installation_errors(self) -> None:
         error = tapl_updater.UpdateError(

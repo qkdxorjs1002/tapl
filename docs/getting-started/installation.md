@@ -85,7 +85,7 @@ The Linux installer has no `-Pre` flag. Use the following command only if you wa
 curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh | TAPL_INSTALL_MANIFEST_URL="https://github.com/qkdxorjs1002/tapl/releases/download/TAG/taplctl-install-manifest.json" sh
 ```
 
-`taplctl update` reuses the saved manifest URL, so a pinned install keeps checking that release. To return to stable, run `unset TAPL_INSTALL_MANIFEST_URL` and rerun the default Linux installer above with the same installation paths. If your installed version is newer than stable, the installer keeps both the version and the pin. Rerun the installer once the stable version matches or exceeds the installed version.
+See [Update](#update) to move the pin to a newer release. To return to stable, run `unset TAPL_INSTALL_MANIFEST_URL` and rerun the default Linux installer above with the same installation paths. If your installed version is newer than stable, the installer keeps both the version and the pin. Rerun the installer once the stable version matches or exceeds the installed version.
 
 ## Windows
 
@@ -156,16 +156,20 @@ The TAPL UUID is stored in `~/.tapl/installation_id` and survives executable rem
 
 ## Update
 
-For Linux and Windows standalone installations:
+For standalone installations on Linux and Windows, run `taplctl update` to check for a newer release. Run `taplctl upgrade` when you want to install it.
 
 ```sh
-taplctl update --check
 taplctl update
+taplctl upgrade
 ```
 
-The updater checks managed-install metadata and verifies the manifest and wheel SHA-256. When installing a new release it retries search setup even for an old base-only installation, unless you explicitly opted out on Linux. A nonfatal setup problem adds `warning` to the update result. `--check` and up-to-date checks do not install packages or models.
+`update` leaves the installation and index unchanged. `update --check` has the same effect. If a script used `taplctl update` to install releases, change that step to `taplctl upgrade`.
 
-Windows updates preserve the release channel. A pinned channel keeps using its recorded manifest. Use the Windows entry script to change channels. `TAPL_INSTALL_MANIFEST_URL` overrides manifest selection.
+Both commands check the latest stable release for stable and pinned installations. Windows `-Pre` checks the most recently published release, including prereleases. `TAPL_INSTALL_MANIFEST_URL` takes precedence when set. Use the Windows entry script to change channels.
+
+`upgrade` checks again and installs only a higher version. For a Windows `-Version` install or a Linux install pinned to an official release URL, a successful upgrade pins the newly installed version. The next `update` can still report a newer release.
+
+The installer verifies the installation metadata, manifest and wheel SHA-256. It retries search setup even for older base-only installations unless you opted out on Linux. A nonfatal setup problem adds `warning` to the upgrade result.
 
 For Homebrew, update the installed formula instead:
 
@@ -175,7 +179,7 @@ brew upgrade taplctl
 # Use taplctl-pre if that is your installed formula.
 ```
 
-`taplctl update` does not update Homebrew or source checkouts. During Homebrew upgrade/reinstall, the formula attempts to restart its Viewer service only if already running. A fresh install or stopped service remains stopped. Manually started MCP stdio and `searchd` processes are not restarted. When upgrading from a version without `taplctl viewer status`, follow the [Viewer service transition](../guides/viewer.md#run-as-a-homebrew-service).
+Use the original installation method for source checkouts. During Homebrew upgrade/reinstall, the formula attempts to restart its Viewer service only if already running. A fresh install or stopped service remains stopped. Manually started MCP stdio and `searchd` processes are not restarted. When upgrading from a version without `taplctl viewer status`, follow the [Viewer service transition](../guides/viewer.md#run-as-a-homebrew-service).
 
 For automatic first indexing, incremental updates and manual checks, see [Search indexing](../guides/search.md#semantic-dependencies-and-index).
 

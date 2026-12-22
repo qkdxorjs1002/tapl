@@ -116,7 +116,7 @@ def should_skip_auto_install(args: argparse.Namespace) -> bool:
     if args.db is not None or args.config is not None:
         return True
     if command in {
-        None, "behavior", "config", "init", "install", "uninstall", "update", "viewer",
+        None, "behavior", "config", "init", "install", "uninstall", "update", "upgrade", "viewer",
         "compact-events", "export-archive",
     }:
         return True
@@ -182,15 +182,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     update = sub.add_parser(
         "update",
-        help="Check for or install a newer installer-managed release.",
+        help="Check for a newer release without installing it.",
         description=(
-            "Check for or install a newer taplctl release for curl | sh or "
-            "PowerShell installations."
+            "Check for a newer taplctl release without changing the installation. "
+            "Pinned installations check the latest stable release. Run taplctl upgrade to install it."
         ),
     )
-    update.add_argument("--check", action="store_true", help="Check without installing.")
+    update.add_argument("--check", action="store_true", help="Kept for compatibility. Checking is the default.")
     add_agent_output_args(update)
     update.set_defaults(handler=cmd_update)
+
+    upgrade = sub.add_parser(
+        "upgrade",
+        help="Install a newer release of standalone taplctl.",
+        description=(
+            "Install a newer taplctl release for curl | sh or PowerShell installations. "
+            "Pinned installations move to the latest stable release and stay pinned to it."
+        ),
+    )
+    add_agent_output_args(upgrade)
+    upgrade.set_defaults(handler=cmd_upgrade)
 
     install = sub.add_parser("install", help="Install TAPL hooks and repo-local state.")
     install_sub = install.add_subparsers(dest="install_command")
@@ -569,18 +580,27 @@ def cmd_export_archive(args: argparse.Namespace) -> int:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    payload = updater.check_for_update() if args.check else updater.update_installation()
-    if not args.check and payload.get("ok") and payload.get("updated") and (venv := payload.get("venv")):
+    emit_update(args, updater.check_for_update())
+    return 0
+
+
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    payload = updater.update_installation()
+    if payload.get("ok") and payload.get("updated") and (venv := payload.get("venv")):
         launcher = Path(payload.get("executable", ""))
         python_path = "Scripts/python.exe" if launcher.suffix.lower() == ".cmd" else "bin/python"
         attach_reindex_receipt(args, payload, python=Path(venv) / python_path)
+    emit_update(args, payload)
+    return 0
+
+
+def emit_update(args: argparse.Namespace, payload: dict[str, Any]) -> None:
     if args.json:
         print_json(payload)
     elif args.agent:
         print(agent_output(payload))
     else:
         print(humanize_update(payload))
-    return 0
 
 
 def cmd_viewer(args: argparse.Namespace) -> int:
@@ -884,7 +904,7 @@ def emit_update_error(args: argparse.Namespace, error: updater.UpdateError) -> N
     elif getattr(args, "agent", False):
         print(agent_output(payload))
     else:
-        print(humanize_update_error(error), file=sys.stderr)
+        print(humanize_update_error(error, args.command), file=sys.stderr)
 
 
 def humanize_update(payload: dict[str, Any]) -> str:
@@ -892,7 +912,7 @@ def humanize_update(payload: dict[str, Any]) -> str:
     current = str(payload.get("current_version") or "unknown")
     latest = str(payload.get("latest_version") or current)
     if status == "update-available":
-        return f"Update available: taplctl {current} → {latest}. Run taplctl update to install it."
+        return f"Update available: taplctl {current} → {latest}. Run taplctl upgrade to install it."
     if status == "up-to-date":
         return f"taplctl is up to date ({current})."
     if status == "current-newer":
@@ -900,19 +920,21 @@ def humanize_update(payload: dict[str, Any]) -> str:
     if status == "updated":
         previous = str(payload.get("previous_version") or current)
         warning = f"\nWarning: {payload['warning']}" if payload.get("warning") else ""
-        return f"Updated taplctl: {previous} → {current}." + warning + reindex_status_line(payload)
-    return f"taplctl update: {status or 'completed'} (current version: {current})."
+        pin = f" Pinned to {current}." if payload.get("pinned") else ""
+        return f"Upgraded taplctl: {previous} → {current}." + pin + warning + reindex_status_line(payload)
+    command = "upgrade" if payload.get("action") == "upgrade" else "update"
+    return f"taplctl {command}: {status or 'completed'} (current version: {current})."
 
 
-def humanize_update_error(error: updater.UpdateError) -> str:
+def humanize_update_error(error: updater.UpdateError, command: str) -> str:
     if error.code == "unsupported_installation":
         return (
-            "taplctl update is available only for installations made with the official "
+            f"taplctl {command} is available only for installations made with the official "
             "curl | sh or PowerShell installer. For Homebrew, run `brew update` and `brew upgrade taplctl` "
             "(or `brew upgrade taplctl-pre` if installed). To move an existing semantic installation, "
             "run `brew migrate taplctl-semantic`. For other installations, use the original install method."
         )
-    return f"taplctl update failed ({error.code}): {error}"
+    return f"taplctl {command} failed ({error.code}): {error}"
 
 
 def emit(payload: dict[str, Any], as_json: bool, as_agent: bool = False) -> None:

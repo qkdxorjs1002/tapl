@@ -19,6 +19,7 @@ from taplctl import updater
 
 class InstallerChannelTests(unittest.TestCase):
     manifest_url = "https://fixtures.invalid/own/taplctl-install-manifest.json"
+    stable_url = "https://github.com/qkdxorjs1002/tapl/releases/latest/download/taplctl-install-manifest.json"
     wheel_url = "https://fixtures.invalid/taplctl-1.1.0-py3-none-any.whl"
 
     def setUp(self) -> None:
@@ -77,23 +78,94 @@ class InstallerChannelTests(unittest.TestCase):
     def fixed(tag: str) -> str:
         return f"https://github.com/qkdxorjs1002/tapl/releases/download/{tag}/taplctl-install-manifest.json"
 
-    def test_legacy_and_pinned_keep_their_manifest(self) -> None:
-        for channel in (None, "pinned"):
-            with self.subTest(channel=channel):
-                if channel is not None:
-                    self.metadata["channel"] = channel
-                self.write_metadata()
-                result = updater.check_for_update(**self.kwargs)
-                self.assertEqual(result["manifest_url"], self.manifest_url)
-        self.assertEqual(self.requests, [self.manifest_url, self.manifest_url])
+    def test_legacy_custom_manifest_is_not_a_release_pin(self) -> None:
+        result = updater.check_for_update(**self.kwargs)
+        self.assertEqual(result["manifest_url"], self.manifest_url)
+        self.assertEqual(self.requests, [self.manifest_url])
+
+    @staticmethod
+    def candidate_runner(version: str):
+        def run(args, **kwargs):
+            if args[1:3] == ["-m", "venv"]:
+                scripts = Path(args[-1]) / "Scripts"
+                scripts.mkdir()
+                (scripts / "python.exe").write_bytes(b"python")
+                (scripts / "taplctl.exe").write_bytes(b"command")
+            return types.SimpleNamespace(returncode=0, stdout=f"taplctl {version}\n", stderr="")
+        return run
+
+    def test_checks_discover_each_release_and_only_upgrades_move_the_pin(self) -> None:
+        self.metadata.update(channel="pinned", manifest_url=self.fixed("1.0.0"))
+        self.write_metadata()
+        for version in ("1.1.0", "1.2.0"):
+            with self.subTest(version=version):
+                self.responses[self.stable_url] = self.manifest(version)
+                self.requests.clear()
+                original = self.metadata_path.read_bytes(), self.executable.read_bytes()
+                check = updater.check_for_update(**self.kwargs)
+                self.assertEqual(check["status"], "update-available")
+                self.assertEqual(check["latest_version"], version)
+                self.assertTrue(check["pinned"])
+                self.assertEqual(self.requests, [self.stable_url])
+                self.assertEqual(original, (self.metadata_path.read_bytes(), self.executable.read_bytes()))
+
+                result = updater.update_installation(**self.kwargs, runner=self.candidate_runner(version))
+                self.assertEqual(self.requests, [self.stable_url, self.stable_url, self.wheel_url])
+                self.assertEqual(result["action"], "upgrade")
+                self.assertTrue(result["updated"])
+                self.assertTrue(result["pinned"])
+                metadata = json.loads(self.metadata_path.read_text())
+                self.assertEqual(metadata["version"], version)
+                self.assertEqual(metadata["channel"], "pinned")
+                self.assertEqual(metadata["manifest_url"], self.fixed(version))
+                self.assertEqual(result["manifest_url"], self.fixed(version))
+                venv = Path(metadata["venv"])
+                self.kwargs.update(current_prefix=venv, current_python=venv / "Scripts" / "python.exe")
+
+    def test_legacy_release_url_becomes_an_explicit_pin_on_upgrade(self) -> None:
+        self.metadata["manifest_url"] = self.fixed("1.0.0-beta2")
+        self.write_metadata()
+        self.responses[self.stable_url] = self.manifest()
+        updater.update_installation(**self.kwargs, runner=self.candidate_runner("1.1.0"))
+        recorded = json.loads(self.metadata_path.read_text())
+        self.assertEqual(recorded["channel"], "pinned")
+        self.assertEqual(recorded["manifest_url"], self.fixed("1.1.0"))
+
+    def test_noop_downgrade_and_failed_activation_preserve_pin(self) -> None:
+        self.metadata.update(channel="pinned", manifest_url=self.fixed("1.0.0"))
+        self.write_metadata()
+        original = self.metadata_path.read_bytes(), self.executable.read_bytes()
+        for version, status in (("1.0.0", "up-to-date"), ("0.9.0", "current-newer")):
+            self.responses[self.stable_url] = self.manifest(version)
+            result = updater.update_installation(**self.kwargs)
+            self.assertFalse(result["updated"])
+            self.assertEqual(result["status"], status)
+            self.assertEqual(original, (self.metadata_path.read_bytes(), self.executable.read_bytes()))
+        self.responses[self.stable_url] = self.manifest("2.0.0rc1")
+        with self.assertRaisesRegex(updater.UpdateError, "stable release"):
+            updater.check_for_update(**self.kwargs)
+        self.assertEqual(self.requests, [self.stable_url] * 3)
+        self.responses[self.stable_url] = self.manifest()
+        real_replace = os.replace
+
+        def fail_metadata(source, target):
+            if target == self.metadata_path:
+                raise OSError("metadata busy")
+            real_replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=fail_metadata):
+            with self.assertRaises(updater.UpdateError) as caught:
+                updater.update_installation(**self.kwargs, runner=self.candidate_runner("1.1.0"))
+        self.assertEqual(caught.exception.code, "metadata_activation_failed")
+        self.assertEqual(original, (self.metadata_path.read_bytes(), self.executable.read_bytes()))
+        self.assertEqual(list(self.venv.parent.iterdir()), [self.venv])
 
     def test_stable_uses_latest_stable_manifest(self) -> None:
         self.metadata["channel"] = "stable"
         self.write_metadata()
-        latest = "https://github.com/qkdxorjs1002/tapl/releases/latest/download/taplctl-install-manifest.json"
-        self.responses[latest] = self.manifest()
+        self.responses[self.stable_url] = self.manifest()
         updater.check_for_update(**self.kwargs)
-        self.assertEqual(self.requests, [latest])
+        self.assertEqual(self.requests, [self.stable_url])
 
     def test_explicit_and_environment_manifest_override_channel(self) -> None:
         self.metadata["channel"] = "pre"

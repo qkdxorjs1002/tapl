@@ -24,7 +24,7 @@ Put global options before the command. Use `taplctl --help`, `taplctl COMMAND --
 
 Without an explicit database, database-using commands select the working folder's `.tapl/tapl-{UUID}.db`, never a parent database. Config selection prefers the exact working folder's `.tapl/config.toml`, then `~/.tapl/config.toml`. See [configuration](../guides/configuration.md). Codex hooks separately resolve the workspace selected in Codex from validated session metadata; this leaves management command folder selection unchanged. Hook `--db` must identify the resolved workspace's database. See [workspace resolution and storage](../guides/storage.md).
 
-`init`, `doctor`, `compact-events`, `export-archive`, `update`, both `install`/`uninstall` scopes, all `config` subcommands, `reindex`, and public `searchd` subcommands accept **one** of `--json` (structured JSON) or `--agent` (compact XML-like agent output). `viewer` has neither output flag. `--dry-run` previews the changes managed by `compact-events`, `install`, `uninstall`, or `reindex`.
+`init`, `doctor`, `compact-events`, `export-archive`, `update`, `upgrade`, both `install`/`uninstall` scopes, all `config` subcommands, `reindex`, and public `searchd` subcommands accept **one** of `--json` (structured JSON) or `--agent` (compact XML-like agent output). `viewer` has neither output flag. `--dry-run` previews the changes managed by `compact-events`, `install`, `uninstall`, or `reindex`.
 
 Some database/service commands can refresh existing installations before running unless an explicit `--db` or `--config` is supplied. Help and version exit before handler execution. `doctor` can initialize database state; `config get` does not write files.
 
@@ -39,7 +39,8 @@ Some database/service commands can refresh existing installations before running
 | `behavior review` / `approve` / `revoke` | Review, personally approve or revoke working-folder instructions |
 | `config get` / `set` / `unset` / `upgrade` | Read or edit supported configuration |
 | `viewer` | Serve the browser Viewer on loopback |
-| `update` | Check or update an official standalone installation |
+| `update` | Check for a newer standalone release |
+| `upgrade` | Install a newer standalone release |
 | `reindex` | Build the optional semantic index |
 | `export-archive` | Copy the full local database containing a specific archive to a new file |
 | `compact-events` | Compact archived hook payloads in the local database |
@@ -185,13 +186,22 @@ taplctl viewer stop
 ## update
 
 ```sh
-taplctl update --check
+taplctl update
 taplctl update --json
 ```
 
-`--check` checks without installing. Without it, an available newer release is installed after manifest and SHA-256 verification. Both forms require valid official standalone-install metadata. Homebrew and source installations must use their own update method. Channel preservation and deliberate version changes are explained in [installation](../getting-started/installation.md#update).
+`update` only checks for a newer version. `update --check` remains available for compatibility. With `--json`, inspect `current_version`, `latest_version`, `update_available` and `manifest_url`.
 
-Activating a new release can trigger a background semantic index rebuild. For `update`, `config set`, and `config unset`, the optional structured `reindex` field reports `status="scheduled"` when the background check is scheduled or `status="failed"` with an `error` if scheduling fails. Check the index itself with `taplctl reindex --dry-run --json`. See [Search indexing](../guides/search.md#semantic-dependencies-and-index).
+## upgrade
+
+```sh
+taplctl upgrade
+taplctl upgrade --json
+```
+
+`upgrade` checks again and installs a newer release after verification. The `updated` field tells scripts whether the version changed. Both commands require an official standalone installation. See [Installation](../getting-started/installation.md#update) for channels and version pins.
+
+Activating a new release can trigger a background semantic index rebuild. For `upgrade`, `config set`, and `config unset`, the optional structured `reindex` field reports `status="scheduled"` when the background check is scheduled or `status="failed"` with an `error` if scheduling fails. Check the index itself with `taplctl reindex --dry-run --json`. See [Search indexing](../guides/search.md#semantic-dependencies-and-index).
 
 ## reindex
 

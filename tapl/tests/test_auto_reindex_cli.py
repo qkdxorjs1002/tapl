@@ -60,7 +60,7 @@ def test_failed_schedule_keeps_config_edit_successful(tmp_path, monkeypatch, cap
     ("taplctl", "bin/python"),
     ("taplctl.cmd", "Scripts/python.exe"),
 ])
-def test_update_schedules_with_activated_runtime(tmp_path, monkeypatch, capsys, launcher_name, python_path):
+def test_upgrade_schedules_with_activated_runtime(tmp_path, monkeypatch, capsys, launcher_name, python_path):
     venv = tmp_path / "versions" / "next"
     python = venv / python_path
     if os.name != "nt":
@@ -80,11 +80,11 @@ def test_update_schedules_with_activated_runtime(tmp_path, monkeypatch, capsys, 
     config_path = tmp_path / "settings.toml"
     database = tmp_path / "local.db"
 
-    assert cli.main(["--config", str(config_path), "--db", str(database), "update"]) == 0
+    assert cli.main(["--config", str(config_path), "--db", str(database), "upgrade"]) == 0
     update.assert_called_once_with()
     schedule.assert_called_once_with(config_path=config_path, database=database, python=python)
     assert capsys.readouterr().out == (
-        "Updated taplctl: 1.0.0 → 1.1.0.\nSemantic index check scheduled.\n"
+        "Upgraded taplctl: 1.0.0 → 1.1.0.\nSemantic index check scheduled.\n"
     )
 
 
@@ -98,17 +98,18 @@ def test_update_checks_noop_and_errors_never_schedule(tmp_path, monkeypatch, cap
     monkeypatch.setattr(updater, "update_installation", update)
     monkeypatch.setattr(auto_reindex, "schedule", schedule)
 
-    assert cli.main(["update", "--check", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == release
-    check.assert_called_once_with()
+    for flags in ([], ["--check"]):
+        assert cli.main(["update", *flags, "--json"]) == 0
+        assert json.loads(capsys.readouterr().out) == release
+    assert check.call_count == 2
     update.assert_not_called()
-    assert cli.main(["update", "--json"]) == 0
+    assert cli.main(["upgrade", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == current
 
     update.side_effect = updater.UpdateError(
         "activation failed", code="metadata_activation_failed", details={"candidate_active": True},
     )
-    assert cli.main(["update", "--json"]) == 1
+    assert cli.main(["upgrade", "--json"]) == 1
     error = json.loads(capsys.readouterr().out)
     assert error["error"]["code"] == "metadata_activation_failed"
     assert "reindex" not in error
