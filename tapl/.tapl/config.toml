@@ -71,7 +71,8 @@
 # SubAgent delegation remains inactive even when enabled is true.
 # setup_complete = false
 
-# Whether eligible tasks may be delegated after setup. Type: true or false.
+# Type: true or false. After setup, true requests delegation across Codex conversations
+# when the tapl-subagents skill loads. Set false to withdraw this request.
 # enabled = true
 
 # Free-form preference captured during setup. It guides the agent's choices

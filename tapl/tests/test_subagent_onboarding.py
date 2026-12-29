@@ -23,6 +23,37 @@ def fresh_workspace(tmp_path: Path) -> tuple[Path, WorkflowApplication]:
     return root, WorkflowApplication(root)
 
 
+def test_saved_delegation_applies_across_sessions_until_disabled(tmp_path: Path) -> None:
+    root, _ = fresh_workspace(tmp_path)
+    first = WorkflowApplication(root, session_id="setup")
+    models = {"fixture": ["medium", "high", "xhigh"]}
+    saved = first.configure_subagents(
+        user_confirmed=True, enabled=True, strategy="aggressive", models=models, available_models=models,
+    )
+    assert "Load the tapl-subagents skill" in saved["subagent_guidance"]
+    path = Path(saved["path"])
+    original = path.read_bytes()
+    second = WorkflowApplication(root, session_id="another-conversation")
+    entry = second.get_next()
+    settings = entry["config"]["subagents"]
+    assert settings["models"] == models
+    assert settings["profiles"] and all(not p["candidates"] for p in settings["profiles"])
+    assert "standing request to delegate" in entry["subagent_guidance"]
+    assert not any(r["name"] == "configure-subagents" for r in entry["recommendations"])
+    assert "tapl-subagents" in " ".join(second.get_context(event="UserPromptSubmit")["workflow_guidance"])
+    assert not entry["state_summary"]["execution_approval"]["approved"]
+    assert path.read_bytes() == original
+
+    first.configure_subagents(
+        user_confirmed=True, enabled=False, strategy="aggressive", models=models, available_models=models,
+    )
+    updated = second.get_next(known_policy_revision=entry["policy_revision"])
+    assert not updated["policy_unchanged"]
+    assert "tapl-subagents" not in updated["subagent_guidance"]
+    assert "tapl-subagents" not in " ".join(second.get_context(event="UserPromptSubmit")["workflow_guidance"])
+    assert "delegation is disabled" in updated["subagent_guidance"]
+
+
 def test_first_use_requires_an_answer_and_does_not_create_a_config(tmp_path: Path) -> None:
     root, app = fresh_workspace(tmp_path)
     path = root / ".tapl/config.toml"
@@ -35,6 +66,7 @@ def test_first_use_requires_an_answer_and_does_not_create_a_config(tmp_path: Pat
     assert "`preference` in concise English" in next_action["subagent_guidance"]
     assert "without inventing preferences" in next_action["subagent_guidance"]
     assert "catalog-only keep preserves existing text" in next_action["subagent_guidance"]
+    assert "this and future conversations until disabled" in next_action["subagent_guidance"]
     assert not path.exists()
     session = app.get_context(event="SessionStart")
     assert "first concrete user request" in " ".join(session["workflow_guidance"])
@@ -234,6 +266,7 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             # any plan, executable task, batch, or execution approval exists.
             helper_contract = prompt.subagent_exploration_guidance()
             assert helper_contract in saved.structured_content["subagent_guidance"]
+            assert "standing request to delegate" in saved.structured_content["subagent_guidance"]
             before_reads = await client.call_tool("tapl_get_status", {})
             ready = await client.call_tool("tapl_get_next", {"available_models": args["available_models"], "catalog_complete": True})
             incomplete = await client.call_tool("tapl_get_next", {
@@ -256,7 +289,7 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
                 assert routing_rule in ready.structured_content["subagent_guidance"]
             hook = await client.call_tool("tapl_get_context", {"event": "UserPromptSubmit"})
             hook_guidance = " ".join(hook.structured_content["workflow_guidance"])
-            assert "Delegate only when the host permits it" in hook_guidance
+            assert "load the tapl-subagents skill" in hook_guidance
             assert "subagent_guidance" in hook_guidance
             assert helper_contract not in hook_guidance
             # The onboarding budget predates the separately bounded profile reminder.
@@ -294,7 +327,8 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             assert "delegation is disabled" in disabled_next.structured_content["subagent_guidance"]
             assert helper_contract not in disabled_next.structured_content["subagent_guidance"]
             disabled_hook = await client.call_tool("tapl_get_context", {"event": "UserPromptSubmit"})
-            assert "explicitly requests and authorizes Codex SubAgent delegation" not in " ".join(
+            assert "standing request" not in disabled.structured_content["subagent_guidance"]
+            assert "tapl-subagents" not in " ".join(
                 disabled_hook.structured_content["workflow_guidance"]
             )
 

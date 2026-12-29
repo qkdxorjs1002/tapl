@@ -48,6 +48,10 @@ taplctl --version과 taplctl doctor로 확인해 줘.
 | Claude Code 사용자 | `~/.claude.json`의 최상위 `mcpServers.tapl` | `~/.claude/settings.json` |
 | Claude Code 저장소 | `.mcp.json`의 `mcpServers.tapl` | `.claude/settings.json` |
 
+Codex 설치와 자동 갱신은 [위임 스킬](../guides/subagents.ko.md#최초-설정)을 사용자 범위에는 `~/.agents/skills/tapl-subagents/SKILL.md`에, 저장소 범위에는 대상 폴더의 `.agents/skills/tapl-subagents/SKILL.md`에 둡니다. `--codex-home`을 지정하면 해당 디렉터리의 부모를 사용자 홈으로 사용합니다. `AGENTS.md`는 변경하지 않습니다.
+
+기존 사용자 스킬, 직접 수정한 스킬 또는 심볼릭 링크가 있는 경로는 `--force`를 사용해도 보존하며 결과에 `preserved_unmanaged`로 표시합니다. 업데이트와 제거는 설치 시 기록한 내용과 일치하는 스킬 파일만 대상으로 합니다.
+
 Codex MCP 설정은 TOML이며 Claude MCP 설정과 두 클라이언트의 hook 파일은 JSON입니다. TAPL의 Claude `repo` 범위는 `~/.claude.json` 안의 프로젝트 개인 MCP 항목 대신 공유 프로젝트 `.mcp.json`에 기록합니다.
 
 홈이 기본값과 다르면 `taplctl install user --codex-home /path/to/.codex` 또는 `taplctl install user --client claude-code --claude-home /path/to/.claude`를 사용합니다. 선택한 디렉터리의 부모에 사용자 `.tapl` 설정이 위치하며, Claude는 `.claude.json`도 같은 부모에 둡니다.
@@ -139,6 +143,8 @@ Codex는 `apply_patch`와 쓰기로 분류된 셸 명령처럼 훅과 일치하�
 | --- | --- | --- |
 | Codex | `version` | `install-state.json` |
 | Claude Code | `claude-code.version` | `claude-code.install-state.json` |
+
+Codex의 `install-state.json`은 관리 스킬의 TAPL 버전(`subagent_skill_version`)과 파일 해시(`subagent_skill_sha256`)를 기록합니다. 같은 버전에서도 배포된 스킬 내용이 변경되면 갱신합니다. [업그레이드 적용 시점](installation.ko.md#업데이트)을 참고하세요.
 
 사용자 자동 갱신에는 해당 클라이언트의 버전 표식이 필요합니다. 저장소 갱신에는 기존 DB도 필요합니다. 남은 hook이나 설정 재정의만으로는 해당 범위를 설치하지 않습니다. 로컬 설정이 없으면 그대로 두어 사용자 설정·기본값을 상속합니다. 빠진 저장소 설치 파일을 복구하려면 해당 `taplctl install repo` 명령(Claude는 `--client claude-code` 추가)을 명시적으로 실행하세요.
 

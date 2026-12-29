@@ -171,6 +171,10 @@ Both commands check the latest stable release for stable and pinned installation
 
 The installer verifies the installation metadata, manifest and wheel SHA-256. It retries search setup even for older base-only installations unless you opted out on Linux. A nonfatal setup problem adds `warning` to the upgrade result.
 
+TAPL ships the `tapl-subagents` skill for Codex. Once `taplctl upgrade` activates a new release, it refreshes managed copies from that package in the connected user scope and current repository. Local edits are preserved. A failed skill refresh adds a `warning` to the upgrade result and can retry at the next automatic refresh.
+
+Other repositories, Homebrew installations and the first upgrade from an older updater without skill support use [automatic refresh](integrations.md#automatic-refresh) when the new MCP server or hook opens the workspace. No separate skill installation command is needed.
+
 For Homebrew, update the installed formula instead:
 
 ```sh

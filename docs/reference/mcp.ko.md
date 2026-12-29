@@ -84,6 +84,8 @@ MCP 초기화는 짧은 진입 안내를 제공합니다. 단순하지 않거나
 
 `tapl_configure_subagents` 성공 응답은 저장된 모델 목록을 포함한 확인된 `subagents` 설정 전체와 즉시 적용할 현재 지침을 반환합니다. 확인된 설정을 사용하기 위해서만 진입 조회를 반복할 필요는 없습니다.
 
+Codex에서 설정을 완료하고 위임을 켜면 저장 응답과 `tapl_get_next`의 `subagent_guidance`가 [위임 스킬](../guides/subagents.ko.md#최초-설정)을 안내합니다. 스킬 본문은 Codex가 읽습니다.
+
 분류 직전의 전체 정책을 유지한 경우 `tapl_summarize_run`에 `known_policy_revision`을 전달할 수 있습니다. 서버는 같은 세션과 압축 시점, 현재 설정으로 이전 정책을 재구성해 확인합니다. `policy_update.previous_revision`이 일치하면 `rules`를 역순으로 적용합니다. 기존 정책을 줄바꿈으로 나눈 뒤 0부터 세어 `start` 이상 `stop` 미만을 `lines`로 바꿉니다. `authoring_policy`와 함께 반환된 `behavior_update`까지 모두 반영한 후에만 새 `policy_revision`을 사용하세요. 일부가 누락되면 전체를 다시 조회합니다.
 
 검증할 수 없거나 분할·후속 RUN 전환으로 재조회가 필요하면 `policy_refresh_required=true`와 `tapl_get_next` 권고를 따릅니다. 보관·폐기 후 후속 RUN이 없으면 다음 요청까지 조회를 미룹니다. 정책이 바뀌면 현재 PLAN·미완료 TASK의 근거를 새 엄격도에 맞게 보완합니다. 완료·보관 기록은 자동으로 다시 쓰지 않습니다. 필수 근거와 Strict typed 필드 경고는 [작성 상세도](../guides/authoring-detail.ko.md#선택-예시와-검증)를 참고하세요.

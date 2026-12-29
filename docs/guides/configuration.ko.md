@@ -189,7 +189,7 @@ taplctl behavior approve
 | `viewer.layout` | `auto`, `small`, `medium`, `large` | `auto`: 화면 폭에 맞춤 |
 | `viewer.mcp_path` | 실행 파일 경로나 명령 이름 하나; shell 인자 미지원 | `""`: 확장에서 자동 검색 |
 | `viewer.allowed_origins` | 중복 없는 HTTP(S) origin의 TOML 문자열 배열 | `[]` |
-| `subagents.enabled` | Boolean; 실제 위임에는 설정 완료도 필요 | `true` |
+| `subagents.enabled` | Boolean. 설정 완료 후 Codex에서 [위임 스킬](subagents.ko.md#최초-설정)이 로드되면 이후 대화에도 위임 요청 적용 | `true` |
 | `subagents.strategy` | `conservative`, `balanced`, `aggressive` | `aggressive` |
 | `subagents.setup_complete` | Boolean | 새 설정은 `false`; 생략했을 때 비어 있지 않은 모델 허용 목록이 있거나 위임이 꺼져 있으면 `true` 추론 |
 | `subagents.preference` | TOML 문자열; [최초 설정·선호 변경](subagents.ko.md#최초-설정) 시 Agent가 영어로 요약 | `""` |

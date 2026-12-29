@@ -110,7 +110,7 @@ taplctl uninstall user --purge-config --purge-db --dry-run
 | `--purge-config` | 선택 범위의 `.tapl/config.toml` |
 | `--purge-db` | 선택 범위의 현재 로컬 `.tapl/tapl-{UUID}.db`, 기존 `tapl.db`와 해당 `-wal`·`-shm`·`-journal` 보조 파일 |
 
-기본 uninstall은 TAPL MCP 항목·인식되는 hook·설치 버전 표시를 제거합니다. 무관한 클라이언트 설정·hook, TAPL 설정·DB·백업과 다른 작업 공간은 보존합니다. Purge 옵션은 독립적이므로 두 종류를 모두 지우려는 경우에만 조합하세요. DB 삭제 전 대상 DB를 사용하는 세션을 닫으세요.
+기본 uninstall은 TAPL MCP 항목·인식되는 hook·설치 버전 표시를 제거합니다. Codex에서는 설치 후 수정되지 않은 [TAPL 위임 스킬](../getting-started/integrations.ko.md#연결-범위-선택)도 제거합니다. 무관한 클라이언트 설정·hook, TAPL 설정·DB·백업과 다른 작업 공간은 보존합니다. Purge 옵션은 독립적이므로 두 종류를 모두 지우려는 경우에만 조합하세요. DB 삭제 전 대상 DB를 사용하는 세션을 닫으세요.
 
 `user` 대상은 선택한 클라이언트 설정(`--codex-home`, 기본 `~/.codex`, 또는 `--claude-home`, 기본 `~/.claude`)을 포함한 홈 디렉터리이며 모든 프로젝트 DB를 지우지 않습니다. 실행 파일과 서비스는 남습니다. 제거하려면 [설치 방법](../getting-started/installation.ko.md)을 따르세요. 보존된 설정만으로 해제한 연결이 다시 활성화되지는 않습니다.
 

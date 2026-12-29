@@ -189,7 +189,7 @@ These canonical keys are accepted by `config set` and `config unset`. Runtime de
 | `viewer.layout` | `auto`, `small`, `medium`, `large` | `auto`: adapt to available width |
 | `viewer.mcp_path` | One executable path or command name; no shell arguments | `""`: automatic discovery in the extension |
 | `viewer.allowed_origins` | Unique HTTP(S) origins as a TOML string array | `[]` |
-| `subagents.enabled` | Boolean; effective delegation also needs completed setup | `true` |
+| `subagents.enabled` | Boolean. After setup, Codex applies the standing request across conversations when the [delegation skill](subagents.md#first-use-setup) loads | `true` |
 | `subagents.strategy` | `conservative`, `balanced`, `aggressive` | `aggressive` |
 | `subagents.setup_complete` | Boolean | `false` for a fresh config; inferred `true` if omitted with a nonempty model allowlist or disabled delegation |
 | `subagents.preference` | TOML string; agent-authored English summary during [setup or preference updates](subagents.md#first-use-setup) | `""` |

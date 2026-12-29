@@ -678,6 +678,11 @@ def user_prompt_submit_guidance(*, subagents: tapl_config.SubagentsConfig | None
     setup = subagents or tapl_config.SubagentsConfig()
     if not setup.setup_complete:
         reminder = subagent_setup_reminder()
+    elif setup.enabled and clients.current_client() == "codex":
+        reminder = (
+            "After entry, load the tapl-subagents skill if available. "
+            "Follow current subagent_guidance, host rules and user constraints."
+        )
     elif setup.enabled:
         reminder = "Delegate only when the host permits it. Follow current subagent_guidance and user constraints."
     else:
@@ -1166,6 +1171,11 @@ def subagent_setup_guidance(*, config_location: str = "config.subagents") -> str
             "catalog_complete=true. An inherited choice authorizes host-controlled selection, not a verified "
             "resolved model/effort."
         )
+    else:
+        text += (
+            " Explain in the same question that enabling delegation asks the tapl-subagents skill to delegate "
+            "eligible work in this and future conversations until disabled. Task execution still needs approval."
+        )
     return text
 
 
@@ -1255,9 +1265,11 @@ def subagent_delegation_request_guidance(
             "verified model selection."
         )
     return (
-        "Delegate only when the host permits it and user constraints allow it. TAPL settings do not grant permission. "
-        "Respect any explicit request required by the host for helpers and executable delegates. "
-        "Otherwise use the root agent."
+        "Load the tapl-subagents skill if available before deciding on helpers or executable delegates. "
+        "With that skill loaded, completed and enabled setup is a standing request to delegate eligible work "
+        "to subagents across conversations without asking again for delegation consent. Without the skill, "
+        "use root unless delegation is independently requested. Respect host rules and current user restrictions. "
+        "Delegation never grants task execution approval."
     )
 
 
@@ -1543,7 +1555,7 @@ def subagent_delegation_guidance(
             f"{preference_guidance}"
             f"- Strategy: {subagents.strategy}; {bias}.\n"
             "- Advisory profiles: most specific wins, order breaks ties. Record overrides for executable tasks; "
-            "skip unavailable candidates; no match -> allowlist, then root.\n"
+            "skip unavailable candidates. No match or no usable candidates -> allowlist, then root.\n"
             f"{profile_section}"
             f"- Allowlist: {available_models}.\n"
             "- Read-only helpers may run before/after planning. Follow current setup/model gates and handoffs in "
@@ -1570,7 +1582,7 @@ def subagent_delegation_guidance(
         f"- Strategy: {strategy_guidance}\n"
         f"{decision_guidance}"
         "- Advisory profiles: assess all characteristics; most specific wins, order breaks ties. Record overrides for executable tasks; skip "
-        "unavailable candidates; no match -> allowlist, then root. Presets are replaceable, not model roles.\n"
+        "unavailable candidates. No match or no usable candidates -> allowlist, then root. Presets are replaceable, not model roles.\n"
         f"{profile_section}"
         f"- Allowlist: {available_models}.\n"
         f"{exploration_section}"

@@ -82,6 +82,8 @@ For a user-requested settings comparison, supply the **complete live delegation-
 
 A successful `tapl_configure_subagents` receipt returns the full confirmed `subagents` configuration, including its saved catalog, plus immediately applicable current guidance. It does not require another entry read solely to use the confirmed settings.
 
+When Codex setup is complete and delegation is enabled, `subagent_guidance` in the save receipt and `tapl_get_next` directs Codex to load the [delegation skill](../guides/subagents.md#first-use-setup). Codex reads the skill body.
+
 When the previous bundle is fully retained, pass `known_policy_revision` to `tapl_summarize_run`. The server reconstructs it for the same session and compaction epoch using current settings. Check `policy_update.previous_revision`. Apply `rules` in reverse order to the previous newline-separated policy, replacing zero-based `[start, stop)` with `lines`. Adopt `authoring_policy` and apply every accompanying `behavior_update` before using the new `policy_revision`. Reload in full if anything is missing.
 
 If verification fails or a split or successor requires a reload, follow `policy_refresh_required=true` and the priority `tapl_get_next` recommendation. After archive or discard without a successor, defer entry until new work. After any change, supplement the current PLAN and unfinished TASK evidence for the new rigor. Completed/archived records are not automatically rewritten. Required evidence and Strict typed-field warnings are described in [Authoring detail](../guides/authoring-detail.md#selection-example-and-verification).

@@ -48,6 +48,10 @@ The selected integration writes these host files:
 | Claude Code user | `~/.claude.json`, top-level `mcpServers.tapl` | `~/.claude/settings.json` |
 | Claude Code repository | `.mcp.json`, `mcpServers.tapl` | `.claude/settings.json` |
 
+Codex installation and automatic refresh place the [delegation skill](../guides/subagents.md#first-use-setup) at `~/.agents/skills/tapl-subagents/SKILL.md` for user scope or `.agents/skills/tapl-subagents/SKILL.md` under the selected repository folder for repo scope. With `--codex-home`, the selected directory's parent serves as the user home. TAPL leaves `AGENTS.md` untouched.
+
+TAPL preserves pre-existing user skills, locally edited copies and symlinked skill paths even with `--force`. The result reports `preserved_unmanaged`. Only skill files matching the recorded installation are eligible for updates and removal.
+
 Codex MCP settings use TOML; Claude MCP settings and both clients' hook files use JSON. TAPL's Claude `repo` scope writes shared project `.mcp.json`, rather than Claude's project-local MCP entry in `~/.claude.json`.
 
 For a nondefault home, use `taplctl install user --codex-home /path/to/.codex` or `taplctl install user --client claude-code --claude-home /path/to/.claude`. The selected directory's parent holds user `.tapl` settings; for Claude it also holds `.claude.json`.
@@ -139,6 +143,8 @@ Each client has separate opt-in markers under user `~/.tapl` or repository `.tap
 | --- | --- | --- |
 | Codex | `version` | `install-state.json` |
 | Claude Code | `claude-code.version` | `claude-code.install-state.json` |
+
+The Codex `install-state.json` records the TAPL release of the managed skill (`subagent_skill_version`) and its file digest (`subagent_skill_sha256`). Changes to the bundled skill trigger refresh even within the same release. See [when upgrades take effect](installation.md#update).
 
 Automatic user refresh requires that client's version marker. Repository refresh also requires an existing database. Leftover hooks or config overrides alone do not opt in a scope. A missing local config stays missing so user settings/defaults continue to apply. Explicitly run the corresponding `taplctl install repo` command (add `--client claude-code` for Claude) to restore missing repository installation files.
 

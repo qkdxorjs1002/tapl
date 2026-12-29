@@ -110,7 +110,7 @@ taplctl uninstall user --purge-config --purge-db --dry-run
 | `--purge-config` | Selected scope's `.tapl/config.toml` |
 | `--purge-db` | Selected scope's current local `.tapl/tapl-{UUID}.db`, legacy `tapl.db`, and their `-wal`, `-shm`, and `-journal` sidecars |
 
-Default uninstall removes TAPL's MCP entry, recognized hooks, and installation version marker. It preserves unrelated client settings/hooks, TAPL config, databases, backups, and other workspaces. Purge options are independent; combine them only when both categories should be deleted. Close sessions using the target database before purging it.
+Default uninstall removes TAPL's MCP entry, recognized hooks, and installation version marker. For Codex it also removes the [TAPL delegation skill](../getting-started/integrations.md#choose-a-connection-scope) if unchanged since installation. It preserves unrelated client settings/hooks, TAPL config, databases, backups, and other workspaces. Combine purge options only when both categories should be deleted. Close sessions using the target database before purging it.
 
 For `user`, the target is the home directory containing the selected client settings (`--codex-home`, default `~/.codex`, or `--claude-home`, default `~/.claude`); it does not purge every project database. These commands leave executables and services installed. Use the [installation method](../getting-started/installation.md) to remove those. Preserved config does not re-enable an uninstalled integration.
 

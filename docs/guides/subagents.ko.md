@@ -10,6 +10,10 @@ Claude Code에서 관찰한 alias의 `[]`는 `Agent.effort`를 생략한다는 �
 
 ## 최초 설정
 
+Codex에서 위임을 켜고 설정을 완료하면 **이번 대화와 이후 대화에서 적합한 작업을 위임해 달라는 요청**으로 저장됩니다. 대화마다 다시 요청할 필요가 없습니다. 현재 요청에서 위임을 금지하거나 `subagents.enabled = false`로 끄면 이 요청은 적용되지 않습니다.
+
+두 설정 `setup_complete`와 `enabled`가 모두 참이면 `UserPromptSubmit` 훅과 `tapl_get_next`가 Codex에 `tapl-subagents` 스킬을 읽도록 안내합니다. 처음 설정을 저장한 직후에도 같은 안내가 제공됩니다. Codex가 스킬을 로드하면 에이전트가 작업별로 위임 여부를 판단합니다. 스킬을 사용할 수 없거나 읽지 않은 경우 다른 명시적 위임 요청이 없으면 메인 에이전트가 처리합니다. 호스트 제한과 작업 실행 승인 절차는 그대로 적용됩니다.
+
 ```toml
 [subagents]
 # 첫 구체적인 TAPL 요청에서 사용자 선호를 묻습니다.
@@ -69,9 +73,7 @@ root agent가 처리합니다. Claude Code는 관찰한 기능과 catalog 제약
 
 `inherit`는 전역 strategy를 따르고, `prefer`는 위임, `neutral`은 방향성 없는 판단, `avoid`는 root 실행을 선호합니다. 모두 판단을 돕는 bias입니다.
 
-profile의 candidate는 setup이 runtime-supported model/effort pair를 제공할 때까지
-비어 있습니다. profile은 task characteristics와 delegation bias를 설명하며 model ID에
-영구 role을 부여하지 않습니다.
+기본 프로필 4개의 모델 후보는 최초 설정을 마쳐도 비어 있을 수 있습니다. 후보가 비었거나 모두 사용할 수 없으면 허용 목록과 현재 호스트가 모두 지원하는 모델·추론 수준에서 선택합니다. 선택할 조합이 없으면 메인 에이전트가 처리합니다.
 
 명시적 `profiles = []`는 profile을 비활성화합니다. 비어 있지 않은 사용자
 `subagents.profiles` 배열은 template profile을 완전히 대체하며 candidate는
@@ -176,7 +178,7 @@ taplctl config set subagents.strategy balanced
 taplctl config set subagents.enabled false
 ```
 
-위임하지 않을 때는 `setup_complete`, 모델 허용 목록과 기록된 판단을 확인합니다. 지침을 비활성화해도 다른 출처의 위임 승인은 유지됩니다. TAPL은 DB의 실행 상태를 조율하며 worker를 직접 시작하지 않고, batch 복구 시 외부 worker 프로세스를 종료하지도 않습니다.
+위임이 발생하지 않으면 적용된 설정의 `setup_complete`, `enabled`, 모델 허용 목록과 기록된 판단을 확인하세요. Codex에서는 [설치 범위](../getting-started/integrations.ko.md#연결-범위-선택)에 맞는 `tapl-subagents`가 스킬 목록에서 활성화되어 있는지 확인하세요. 업데이트 직후 목록에 없으면 Codex를 재시작하세요. TAPL은 DB의 실행 상태를 조율하며 실제 에이전트 시작과 종료는 호스트가 담당합니다.
 
 ## 관련 페이지
 

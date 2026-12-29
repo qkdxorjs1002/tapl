@@ -19,6 +19,7 @@ def test_cli_and_mcp(tmp_path: Path, capsys) -> None:
 
 
 def test_resources_and_settings(tmp_path: Path) -> None:
+    assert "name: tapl-subagents" in install.subagent_skill_text()
     assert install.template_text(".codex", "hooks.json")
     assert install.template_text(".claude", "settings.json")
     template = install.template_text(".tapl", "config.toml")

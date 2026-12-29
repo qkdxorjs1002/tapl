@@ -14,6 +14,10 @@ For Claude Code, an observed alias with `[]` means omit `Agent.effort`. A confir
 
 ## First-use setup
 
+In Codex, enabling delegation and completing setup saves **a standing request to delegate eligible work in this and future conversations**. You only need to ask once. A request to work without subagents takes precedence for that task. Set `subagents.enabled = false` to withdraw the standing request.
+
+When both `setup_complete` and `enabled` are true, the `UserPromptSubmit` hook and `tapl_get_next` tell Codex to read the `tapl-subagents` skill. The initial save returns the same guidance immediately. Once Codex loads the skill, the agent assesses each task for delegation. If the skill is unavailable or unread, the root agent handles the work unless another explicit request applies. Host restrictions and task execution approval still apply.
+
 ```toml
 [subagents]
 # TAPL asks for preferences on the first concrete request.
@@ -79,9 +83,10 @@ in safety-first order:
 
 `inherit` follows the global strategy, `prefer` favors delegation, `neutral` adds no directional preference, and `avoid` favors root. These remain advisory biases.
 
-Profiles have empty candidates until setup supplies the runtime-supported model
-and effort pairs. They describe task characteristics and delegation bias; they
-do not assign permanent roles to model IDs.
+The four default profiles can have empty candidate lists even after setup. When
+the list is empty or no candidate is available, the agent selects a model and
+effort supported by both the allowlist and the live host. If no pair qualifies,
+the root agent handles the work.
 
 An explicit `profiles = []` disables profiles. Any non-empty user
 `subagents.profiles` array fully replaces the template profiles, and its
@@ -189,7 +194,7 @@ taplctl config set subagents.strategy balanced
 taplctl config set subagents.enabled false
 ```
 
-Inspect `setup_complete`, the model allowlist and the recorded decision when delegation does not occur. Disabling guidance leaves other sources of delegation authorization in effect. TAPL coordinates database execution state; it does not itself launch workers or terminate an external worker process during batch recovery.
+If delegation does not occur, check the effective `setup_complete` and `enabled` values, the model allowlist and the recorded decision. In Codex, check that `tapl-subagents` is enabled in the skill list for the selected [installation scope](../getting-started/integrations.md#choose-a-connection-scope). Restart Codex if the skill is missing just after an update. TAPL coordinates execution state in the database. The host starts and stops the agents.
 
 ## Related pages
 

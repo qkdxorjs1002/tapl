@@ -243,6 +243,8 @@ def _uninstall(
         for path, original, updated in updates:
             if updated is not None and updated != original:
                 config_editor._atomic_write(path, updated)
+    files.append(install.manage_subagent_skill(root, dry_run=dry_run, remove=True))
+    if not dry_run:
         for path in removals:
             path.unlink(missing_ok=True)
     return {

@@ -25,6 +25,7 @@ import tempfile
 from typing import Any, BinaryIO, Iterator
 from urllib import request as urllib_request
 from urllib.parse import urlsplit
+from zipfile import BadZipFile, ZipFile
 
 
 _VERSION_RE = re.compile(
@@ -230,6 +231,11 @@ def update_installation(
                 selected_manifest_url,
             )
             keep_candidate = True
+            # This process still imports the previous release. Only the verified
+            # wheel has the skill that belongs to the newly activated launcher.
+            skill_warning = _refresh_codex_skill(wheel_path, manifest.version)
+            if skill_warning:
+                warning = f"{warning} {skill_warning}" if warning else skill_warning
     except UpdateError as exc:
         # A rollback failure can leave the public link on the candidate.  Keep
         # that environment in this exceptional case rather than create a
@@ -264,6 +270,38 @@ def update_installation(
         "venv": str(candidate),
         "executable": str(installation.executable),
     }
+
+
+def _refresh_codex_skill(wheel: Path, version: str) -> str | None:
+    """A failed skill refresh must not roll back or mask a successful upgrade."""
+    from . import db, install
+
+    failed = False
+    try:
+        home, workspace = Path.home(), Path.cwd()
+        scopes = []
+        if install.scope_has_user_install(home):
+            scopes.append(home)
+        if workspace != home and install.scope_has_repo_install(workspace):
+            scopes.append(workspace)
+        if not scopes:
+            return None
+        with ZipFile(wheel) as package:
+            text = package.read("taplctl/_skills/tapl-subagents/SKILL.md").decode("utf-8")
+        if not text.strip():
+            raise ValueError("empty skill")
+    except (OSError, BadZipFile, KeyError, RuntimeError, ValueError):
+        return "Could not load the upgraded tapl-subagents skill. Retry through automatic refresh."
+    for root in scopes:
+        try:
+            if root == workspace and root != home and not db.discover_db_paths(root):
+                continue
+            install.refresh_upgraded_skill(root, text, version)
+        except (OSError, ValueError):
+            failed = True
+    if failed:
+        return "Could not update the tapl-subagents skill in every connected scope. Retry through automatic refresh."
+    return None
 
 
 def _metadata_path(

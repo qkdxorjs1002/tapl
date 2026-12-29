@@ -24,6 +24,7 @@ from .command_runtime import windows_hook_command, windows_hook_tokens
 DEFAULT_HOOK_MODE = "observe"
 VERSION_RELATIVE = Path(".tapl") / "version"
 INSTALL_STATE_RELATIVE = Path(".tapl") / "install-state.json"
+SUBAGENT_SKILL_RELATIVE = Path(".agents/skills/tapl-subagents/SKILL.md")
 # Bump when migration behavior changes without a template change.
 INSTALL_MIGRATION_REVISION = 2
 WINDOWS = sys.platform == "win32"
@@ -282,11 +283,80 @@ def repo_scope_needs_install(root: Path) -> bool:
     )
 
 
-def managed_install_state() -> dict[str, Any]:
+def subagent_skill_text() -> str:
+    resource = resources.files(__package__).joinpath("_skills", "tapl-subagents", "SKILL.md")
+    return resource.read_text(encoding="utf-8")
+
+
+def manage_subagent_skill(
+    root: Path, *, dry_run: bool, remove: bool = False, content: str | None = None,
+) -> dict[str, str]:
+    """Manage only the file we installed. Never follow linked skill directories."""
+    path = root / SUBAGENT_SKILL_RELATIVE
+    preserved = {"path": str(path), "action": "preserved_unmanaged"}
+    node = root
+    for part in SUBAGENT_SKILL_RELATIVE.parts:
+        node = node / part
+        if node.is_symlink() or (hasattr(node, "is_junction") and node.is_junction()):
+            return preserved
+        if node != path and node.exists() and not node.is_dir():
+            return preserved
+
+    if path.exists():
+        if not path.is_file():
+            return preserved
+        try:
+            previous = read_json(root / INSTALL_STATE_RELATIVE).get("subagent_skill_sha256")
+        except ValueError:
+            return preserved
+        if not previous or hashlib.sha256(path.read_bytes()).hexdigest() != previous:
+            return preserved
+    elif remove:
+        return {"path": str(path), "action": "missing"}
+    elif path.parent.exists() and any(path.parent.iterdir()):
+        return preserved
+
+    if not remove:
+        return write_text_if_needed(path, content if content is not None else subagent_skill_text(),
+                                    force=True, dry_run=dry_run)
+    if not dry_run:
+        path.unlink()
+        if not any(path.parent.iterdir()):
+            path.parent.rmdir()
+    return {"path": str(path), "action": "would_removed" if dry_run else "removed"}
+
+
+def _skill_receipt(text: str, version: str) -> dict[str, str]:
+    return {
+        "subagent_skill_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "subagent_skill_version": version,
+    }
+
+
+def refresh_upgraded_skill(root: Path, text: str, version: str) -> None:
+    """Advance only the skill receipt. Let the new runtime migrate hooks and config later."""
+    state_path = root / INSTALL_STATE_RELATIVE
+    if state_path.parent.is_symlink() or state_path.is_symlink():
+        raise ValueError("linked installation state")
+    with config_write_lock(state_path):
+        if not (root / VERSION_RELATIVE).is_file():
+            return
+        state = read_json(state_path)
+        skill = manage_subagent_skill(root, content=text, dry_run=False)
+        if skill["action"] == "preserved_unmanaged":
+            return
+        state.update(_skill_receipt(text, version))
+        write_text_if_needed(state_path, json.dumps(state, sort_keys=True, indent=2) + "\n",
+                             force=True, dry_run=False)
+
+
+def managed_install_state(*, owns_skill: bool = True) -> dict[str, Any]:
     """Hash shipped inputs only; local preferences never cause refresh loops."""
+    skill = subagent_skill_text()
     inputs = {
         "migration_revision": INSTALL_MIGRATION_REVISION,
         "tapl_config": default_config_text(),
+        "subagent_skill": skill,
         "codex_templates": {
             str(path): codex_template_text(*path.parts)
             for path in CODEX_STATIC_TEMPLATE_FILES
@@ -299,7 +369,11 @@ def managed_install_state() -> dict[str, Any]:
     fingerprint = hashlib.sha256(
         json.dumps(inputs, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
-    return {"schema_version": 1, "version": __version__, "fingerprint": fingerprint}
+    return {
+        "schema_version": 1, "version": __version__, "fingerprint": fingerprint,
+        # Only a previous installation receipt can authorize replacement or removal.
+        **(_skill_receipt(skill, __version__) if owns_skill else {}),
+    }
 
 
 def managed_install_is_stale(version_path: Path) -> bool:
@@ -309,7 +383,7 @@ def managed_install_is_stale(version_path: Path) -> bool:
         state = read_json(version_path.parent / INSTALL_STATE_RELATIVE.name)
     except (ValueError, UnicodeError):
         return True
-    return state != managed_install_state()
+    return state != managed_install_state(owns_skill=state.get("subagent_skill_sha256") is not None)
 
 
 def finish_install(
@@ -321,12 +395,16 @@ def finish_install(
         for item in failed:
             item["error"] = f"Repair invalid TOML in {item['path']} and retry TAPL installation."
         return False
-    files.append(write_version_marker(version_path, dry_run=dry_run))
-    files.append(write_text_if_needed(
-        version_path.parent / INSTALL_STATE_RELATIVE.name,
-        json.dumps(managed_install_state(), sort_keys=True, indent=2) + "\n",
-        force=True, dry_run=dry_run,
-    ))
+    with nullcontext() if dry_run else config_write_lock(version_path):
+        skill = manage_subagent_skill(version_path.parent.parent, dry_run=dry_run)
+        files.append(skill)
+        state = managed_install_state(owns_skill=skill["action"] != "preserved_unmanaged")
+        files.append(write_version_marker(version_path, dry_run=dry_run))
+        files.append(write_text_if_needed(
+            version_path.parent / INSTALL_STATE_RELATIVE.name,
+            json.dumps(state, sort_keys=True, indent=2) + "\n",
+            force=True, dry_run=dry_run,
+        ))
     return True
 
 

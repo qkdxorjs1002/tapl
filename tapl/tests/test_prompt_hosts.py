@@ -49,6 +49,8 @@ def test_host_delivery_uses_current_policy_and_short_reminder(tmp_path, host, se
     assert "no-proactive-delegation" not in rendered
     assert "explicitly requests and authorizes" not in rendered
     assert "Host instructions and user constraints govern delegation" in rendered
+    for surface in (hook, payload["subagent_guidance"]):
+        assert ("load the tapl-subagents skill" in surface.lower()) == (not claude and setup == "enabled")
     if claude:
         assert "namespaced session_id for reads and writes" in hook
         assert "Read the complete tool response" in rendered
@@ -58,7 +60,8 @@ def test_host_delivery_uses_current_policy_and_short_reminder(tmp_path, host, se
         assert "Read all structuredContent" in rendered
         assert "omitted=legacy" in rendered
     if setup == "enabled":
-        assert "Delegate only when the host permits it" in hook
+        if claude:
+            assert "Delegate only when the host permits it" in hook
         assert ("a self-contained Agent prompt" if claude else "`fork_turns=none`") in payload["subagent_guidance"]
         assert "catalog_complete=true" in payload["subagent_guidance"]
     elif setup == "pending":

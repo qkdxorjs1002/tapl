@@ -18,6 +18,7 @@ import tomllib
 import types
 import unittest
 import warnings
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -1193,19 +1194,23 @@ class TaplRuntimeTests(unittest.TestCase):
         self.assertNotIn("fixed_task_policy", payload)
         self.assertNotIn("fixed_execution_approval_policy", payload)
 
-    def test_subagent_preferences_do_not_override_host_permission(self) -> None:
+    def test_enabled_setup_requests_delegation_but_preserves_host_and_execution_gates(self) -> None:
         enabled = tapl_config.SubagentsConfig(setup_complete=True)
         current = tapl_prompt.subagent_current_guidance(enabled)
         hook = tapl_prompt.user_prompt_submit_guidance(subagents=enabled)
         for surface in (current, hook):
-            self.assertIn("Delegate only when the host permits it", surface)
-            self.assertNotIn("explicitly requests and authorizes", surface)
+            self.assertIn("tapl-subagents skill if available", surface)
+            self.assertIn("host rules", surface)
             self.assertNotIn("no-proactive-delegation", surface)
-        self.assertIn("TAPL settings do not grant permission", current)
-        self.assertIn("explicit request required by the host", current)
+        self.assertIn("without asking again for delegation consent", current)
+        self.assertIn("Without the skill, use root unless delegation is independently requested", current)
+        self.assertIn("current user restrictions", current)
+        self.assertIn("Delegation never grants task execution approval", current)
+        self.assertIn("no usable candidates -> allowlist, then root", current)
         for settings in (tapl_config.SubagentsConfig(), tapl_config.SubagentsConfig(enabled=False, setup_complete=True)):
             self.assertEqual(tapl_prompt.subagent_delegation_request_guidance(settings), "")
-            self.assertNotIn("Delegate only", tapl_prompt.user_prompt_submit_guidance(subagents=settings))
+            self.assertNotIn("standing request", tapl_prompt.user_prompt_submit_guidance(subagents=settings))
+            self.assertNotIn("standing request", tapl_prompt.subagent_current_guidance(settings))
 
     def test_exploration_helpers_preserve_observation_and_execution_boundaries(self) -> None:
         settings = tapl_config.SubagentsConfig(setup_complete=True)
@@ -1244,7 +1249,7 @@ class TaplRuntimeTests(unittest.TestCase):
         self.assertEqual(current.count(contract), 1)
         self.assertIn("model/effort pairs in both the allowlist and the live delegation-tool catalog", current)
         self.assertIn("no pair/tool is available, use root under TAPL", current)
-        self.assertIn("TAPL settings do not grant permission", current)
+        self.assertIn("standing request to delegate eligible work to subagents", current)
         startup = tapl_prompt.mcp_server_instructions(subagents=settings)
         self.assertNotIn(contract, startup)
         self.assertIn("Read-only helpers may run before/after planning", startup)
@@ -3451,6 +3456,42 @@ class TaplUpdaterTests(unittest.TestCase):
                 self.resolved_target(executable),
                 self.resolved_target(candidate / "bin" / "taplctl"),
             )
+
+    def test_upgrade_refreshes_connected_skills_from_new_wheel_only_after_activation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            home, repo = base / "home", base / "repo"
+            tapl_install.install_user(codex_home=home / ".codex")
+            tapl_install.install_repo(repo=repo)
+            skills = [folder / tapl_install.SUBAGENT_SKILL_RELATIVE for folder in (home, repo)]
+            original = [path.read_bytes() for path in skills]
+            configs = [folder / ".tapl/config.toml" for folder in (home, repo)]
+            before = [path.read_bytes() for path in configs]
+            fixture = self.create_curl_sh_fixture(base)
+            new_text = tapl_install.subagent_skill_text() + "\nNew release.\n"
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as package:
+                package.writestr("taplctl/_skills/tapl-subagents/SKILL.md", new_text)
+            wheel = data.getvalue()
+            kwargs = self.updater_kwargs(fixture, opener=self.opener({
+                self.manifest_url: self.manifest("1.1.0", wheel), self.wheel_url: wheel,
+            }))
+            with mock.patch.object(Path, "home", return_value=home), contextlib.chdir(repo):
+                self.assertTrue(tapl_updater.check_for_update(**kwargs)["update_available"])
+                self.assertEqual([path.read_bytes() for path in skills], original)
+                with self.assertRaises(tapl_updater.UpdateError):
+                    tapl_updater.update_installation(**kwargs, runner=self.candidate_runner(version="1.1.0", fail_at="pip"))
+                self.assertEqual([path.read_bytes() for path in skills], original)
+                result = tapl_updater.update_installation(**kwargs, runner=self.candidate_runner(version="1.1.0"))
+                self.assertTrue(result["updated"])
+                self.assertNotIn("warning", result)
+                for path in skills:
+                    self.assertEqual(path.read_text(encoding="utf-8"), new_text)
+                for folder in (home, repo):
+                    receipt = json.loads((folder / tapl_install.INSTALL_STATE_RELATIVE).read_text())
+                    self.assertEqual(receipt["subagent_skill_version"], "1.1.0")
+                    self.assertEqual(receipt["subagent_skill_sha256"], hashlib.sha256(new_text.encode()).hexdigest())
+                self.assertEqual([path.read_bytes() for path in configs], before)
 
     def test_update_candidate_creation_or_pip_failure_preserves_active_installation(self) -> None:
         for failure, code in (("venv", "venv_creation_failed"), ("pip", "wheel_install_failed")):

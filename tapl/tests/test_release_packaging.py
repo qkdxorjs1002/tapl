@@ -106,6 +106,8 @@ class PythonPackagingContractTests(unittest.TestCase):
         self.assertNotIn("taplctl/importer.py", names)
         self.assertIn("taplctl/_viewer/assets/index.js", names)
         self.assertIn("taplctl/_viewer/assets/index.css", names)
+        for package in (files, names):
+            self.assertIn("taplctl/_skills/tapl-subagents/SKILL.md", package)
         from taplctl import behavior
 
         self.assertIn("taplctl/_behavior/common.md", names)
