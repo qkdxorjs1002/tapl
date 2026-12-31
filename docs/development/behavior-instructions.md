@@ -4,7 +4,7 @@
 
 [Documentation](../README.md) · [한국어](behavior-instructions.ko.md)
 
-TAPL composes [feature instruction sources](../../prompts/behavior/README.md) for the agent. `behavior.profiles` selects ten features independently, with all ten including Ouroboros enabled by default. [Configuration](../guides/configuration.md#behavior-instruction-profiles) is the reference for CLI/Viewer selection and legacy migration.
+TAPL composes [feature instruction sources](../../prompts/behavior/README.md) for the agent. Six of ten profiles are selected by default. [Configuration](../guides/configuration.md#behavior-instruction-profiles) explains selection and migration.
 
 The features rewrite the historical Codex and Claude Code ports by responsibility. The [feature mapping](../../prompts/behavior/feature-mapping.json) connects each source, packaged copy and responsibility to retained evidence. The [earlier CLI conversation comparison](../reference/benchmarks.md#behavior-profile-comparison) concerns the previous single-profile implementation; it does not establish a general quality improvement for the new combinations or Ouroboros.
 
@@ -64,31 +64,22 @@ The ports do not import provider identity, proprietary tool names, hook authorit
 
 ## Delivery rules
 
-`adaptive` sends one reviewed summary or full text per enabled module. Fast uses summaries throughout. Standard expands the modules below. Strict also expands `verification` and `recovery`. Before classification the default is Standard `mixed`. `full` always expands all selected modules. Every rule operates within the effective selection.
+With `adaptive` delivery, the ordinary default contains short guidance for `intent-continuity`, `clarification` and `verification`. The table shows when a selected module is expanded in Standard or Strict. Conditional modules appear only while their condition holds. Fast uses short text only, including active recovery and monitoring. `full` always delivers the full text of every selected module.
 
-| Work type | Modules expanded in Standard |
+| Situation | Module delivered in detail |
 | --- | --- |
-| `answer` | `communication` |
-| `investigation` | `exploration` |
-| `analysis` | `exploration`, `verification` |
-| `planning` | `clarification`, `ouroboros` |
-| `implementation`, `mixed` | `completion`, `verification` |
+| Strict work, a running verification task or `external` | `verification` |
+| Strict planning or a Draft plan in Strict | `ouroboros` (conditional) |
+| Blocked tasks with none running, or `diagnosis` | `recovery` (conditional) |
+| Running task with `monitoring` | `monitoring` (conditional) |
+| `correction` | `intent-continuity`, `clarification` |
+| Investigation, analysis, `comparison` or `diagnosis` | `exploration` (optional) |
+| Implementation or mixed work | `completion` (optional) |
+| Answer | `communication` (optional) |
 
-Standard and Strict also expand the following modules temporarily. Active signals appear in `state_summary.behavior_signals`. TAPL uses structured RUN state and explicit labels. It does not scan requests or logs for keywords.
+`initiative` is optional and stays short under adaptive delivery. The state determines signals without reading user text. Draft plans and In Progress tasks may set `comparison`, `diagnosis` or `correction`. Only In Progress tasks may set `external` or `monitoring`. For example, a deployment task waiting for a result can set `custom_fields={"Behavior Signals":["external","monitoring"]}`. Active signals appear in `state_summary.behavior_signals`. A new message alone does not signal a correction.
 
-| Situation | Additional detailed modules |
-| --- | --- |
-| Draft plan | `clarification`, `ouroboros` |
-| New input pending review (`review_input`) or `correction` | `intent-continuity`, `clarification` |
-| In-progress `verify` task or `external` | `verification` |
-| Blocked tasks with none in progress | `recovery` |
-| `comparison` | `exploration`, `clarification` |
-| `diagnosis` | `exploration`, `recovery` |
-| `monitoring` | `monitoring` |
-
-For a deployment task that waits for its outcome, set `custom_fields={"Behavior Signals":["external","monitoring"]}`. These labels apply only to a Draft plan or an In Progress task. Once that state ends, TAPL recalculates detail from the remaining conditions. Signals cannot enable disabled modules or authorize actions.
-
-The text specifies when each behavior applies. Pair rules appear only when both modules are selected. Resolve essential questions before dependent improvements and verify required outcomes before claiming completion. Stop exploration when evidence suffices. Distinguish pending waits from failed observations. End plan review at its stopping condition without adding another approval gate.
+Signals cannot grant authority or enable unselected profiles. Pair rules apply only while both modules are active. When context changes, `behavior_update` can add, replace or remove modules and replace or clear the pair rules. See the [MCP contract](../reference/mcp.md).
 
 Ouroboros summarizes material gaps, fixes and open issues in the existing plan notes. Optional `custom_fields.Ouroboros` records counts like the example below. Require `gaps = fixed + open`. Count passes that found new gaps in `productive_passes`, bounded by `passes` and then `budget`. Use `stable` when a pass finds no new gap and `budget` for exhausted review. Aggregation counts missing and invalid records separately and uses only consistent numbers. These are self-reported outcomes.
 

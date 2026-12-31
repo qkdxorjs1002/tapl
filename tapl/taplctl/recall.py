@@ -584,10 +584,15 @@ def review_state(conn, run_id):
     return state
 
 
-def require_review(conn, run_id, *, candidates=None, uses=None, now=None):
+def require_review(conn, run_id, *, candidates=None, uses=None, review=None, now=None):
     """Call in the same transaction as the result, closing the archive race."""
     _current_run(conn, run_id)
     state = review_state(conn, run_id)
+    # A capture decision without slots must survive an interrupted finish.
+    # A skip can acknowledge pending work only after the checkpoint is fenced.
+    if review and review["decision"] == "capture":
+        state["decision"] = "capture"
+        state.pop("reason", None)
     state["attempt_token"] = uuid.uuid4().hex
     state["attempt_operations"] = []
     for kind, entries, maximum in (("candidate", candidates, 2), ("use", uses, 50)):
@@ -654,8 +659,8 @@ def _identity(kind, entry, index):
         identity["slot"] = entry["slot"]
     elif isinstance(entry, dict) and kind == "use" and isinstance(entry.get("memory_id"), str) and len(entry["memory_id"]) <= 100:
         identity["memory_id"] = entry["memory_id"]
-        if entry.get("source_db") is not None:
-            identity["source_db"] = entry["source_db"]
+        # An omitted selector must not match a pending use from another source.
+        identity["source_db"] = entry.get("source_db")
     else:
         identity["index"] = index
     return identity
@@ -670,19 +675,19 @@ def finish_memories(conn, *, run_id, candidates=None, uses=None, review=None, ex
             _current_run(conn, run_id)
         except MemoryError as exc:
             return {**result, "status": "failed", "errors": [{"kind": "internal", "code": exc.code, "message": str(exc)}]}
-        state = (require_review(conn, run_id, candidates=candidates, uses=uses, now=now)
+        state = (require_review(conn, run_id, candidates=candidates, uses=uses, review=review, now=now)
                  if expected_token is None else review_state(conn, run_id))
         if expected_token is not None and state.get("attempt_token") != expected_token:
             raise MemoryError("Memory finish was superseded; inspect current review before retrying.", "stale_attempt")
         pending = state["pending_errors"]
-        if review and review["decision"] == "skip":
-            pending = []
+        if review:
+            if review["decision"] == "skip":
+                pending = []
+            state.pop("reason", None)
             state.update(review)
         elif candidates:
             state.update({"decision": "capture"})
             state.pop("reason", None)
-        elif review:
-            state.update(review)
         for kind, entries, maximum, function, output in (("candidate", candidates, 2, _capture, "captures"), ("use", uses, 50, reinforce_memory or _reinforce, "reinforcements")):
             if entries is None:
                 continue
@@ -711,6 +716,10 @@ def finish_memories(conn, *, run_id, candidates=None, uses=None, review=None, ex
         state["had_success"] = bool(state.get("had_success") or result["captures"] or result["reinforcements"])
         state["capture_count"] = review_state(conn, run_id)["capture_count"]
         state["pending_errors"] = pending
+        # Only infer a decision after all uses have been checked. Omission never
+        # acknowledges a failed operation or replaces a prior decision.
+        if not pending and state.get("decision") is None and not state["capture_count"]:
+            state["decision"] = "skip"
         state["status"] = (("partial" if state["capture_count"] or state["had_success"] else "failed") if pending else
                            "ok" if state.get("decision") == "skip" or (state.get("decision") == "capture" and state["capture_count"]) else "review_required")
         _event(conn, run_id, "memory_review", state, now)

@@ -45,21 +45,20 @@ def test_transport_entry_gate_keeps_policy_required_and_legacy_bootstrap():
     assert "never print the full tool catalog" in prompt.entry_guidance()
     for requirement in (
         "including read-only helpers", "`tapl_get_next` once", "complete `workflow_policy`",
-        "`subagent_guidance`, and config", "No project work or TAPL mutations",
-        "recommendations do not replace", "wait for a concrete request",
-        "Omit model-catalog arguments", "after compaction or policy loss",
-        "no `known_policy_revision`", "a summary is insufficient",
-        "Only tool discovery and required local-instruction discovery may precede policy loading",
-        "discover needed tools by exact name together", "`result.structuredContent`", "parsed text fallback",
+        "`subagent_guidance` and config", "before project reads or writes",
+        "Recommendations never replace policy", "Wait for a request",
+        "Omit catalog arguments", "compaction, policy loss or uncertainty",
+        "omit `known_policy_revision`", "Only tool and required local-instruction discovery",
+        "discover exact names together", "`result.structuredContent`", "parsed text fallback",
+        "Answer self-contained questions without tools", "Require execution approval",
     ):
         assert requirement in entry
     assert "Root alone writes TAPL state" in prompt.mcp_bootstrap_instructions()
-    for shape in ("canonical JSON objects", "`Task Profile` {name, match_reason}",
-                  "delegation_reason", "when selecting a model",
-                  "Existing rationale aliases remain accepted"):
+    for shape in ("Routine root work needs no advisory filler", "`Task Profile` {name, match_reason}",
+                  "delegation_reason", "model_reason", "profile overrides"):
         assert shape in prompt.custom_fields_guidance(authoring_detail="precise")
-    assert "Group by requested outcome, not file or execution unit" in prompt.request_partition_guidance()
-    assert "correct mistaken plan splitting" in prompt.request_partition_guidance()
+    assert "Group by outcome" in prompt.request_partition_guidance()
+    assert "one PLAN to preserve parallel execution" in prompt.request_partition_guidance()
     assert "the same PLAN and `parallel_group`" in prompt.task_execution_order_guidance()
 
 
@@ -68,17 +67,14 @@ def test_compact_history_guidance_keeps_workflow_gates():
     for contract in (
         "never print the full tool catalog",
         "Execution approval is required",
-        "Agreement on a design or plan authorizes that choice",
+        "Design agreement covers only that choice",
         "During analysis and planning, use an available host question tool",
-        "Wait for the user's explicit affirmative answer",
-        "Disable automatic answers",
-        "'deploy it' authorizes that deployment",
+        "Wait for the user's explicit affirmative answer", "Disable automatic answers",
+        "`explicit_user`", "`request_user_input`", "`approval_scope`",
         "Ask when the next stage, intent, or a material choice is unresolved",
-        "moving from analysis to planning and from plans to tasks and implementation",
-        "Skip re-confirmation",
-        "inspect original sources", "atomic `tapl_dispatch_tasks`",
-        "Finish, inspect memory, then archive separately",
-        "tapl_get_item(compact=true)", "full formatted bodies remain available",
+        "Skip re-confirmation", "inspect original sources", "atomic `tapl_dispatch_tasks`",
+        "Inspect the memory result", "tapl_get_item(compact=true)", "Preserve source_db",
+        "Omit memory_review", "Retry failed slots once", "explicit user instruction",
     ):
         assert contract in policy
 
@@ -143,9 +139,10 @@ def test_short_policy_reload_and_task_stage_notice_guidance():
     assert "complete `workflow_policy`, `subagent_guidance`, and config" in reload
     assert "During analysis and planning, use an available host question tool" in reload
     notice = prompt.mcp_tool_result_display_guidance()
-    assert "verification notice once on entering that stage, after successful" in notice
-    assert "`tapl_start_task` or `tapl_dispatch_tasks`" in notice
-    assert "Skip repeats on retries" in notice
+    assert "meaningful progress" in notice
+    assert "Avoid duplicate notices" in notice
+    assert "when useful" in notice
+    assert "after successful" not in notice
 
 
 @pytest.mark.parametrize("search", ["bm25", "word", "semantic", "hybrid"])

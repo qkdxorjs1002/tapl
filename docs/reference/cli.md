@@ -63,7 +63,7 @@ taplctl doctor
 taplctl --db /path/to/history.db doctor --json
 ```
 
-Reports TAPL and SQLite versions, configuration, selected database, extension-loading capability, schema, and optional dependency availability. The report is diagnostic data; a missing optional semantic dependency does not make full-text search unavailable. Run in the intended workspace or specify its database.
+Reports TAPL and SQLite versions, configuration, selected database, extension-loading capability, schema, and optional dependency availability. The report is diagnostic data; a missing optional semantic dependency does not make full-text search unavailable. Run in the intended workspace or specify its database. With no explicit `--db` or `--config`, `doctor` can refresh existing Codex and Claude Code MCP and hook launchers owned by the active standalone installation in your user scope and current workspace.
 
 ## install
 
@@ -148,7 +148,8 @@ Supported keys follow. The delegation rows show Codex's `subagents.*` keys; use 
 | --- | --- |
 | `workflow.authoring_detail` | `auto` (Fast → `minimal`, Standard → `normal`, Strict → `precise`), `precise`, `normal`, `minimal` |
 | `behavior.delivery` | `adaptive` (default) or `full` |
-| `behavior.profiles` | Unique feature-ID array; all ten selected by default, `[]` disables additions; [behavior profiles](../guides/configuration.md#behavior-instruction-profiles) |
+| `behavior.profiles` | Unique feature IDs. [Six default profiles](../guides/configuration.md#behavior-instruction-profiles). `[]` disables additions. |
+| `behavior.exclude` | Exclude IDs from inherited defaults. The default is `[]`. |
 | `recall.enabled` | Boolean |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` |
 | `search.max_results` | Integer ≥ 1 |
@@ -199,7 +200,7 @@ taplctl upgrade
 taplctl upgrade --json
 ```
 
-`upgrade` checks again and installs a newer release after verification. The `updated` field tells scripts whether the version changed. Both commands require an official standalone installation. See [Installation](../getting-started/installation.md#update) for channels and version pins.
+`upgrade` checks again and installs a newer release after verification. The `updated` field tells scripts whether the version changed. Both commands require an official standalone installation. See [Installation](../getting-started/installation.md#update) for channels and version pins. The 10.x updater refreshes connected launchers after activation. After upgrading from 3.7.0 run `taplctl doctor` in the connected workspace, then restart your client.
 
 Activating a new release can trigger a background semantic index rebuild. For `upgrade`, `config set`, and `config unset`, the optional structured `reindex` field reports `status="scheduled"` when the background check is scheduled or `status="failed"` with an `error` if scheduling fails. Check the index itself with `taplctl reindex --dry-run --json`. See [Search indexing](../guides/search.md#semantic-dependencies-and-index).
 

@@ -55,7 +55,7 @@ def test_ambiguous_selection_is_rejected(path, key):
         config.from_mapping({"behavior": {key: [], "exclude": []}}, path=path)
 
 
-@pytest.mark.parametrize("choice,count,pinned", [("follow", 10, False), ("add", 10, True), ("keep", 9, True)])
+@pytest.mark.parametrize("choice,count,pinned", [("follow", 6, False), ("add", 10, True), ("keep", 9, True)])
 def test_decision_preserves_other_settings_and_is_not_repeated(path, choice, count, pinned):
     original = '[behavior]\nprofile = "combined" # user\n[viewer]\nlanguage = "ko"\n[subagents]\nenabled = false\n'
     path.write_text(original)
@@ -69,6 +69,9 @@ def test_decision_preserves_other_settings_and_is_not_repeated(path, choice, cou
     result = service.save({"$upgrade": choice}, doc["revision"])["settings"]
     assert "upgrade" not in result
     assert len(result["values"]["behavior.profiles"]) == count
+    expected = {"follow": behavior.DEFAULT_PROFILES, "keep": behavior.legacy_profiles("combined"),
+                "add": behavior.PROFILE_IDS}
+    assert result["values"]["behavior.profiles"] == list(expected[choice])
     assert ("behavior.profiles" in result["overrides"]) == pinned
     assert result["values"]["viewer.language"] == "ko"
     assert result["values"]["subagents.enabled"] is False
@@ -82,6 +85,7 @@ def test_decision_preserves_other_settings_and_is_not_repeated(path, choice, cou
 @pytest.mark.parametrize("assignment", [
     'profile = "off"', 'profile = "codex61"', 'profiles = []', 'profiles = ["completion"]',
     'exclude = ["ouroboros"]', "profiles = " + str(list(behavior.legacy_profiles("combined"))),
+    "profiles = " + str(list(behavior.DEFAULT_PROFILES)), "profiles = " + str(list(behavior.PROFILE_IDS)),
 ])
 def test_no_prompt_for_explicit_choices(path, assignment):
     path.write_text("[behavior]\n" + assignment)
@@ -142,6 +146,21 @@ def test_upgrade_over_mcp(path, host):
             assert result["ok"] and result["changed"]
             after = (await client.call_tool("tapl_get_next", args)).structured_content
             assert "settings_upgrade" not in after
-            assert "ouroboros" in after["config"]["behavior"]["profiles"]
+            assert after["config"]["behavior"]["profiles"] == list(behavior.DEFAULT_PROFILES)
 
     asyncio.run(exercise())
+
+
+def test_pinning_current_six_survives_default_changes_and_exclude_stays_inherited(path, monkeypatch):
+    service = settings.SettingsService(path.parent.parent, config_path=path)
+    fixed = list(behavior.DEFAULT_PROFILES)
+    doc = service.save({"behavior.profiles": fixed}, service.get()["revision"])["settings"]
+    assert doc["overrides"] == ["behavior.profiles"]
+    monkeypatch.setattr(behavior, "DEFAULT_PROFILES", behavior.PROFILE_IDS)
+    assert service.get()["values"]["behavior.profiles"] == fixed
+    inherited = service.save({"behavior.exclude": ["completion"]}, doc["revision"])["settings"]
+    assert inherited["overrides"] == ["behavior.exclude"]
+    assert inherited["values"]["behavior.profiles"] == [p for p in behavior.PROFILE_IDS if p != "completion"]
+    monkeypatch.setattr(behavior, "DEFAULT_PROFILES", tuple(fixed))
+    assert service.get()["values"]["behavior.profiles"] == fixed
+    assert service.get()["values"]["behavior.exclude"] == ["completion"]

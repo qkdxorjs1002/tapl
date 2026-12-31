@@ -26,8 +26,8 @@ def set_detail(root, detail):
     )
 
 
-def populate(app):
-    app.summarize_run("Update the handler", work_type="implementation", workflow_mode="standard")
+def populate(app, mode="standard"):
+    app.summarize_run("Update the handler", work_type="implementation", workflow_mode=mode)
     app.apply_plan("PLAN-001", status="Finalized", objective="Correct the handler", requirements_trace="REQ-001",
                    selected_approach="Update handler and focused tests", validation="Run focused tests")
     return app.create_task("TASK-001", "Update handler", "PLAN-001", "Correct output",
@@ -40,13 +40,13 @@ def codes(result):
 
 def test_precise_preserves_explicit_policy_and_validation():
     precise = "precise"
-    assert prompt.task_granularity_guidance(authoring_detail=precise) == "Split every independent edit, migration, and verification step."
+    assert "one verifiable task" in prompt.task_granularity_guidance(authoring_detail=precise)
     assert prompt.template_variables(authoring_detail=precise)["plan_detail_guidance"] == prompt.plan_detail_guidance(authoring_detail=precise)
     state = {"active_run": {"record_mode": "planned", "workflow_mode": "strict"},
              "plans": [{"stable_id": "PLAN-001"}],
              "tasks": [{"stable_id": "TASK-001", "spec_id": "PLAN-001", "status": "Pending"}]}
-    assert "task_granularity_too_coarse" in codes(validation.validate_workflow_state(state))
-    assert "task_granularity_too_coarse" in codes(validation.validate_workflow_state(state, authoring_detail=precise))
+    assert "task_granularity_too_coarse" not in codes(validation.validate_workflow_state(state))
+    assert "task_granularity_too_coarse" not in codes(validation.validate_workflow_state(state, authoring_detail=precise))
 
 
 def test_lower_policy_replaces_verbose_requirements_without_count_or_length_targets():
@@ -58,7 +58,7 @@ def test_lower_policy_replaces_verbose_requirements_without_count_or_length_targ
         assert prompt.task_granularity_guidance(authoring_detail="precise") not in policy
         assert prompt.custom_fields_guidance(authoring_detail="precise") not in policy
         assert prompt.task_format_guidance(authoring_detail=detail) in policy
-        assert "Routine root work needs no advisory filler" in policy
+        assert "Omit routine root selection metadata" in policy
         assert "explicit user confirmation" in policy
         assert "Strict retains risks, interfaces, rollback and validation boundaries" in policy
         # Inspect authoring instructions, not unrelated safety/status policy numbers.
@@ -74,28 +74,35 @@ def test_lower_policy_replaces_verbose_requirements_without_count_or_length_targ
     assert "reference shared plan facts" in policies["minimal"].lower()
 
 
-def test_lower_delegation_guidance_does_not_require_routine_root_metadata():
+def test_delegation_guidance_does_not_require_routine_root_metadata():
     settings = config.SubagentsConfig(setup_complete=True, enabled=True)
     precise = prompt.subagent_current_guidance(settings, authoring_detail="precise")
-    for detail in ("normal", "minimal"):
+    for detail in config.AUTHORING_DETAILS:
         selected = prompt.subagent_current_guidance(settings, authoring_detail=detail)
-        assert "Routine root work needs no advisory filler" in selected
+        assert "selection metadata for delegation and overrides only" in selected
+        assert "Routine root work needs no advisory filler" in prompt.custom_fields_guidance(authoring_detail=detail)
         assert "record executable-task decisions in canonical task fields" not in selected
         for gate in ("completed/enabled setup", "live delegation-tool catalog", "owned_paths", "execution_id"):
             assert gate in precise and gate in selected
 
 
-@pytest.mark.parametrize("detail", ["normal", "minimal"])
-def test_lower_levels_accept_coherent_task_and_do_not_cap_many_tasks(detail):
-    plans = [{"stable_id": "PLAN-001"}]
-    task = {"stable_id": "TASK-001", "status": "Pending"}
-    assert validation.validate_task_granularity(plans, [task], authoring_detail=detail) == []
-    assert validation.validate_task_granularity(plans, [task] * 100, authoring_detail=detail) == []
-    assert validation.validate_task_granularity(plans, [task], authoring_detail="precise")[0]["severity"] == "error"
+@pytest.mark.parametrize("detail", config.AUTHORING_DETAILS)
+@pytest.mark.parametrize("count", [1, 100])
+def test_authoring_never_requires_a_task_count(tmp_path, detail, count):
+    app = workspace(tmp_path, detail)
+    populate(app)
+    with app._connection() as conn:
+        state = db.status_payload(conn)
+    first = state["tasks"][0]
+    state["tasks"] = [{**first, "stable_id": f"TASK-{i:03d}", "task_id": f"TASK-{i:03d}"}
+                      for i in range(1, count + 1)]
+    issues = codes(validation.validate_workflow_state(state, authoring_detail=detail))
+    assert "task_granularity_too_coarse" not in issues
+    assert "execution_approval_missing" in issues
 
 
-@pytest.mark.parametrize("detail", ["normal", "minimal"])
-def test_lower_levels_preserve_required_content_approval_ownership_and_dependency_checks(tmp_path, detail):
+@pytest.mark.parametrize("detail", config.EFFECTIVE_AUTHORING_DETAILS)
+def test_all_levels_preserve_required_content_approval_ownership_and_dependency_checks(tmp_path, detail):
     app = workspace(tmp_path, detail)
     populate(app)
     with app._connection() as conn:
@@ -105,7 +112,7 @@ def test_lower_levels_preserve_required_content_approval_ownership_and_dependenc
                 owned_paths=[], depends_on=["TASK-999"], verification="")
     baseline = validation.validate_workflow_state(deepcopy(state), authoring_detail="precise")
     lower = validation.validate_workflow_state(deepcopy(state), authoring_detail=detail)
-    assert lower["issues"] == [item for item in baseline["issues"] if item["code"] != "task_granularity_too_coarse"]
+    assert lower["issues"] == baseline["issues"]
     found = codes(lower)
     assert "task_content_missing_fields" in found
     assert "execution_approval_missing" in found
@@ -113,11 +120,12 @@ def test_lower_levels_preserve_required_content_approval_ownership_and_dependenc
     assert any("owned" in code for code in found)
 
 
-@pytest.mark.parametrize("detail", ["normal", "minimal"])
+@pytest.mark.parametrize("detail", config.EFFECTIVE_AUTHORING_DETAILS)
 def test_application_and_hooks_share_live_config_across_writes_and_task_lifecycle(tmp_path, detail):
     app = workspace(tmp_path, detail)
-    created = populate(app)
+    created = populate(app, mode="strict" if detail == "precise" else "standard")
     assert "task_granularity_too_coarse" not in codes(created["plan_task_execute"])
+    assert not any(code.startswith("advisory_") for code in codes(created["plan_task_execute"]))
     settings = app._settings()
     for result in (app.get_status(), app.validate_state(), app.get_context()):
         assert "task_granularity_too_coarse" not in codes(result["plan_task_execute"])

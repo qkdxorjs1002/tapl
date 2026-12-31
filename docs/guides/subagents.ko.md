@@ -14,9 +14,11 @@ Codex에서 위임을 켜고 설정을 완료하면 **이번 대화와 이후 �
 
 두 설정 `setup_complete`와 `enabled`가 모두 참이면 `UserPromptSubmit` 훅과 `tapl_get_next`가 Codex에 `tapl-subagents` 스킬을 읽도록 안내합니다. 처음 설정을 저장한 직후에도 같은 안내가 제공됩니다. Codex가 스킬을 로드하면 에이전트가 작업별로 위임 여부를 판단합니다. 스킬을 사용할 수 없거나 읽지 않은 경우 다른 명시적 위임 요청이 없으면 메인 에이전트가 처리합니다. 호스트 제한과 작업 실행 승인 절차는 그대로 적용됩니다.
 
+훅과 MCP 응답은 호스트에 지시를 전달합니다. 설치된 스킬을 읽고 위임 도구를 실행하는 주체는 Codex입니다. 도구가 필요 없는 간단한 질문은 설정을 묻기 전에 끝날 수 있습니다. Viewer의 **허용 모델**에 모델이 있고 작업 프로필의 **모델 후보 우선순위**가 비어 있어도 그대로 사용할 수 있습니다. 특정 프로필에 우선할 모델과 추론 수준이 있을 때만 후보를 추가하세요.
+
 ```toml
 [subagents]
-# 첫 구체적인 TAPL 요청에서 사용자 선호를 묻습니다.
+# 워크플로를 처음 시작할 때 선호를 묻습니다.
 setup_complete = false
 enabled = true
 # strategy는 판단 bias이며 각 task를 agent가 평가합니다.
@@ -27,8 +29,8 @@ preference = ""
 # first-use setup이 현재 runtime에서 model을 기록합니다.
 ```
 
-첫 번째 구체적인 TAPL 요청 시 agent는 현재 runtime이 제공하는 model ID와 reasoning
-effort를 확인한 뒤 현재 세션의 도구 설명과 스키마를 보고 질문 도구를 골라 SubAgent 사용 여부와 preference를 묻습니다. 확인된 설정은 현재 적용되는
+처음 워크플로를 시작할 때 에이전트는 현재 호스트가 제공하는 모델 ID와 추론 수준을
+확인한 뒤 현재 세션의 질문 도구로 위임 여부와 선호를 묻습니다. 확인된 설정은 현재 적용되는
 설정 파일에 저장되고 setup이 완료됩니다. 이 과정에서 TAPL은 provider API를
 호출하거나 외부 model 목록을 포함하지 않습니다. `enabled = true`는 setup 완료 후에만
 효력이 있습니다. Codex에서 runtime catalog를 확인할 수 없으면 setup은 pending으로 남고 work는
@@ -110,65 +112,19 @@ candidates = []
 
 각 작업에 워크스페이스 아래의 상대 경로를 하나 이상 지정하세요. 빈 목록, `.`, 절대 경로, 상위 디렉터리로 벗어나는 경로와 다른 작업의 경로를 포함하는 범위는 거부됩니다. 새 배치마다 각 작업의 모델과 추론 수준을 설정의 허용 목록과 대조합니다. 호스트의 실제 가용성과 위임 권한은 루트가 확인합니다. 복구하면 이전 실행의 모델은 실행 이력에 남고 현재 작업의 선택값은 지워집니다. 새 배치에는 새 선택값과 실행 ID가 필요합니다.
 
-저장되거나 실행 가능한 task에는 어떤 strategy에서도 execution approval, dependency
-readiness, 배타적이고 겹치지 않는 `owned_paths`, 원자적 dispatch, 정확한 `execution_id`를
-사용한 정산이 필요합니다. TAPL write와 task 간 결정은 root만 담당합니다.
-dispatch는 runtime이 SubAgent를 spawn하기 전에 manifest의 model과 reasoning effort를
-legacy `SubAgent Model` custom field에
-기록합니다. bias를 바꾸려면 `strategy = "balanced"` 또는 `"conservative"`로, TAPL의
-delegation guidance를 비활성화하려면 `enabled = false`로 설정하세요. 다른 source(예:
-`AGENTS.md`)의 delegation instruction까지 제거하지는 않습니다.
+새 배치는 `execution_metadata`의 키에 정확한 작업 ID를 쓰고 각 값에 `model`과 `reasoning_effort`를 직접 넣습니다. 저장된 값 중 현재 호스트가 지원하는 조합을 사용하고 Claude Code는 위 예외를 따릅니다. 호출 형식은 [MCP 레퍼런스](../reference/mcp.ko.md)를 참고하세요. TAPL 기록은 루트가 담당하며 실행 전에 manifest의 선택을 확인합니다.
 
-유효 상세도가 `precise`이면(직접 지정하거나 Strict 모드의 `auto`로 결정되면) executable task의 lifecycle 전체에서 다음 canonical custom field로 결정을 기록합니다.
-
-- `Task Profile`: 선택한 profile(또는 match 없음)과 match 이유를 기록합니다.
-- `Task Characteristics`: independence, 필요한 context, risk, coordination cost,
-  parallel value를 기록합니다.
-- `Execution Decision`: root 또는 SubAgent, model/effort, rationale, profile/model
-  override를 기록합니다. task 설계 시, dispatch 전, decision이 바뀐 settlement 후에
-  생성하거나 갱신합니다.
-- `User Notes`: 조건부 field입니다. standard field에 없는 durable user-relevant fact만
-  간결한 category/content/impact entry로 기록합니다.
-
-`normal`·`minimal`의 일반 root 작업은 advisory filler를 생략할 수 있습니다. 모델 선택이나 profile override에는 `Task Profile`, 관련 `Task Characteristics`, `Execution Decision`에 model·effort·이유를 유지하고 override를 설명합니다. [작성 상세도](authoring-detail.ko.md)를 참고하세요.
-
-legacy `SubAgent Model`은 호환성을 위해 atomic dispatch에서 계속 기록하고 SubAgent가
-실행되지 않으면 생략합니다. 설정은 preference input이며 실제 runtime 지원, safety gate,
-기록된 decision이 최종 기준입니다.
+모든 작성 상세도에서 위임·모델 선택·재정의가 있을 때 [선택 메타데이터](../concepts/records.ko.md#위임할-작업의-선택-메타데이터)를 기록합니다. 일반적인 루트 작업은 생략할 수 있습니다. `enabled = false`로 바꾸면 TAPL에 저장한 상시 위임 요청이 철회됩니다. `AGENTS.md`에 별도로 작성한 지시는 그대로 적용됩니다.
 
 실행 작업은 사용자가 승인한 범위를 따릅니다. 명시적인 수정·테스트·구현·검증 요청은 해당 작업의 실행 승인으로 인정되지만, 조사만 요청한 경우 수정까지 승인한 것은 아닙니다. 적용되는 승인과 실행 상태를 기록하며 이미 받은 승인을 다시 묻지 않습니다.
 
 ## 읽기 전용 탐색
 
-범위가 정해진 읽기 전용 파일 탐색이나 조사는 계획 전후에 host SubAgent에 위임할 수
-있으며, 이를 위해 task, batch, `owned_paths`를 별도로 만들 필요는 없습니다. workflow
-mode 분류 전, 요청 자체로 충분하거나 이미 파악한 범위가 충분하면 scout를 생략합니다.
-알려진 대상의 확인 한 번이면 충분할 때는 root가 조회합니다. 저장소의 대상, dependency,
-검증 범위가 불명확하면 **자격을 충족하는 읽기 전용 SubAgent 하나**를 우선하며,
-중첩 helper는 허용하지 않습니다. root는 요청과 기존 context로 위임 여부를 판단하며,
-이를 결정하려고 전체 scout를 먼저 수행하지 않습니다.
-이 TAPL 지침은 setup이 완료되고 위임이 활성화된 경우에 적용됩니다.
-사용자 선호와 기존 strategy 및 profile을 따르며, Codex는 설정된 allowlist와
-현재 runtime catalog에 모두 있는 model/effort 조합만 선택합니다. Claude Code는 자체 허용 목록과 관찰한 Agent 기능을 확인하며 위에서 설명한 확인받은 상속·effort 미지정 의미를 적용합니다.
-setup이 pending이거나 위임이 비활성화되었거나 적절한 runtime candidate가 없으면
-root가 조회합니다.
+위임을 켰고 지원되는 모델을 선택할 수 있다면, 조사 범위를 정해 필요한 근거만 받는 것이 유리할 때 계획 전후로 읽기 전용 도우미를 쓸 수 있습니다. 간단한 확인은 루트가 직접 합니다. 읽기 전용 도우미에 TASK·배치·`owned_paths`를 만들 필요는 없습니다. 도우미가 다시 위임하지 않도록 합니다.
 
-helper에게는 요청, 읽기·검색 범위, 남은 조회 한도, 응답 분량 제한, 제약, 중단 조건만 전달하며,
-기본적으로 전체 대화 이력을 fork하지 않습니다. source, 설정, 테스트를 우선 살피고
-생성 파일, dependency, minified 파일의 대량 출력을 피합니다. `file:line` 근거,
-dependency, 필요한 검증, risk와 미확인 사항, 사용한 조회 횟수를 간결하게 보고합니다.
+도우미에게 질문, 범위, 제약과 종료 조건을 전달합니다. `파일:줄` 근거와 의존성, 확인하지 못한 위험을 간결하게 보고하도록 합니다. 조회 횟수를 고정하지 않고 충분한 근거를 얻으면 끝냅니다.
 
-요청 분류 전에는 **root와 helper를 합쳐 대상을 좁힌 local 읽기 전용 조회를 최대 3회**까지
-할 수 있습니다. root는 검색을 반복하지 않고 보고를 활용하며, 미해결 모순이나 필수 질문에만
-남은 조회 한도를 씁니다. 실패해도 한도는 복구되지 않으며, 사용량이 보고되지 않으면
-helper에게 배정한 한도를 모두 사용한 것으로 처리합니다. scout 중에는 root와 helper 모두
-수정, 테스트 실행, 외부 조사, history 검색, TAPL 상태 변경을 할 수 없습니다. helper는
-부수 효과가 있는 작업이나 workflow 기록 쓰기를 할 수 없으며, 최종 workflow mode 결정,
-계획 수립, scout 이후 TAPL 상태 쓰기는 root만 담당합니다. 분류 후 조사는 해당 source와
-history 규칙을 따릅니다. 저장되거나 실행 가능한 task에는 아래의 승인, dependency,
-소유 범위, dispatch, 정산 요건이 그대로 적용되며, scout는 실행 승인을 우회하지 않습니다.
-이는 새 설정이나 database field를 추가하지 않는 지침 정책이며, 지연 시간이나 전체 token
-사용량 절감을 보장하지 않습니다.
+분류 전에는 로컬 자료만 읽습니다. 수정·테스트·외부 조사·이력 검색·TAPL 기록은 분류 후 해당 규칙에 따라 진행합니다. 분류·계획·기록은 루트만 담당합니다. 도우미는 상태를 바꾸거나 실행 작업을 대신할 수 없습니다. 실행에는 승인과 배치 배정 규칙이 적용됩니다.
 
 ## 설정 확인과 변경
 
@@ -178,7 +134,7 @@ taplctl config set subagents.strategy balanced
 taplctl config set subagents.enabled false
 ```
 
-위임이 발생하지 않으면 적용된 설정의 `setup_complete`, `enabled`, 모델 허용 목록과 기록된 판단을 확인하세요. Codex에서는 [설치 범위](../getting-started/integrations.ko.md#연결-범위-선택)에 맞는 `tapl-subagents`가 스킬 목록에서 활성화되어 있는지 확인하세요. 업데이트 직후 목록에 없으면 Codex를 재시작하세요. TAPL은 DB의 실행 상태를 조율하며 실제 에이전트 시작과 종료는 호스트가 담당합니다.
+위임이 발생하지 않으면 적용된 설정의 `setup_complete`, `enabled`, 모델 허용 목록과 해당 작업에 기록된 선택이 있다면 그 내용을 확인하세요. Codex에서는 [설치 범위](../getting-started/integrations.ko.md#연결-범위-선택)에 맞는 `tapl-subagents`가 스킬 목록에서 활성화되어 있는지 확인하세요. 업데이트 직후 목록에 없으면 Codex를 재시작하세요. TAPL은 DB의 실행 상태를 조율하며 실제 에이전트 시작과 종료는 호스트가 담당합니다.
 
 ## 관련 페이지
 

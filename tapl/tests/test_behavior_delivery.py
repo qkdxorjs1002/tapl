@@ -8,7 +8,9 @@ from pathlib import Path
 from mcp import Client
 import pytest
 
-from taplctl import behavior, clients, config, config_editor, context, custom_behavior, db, hooks, mcp_server, prompt
+from taplctl import (
+    behavior, behavior_runtime, clients, config, config_editor, context, custom_behavior, db, hooks, mcp_server, prompt,
+)
 from taplctl.application import WorkflowApplication
 
 
@@ -26,6 +28,18 @@ def workspace(tmp_path):
 def select(root, profiles, delivery="adaptive"):
     value = config_editor._render_value(list(profiles))
     (root / ".tapl/config.toml").write_text(f'[behavior]\nprofiles = {value}\ndelivery = "{delivery}"\n')
+
+
+def assert_delta(previous, current, delta):
+    assert delta["previous_revision"] == previous.revision
+    assert delta["revision"] == current.revision
+    assert delta["expanded"] == list(current.expanded)
+    retained = dict(previous.modules)
+    for name in delta.get("removed", []):
+        retained.pop(name)
+    retained.update(delta["modules"])
+    assert retained == dict(current.modules)
+    assert delta.get("pair_rules", previous.pair_rules) == current.pair_rules
 
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
@@ -68,7 +82,9 @@ def test_default_and_live_selection_changes_reload_native_policy(workspace):
         async with Client(mcp_server.create_server(workspace_root=workspace)) as client:
             previous = (await client.call_tool("tapl_get_next", {})).structured_content
             assert previous["config"]["behavior"]["profiles"] == list(behavior.DEFAULT_PROFILES)
-            assert behavior._resource_text("ouroboros.short").strip() in previous["workflow_policy"]
+            for name in ("recovery", "monitoring", "ouroboros"):
+                assert behavior._resource_text(f"{name}.short").strip() not in previous["workflow_policy"]
+                assert behavior.profile_text(name).strip() not in previous["workflow_policy"]
             for profiles in (("completion",), ("clarification", "verification"), (), behavior.DEFAULT_PROFILES):
                 select(workspace, profiles)
                 current = (await client.call_tool("tapl_get_next", {
@@ -93,8 +109,9 @@ def test_selected_profile_text_and_version_changes_invalidate_retained_policy(wo
     select(workspace, ("verification",))
     app = WorkflowApplication(workspace)
     first = app.get_next()
-    read_text = behavior.profile_text
-    monkeypatch.setattr(behavior, "profile_text", lambda profile: read_text(profile) + "\nUpdated instruction evidence.")
+    read_text = behavior._resource_text
+    monkeypatch.setattr(behavior, "_resource_text", lambda name: read_text(name) + (
+        "\nUpdated instruction evidence." if name == "verification.short" else ""))
     changed = app.get_next(known_policy_revision=first["policy_revision"])
     assert not changed["policy_unchanged"]
     assert changed["policy_revision"] != first["policy_revision"]
@@ -149,12 +166,17 @@ def test_prompt_hook_delivers_short_current_selection_and_manual_context(workspa
             manual = context.format_context(context.build_context(conn, event="Manual", settings=settings))
     reminder = behavior.compose(profiles).guidance
     assert len(reminder.split()) < 180
-    assert reminder in result["message"] and reminder in manual
-    assert behavior.compose(profiles).revision in result["message"]
-    assert "supersedes earlier TAPL behavior-profile additions only" in result["message"]
+    # A fresh, tool-free turn only needs the bootstrap rule. Structured reads
+    # and the next concrete workflow still carry the exact current revision.
+    assert reminder not in result["message"] and reminder in manual
+    assert reminder in result["context"]["workflow_guidance"]
+    with clients.client_scope(host):
+        entry = app.get_next()
+    assert entry["config"]["behavior"]["revision"] == behavior.compose(profiles).revision
+    assert "supersedes earlier TAPL behavior-profile additions only" in manual
     assert "without `known_policy_revision`" in result["message"]
     if not profiles:
-        assert "Additional behavior instructions are disabled" in result["message"]
+        assert "Additional behavior instructions are disabled" in manual
     else:
         for profile in profiles:
             assert behavior.profile_text(profile).strip() not in result["message"]
@@ -223,6 +245,7 @@ def test_viewer_and_transport_do_not_receive_behavior_additions(workspace, monke
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
 def test_trusted_profiles_follow_live_content_without_hook_or_metadata_leaks(workspace, monkeypatch, host):
     monkeypatch.chdir(workspace)
+    select(workspace, behavior.PROFILE_IDS)
     personal = Path.home() / ".tapl/behavior.toml"
     personal.parent.mkdir(mode=0o700, exist_ok=True)
     personal.write_text('active="a"\n[profiles.a]\nmodules=["completion","monitoring"]\ninstructions="personal_note"')
@@ -284,7 +307,8 @@ def test_trusted_profiles_follow_live_content_without_hook_or_metadata_leaks(wor
 
 
 @pytest.mark.parametrize("delivery,profiles,refresh", [
-    ("adaptive", behavior.DEFAULT_PROFILES, True),
+    ("adaptive", behavior.DEFAULT_PROFILES, False),
+    ("adaptive", behavior.PROFILE_IDS, True),
     ("adaptive", ("monitoring",), False),
     ("full", behavior.DEFAULT_PROFILES, False),
     ("adaptive", (), False),
@@ -300,18 +324,19 @@ def test_same_mode_work_type_transition_refreshes_only_changed_variants(workspac
     after = app.get_next(known_policy_revision=before["policy_revision"])
     assert after["policy_unchanged"] is not refresh
     if refresh:
-        assert after["config"]["behavior"]["expanded"] == ["clarification", "ouroboros"]
+        assert after["config"]["behavior"]["expanded"] == []
         delta = update["behavior_update"]
         assert delta["previous_revision"] == before["config"]["behavior"]["revision"]
         assert delta["revision"] == after["config"]["behavior"]["revision"]
         assert delta["expanded"] == after["config"]["behavior"]["expanded"]
-        assert set(delta["modules"]) == {"clarification", "verification", "exploration", "ouroboros"}
+        assert set(delta["modules"]) == {"exploration"}
         assert all(body in after["workflow_policy"] for body in delta["modules"].values())
     assert "policy_refresh_required" not in app.summarize_run("Same type", work_type="planning")
 
 
 def test_split_then_same_mode_queue_activation_reloads_selected_variants(workspace):
     app = WorkflowApplication(workspace)
+    select(workspace, behavior.PROFILE_IDS)
     app.summarize_run("Split", work_type="mixed")
     update = app.split_run([
         {"key": "first", "summary": "Investigate", "work_type": "investigation", "workflow_mode": "standard"},
@@ -320,16 +345,17 @@ def test_split_then_same_mode_queue_activation_reloads_selected_variants(workspa
     assert update["behavior_update"]["expanded"] == ["exploration"]
     before = app.get_next()
     assert before["config"]["behavior"]["expanded"] == ["exploration"]
-    with (workspace / ".tapl/config.toml").open("w") as target:
+    with (workspace / ".tapl/config.toml").open("a") as target:
         target.write("[recall]\nenabled=false\n")
     first_id = update["active_run"]["id"]
     app.finish_run("Done", expected_run_id=first_id)
     archived = app.finish_archive("first", expected_run_id=first_id)
     assert archived["policy_refresh_required"]
-    assert app.get_next()["config"]["behavior"]["expanded"] == ["clarification", "ouroboros"]
+    assert app.get_next()["config"]["behavior"]["expanded"] == []
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])
 def test_type_change_receipt_replaces_modules_only_and_preserves_private_instructions(workspace, host):
+    select(workspace, behavior.PROFILE_IDS)
     personal = Path.home() / ".tapl/behavior.toml"
     personal.parent.mkdir(mode=0o700, exist_ok=True)
     personal.write_text('active="daily"\n[profiles.daily]\ninstructions="private_only_in_full_entry"')
@@ -351,9 +377,9 @@ def test_type_change_receipt_replaces_modules_only_and_preserves_private_instruc
             assert delta["previous_revision"] == before["config"]["behavior"]["revision"]
             assert delta["revision"] == after["config"]["behavior"]["revision"]
             assert "without known_policy_revision" in delta["guidance"]
-            modules = dict(behavior.compose().modules)
+            modules = dict(behavior.compose(behavior.PROFILE_IDS).modules)
             modules.update(delta["modules"])
-            assert modules == dict(behavior.compose(work_type="planning").modules)
+            assert modules == dict(behavior.compose(behavior.PROFILE_IDS, work_type="planning").modules)
             assert "private_only_in_full_entry" in after["workflow_policy"]
             assert len(json.dumps(receipt)) < len(json.dumps(after)) // 2
             strict = await call("tapl_summarize_run", summary="Strict", work_type="analysis", workflow_mode="strict")
@@ -398,8 +424,10 @@ def test_classification_delta_reconstructs_policy_and_does_not_copy_preferences(
 
             previous = await call("get_next")
             assert "only_in_full_policy" in previous["workflow_policy"]
-            old_modules = dict(behavior.compose().modules)
-            for mode, kind in [("fast", "answer"), ("standard", "analysis"), ("strict", "implementation")]:
+            instructions = ("only_in_full_policy",)
+            composition = behavior.compose(custom_instructions=instructions)
+            for mode, kind in [("fast", "answer"), ("standard", "analysis"), ("strict", "implementation"),
+                               ("strict", "planning"), ("strict", "implementation")]:
                 receipt = await call("summarize_run", summary="Inspect", work_type=kind, workflow_mode=mode,
                                      known_policy_revision=previous["policy_revision"])
                 assert "policy_refresh_required" not in receipt
@@ -411,16 +439,19 @@ def test_classification_delta_reconstructs_policy_and_does_not_copy_preferences(
                 for edit in reversed(patch["rules"]):
                     lines[edit["start"]:edit["stop"]] = edit["lines"]
                 text = "\n".join(lines)
-                delta = receipt["behavior_update"]
-                assert delta["previous_revision"] == previous["config"]["behavior"]["revision"]
-                for name, replacement in delta["modules"].items():
-                    text = text.replace(old_modules[name], replacement, 1)
-                    old_modules[name] = replacement
+                current = behavior.compose(work_type=kind, workflow_mode=mode, custom_instructions=instructions)
+                if current != composition:
+                    delta = receipt["behavior_update"]
+                    assert_delta(composition, current, delta)
+                    text = text.replace(composition.text, current.text, 1)
+                else:
+                    assert "behavior_update" not in receipt
+                composition = current
                 fresh = await call("get_next")
                 assert fresh["policy_revision"] == receipt["policy_revision"]
                 assert fresh["workflow_policy"] == text
                 assert fresh["authoring_policy"] == receipt["authoring_policy"]
-                assert fresh["config"]["behavior"]["revision"] == delta["revision"]
+                assert fresh["config"]["behavior"]["revision"] == current.revision
                 assert fresh["subagent_guidance"] == previous["subagent_guidance"]
                 assert len(json.dumps(receipt)) < len(json.dumps(fresh))
                 previous = fresh
@@ -458,11 +489,13 @@ def test_temporary_detail_tracks_draft_and_current_task_across_sessions(workspac
                 assert not response.is_error, response.content
                 return response.structured_content
 
-            await call("summarize_run", summary="Review", work_type="investigation", workflow_mode="standard")
+            await call("summarize_run", summary="Review", work_type="investigation", workflow_mode="strict")
             base = await call("get_next")
             draft = await call("apply_plan", title="Review", status="Draft", objective="Compare outcomes")
-            assert set(draft["behavior_update"]["modules"]) == {"clarification", "ouroboros"}
+            assert set(draft["behavior_update"]["modules"]) == {"ouroboros"}
             plan = await call("apply_plan", status="Finalized")
+            assert plan["behavior_update"]["removed"] == ["ouroboros"]
+            assert plan["behavior_update"]["modules"] == {}
             assert plan["behavior_update"]["revision"] == base["config"]["behavior"]["revision"]
             created = await call("create_task", task_id="TASK-001", title="Monitor", spec_id="PLAN-001",
                                  goal="Check", action="Wait", verification="Observe",
@@ -470,33 +503,87 @@ def test_temporary_detail_tracks_draft_and_current_task_across_sessions(workspac
             assert "behavior_update" not in created
             await call("approve_execution", source="explicit_user", prompt="Run")
             started = await call("start_task", task_id="TASK-001")
-            assert set(started["behavior_update"]["modules"]) == {"monitoring", "verification"}
+            assert set(started["behavior_update"]["modules"]) == {"monitoring"}
             assert started["state_summary"]["behavior_signals"] == ["external", "monitoring"]
             assert (await call("get_next"))["config"]["behavior"]["revision"] == started["behavior_update"]["revision"]
             assert "monitoring" not in (await call("get_next", session_id="other"))["config"]["behavior"]["expanded"]
             blocked = await call("block_task", task_id="TASK-001", blocker="Offline", next_action="Retry later")
-            assert blocked["behavior_update"]["expanded"] == ["exploration", "recovery"]
+            assert blocked["behavior_update"]["expanded"] == ["verification", "recovery"]
+            assert blocked["behavior_update"]["removed"] == ["monitoring"]
             assert (await call("get_next"))["config"]["behavior"]["revision"] == blocked["behavior_update"]["revision"]
 
     asyncio.run(exercise())
 
 
 def test_signal_boundaries_and_recovery():
-    from taplctl import behavior_runtime
-
     task = {"status": "In Progress", "role": "verify", "custom_fields": {
-        "Behavior Signals": ["comparison", "diagnosis", "monitoring", "external", "communication"],
+        "Behavior Signals": ["comparison", "diagnosis", "monitoring", "external", "communication", "correction"],
     }}
-    state = {"active_run": {"id": "one", "work_type": "investigation"}, "tasks": [task],
-             "coverage": {"review_input": True}}
+    state = {"active_run": {"id": "one", "work_type": "investigation"}, "tasks": [task]}
     signals = behavior_runtime.run_context(state)["signals"]
     assert behavior.expanded_profiles(work_type="investigation", signals=signals) == (
-        "intent-continuity", "clarification", "verification", "exploration", "recovery", "monitoring",
+        "intent-continuity", "clarification", "verification", "recovery", "monitoring",
     )
     assert behavior.expanded_profiles(("initiative",), signals=signals) == ()
     assert behavior.expanded_profiles(workflow_mode="fast", signals=signals) == ()
     assert behavior.expanded_profiles((), signals=signals) == ()
     assert behavior.compose(delivery="full", signals=signals) == behavior.compose(delivery="full")
     task["status"] = "Completed"
-    state["coverage"].clear()
     assert "signals" not in behavior_runtime.run_context(state)
+
+
+@pytest.mark.parametrize("mode", ["fast", "standard", "strict"])
+def test_dormant_preferences_survive_activation_and_removal_without_known_revision(workspace, mode):
+    profiles = ("recovery", "monitoring")
+    select(workspace, profiles)
+    personal = Path.home() / ".tapl/behavior.toml"
+    personal.parent.mkdir(mode=0o700, exist_ok=True)
+    personal.write_text('active="daily"\n[profiles.daily]\ninstructions="private_preference"')
+    settings = config.load(start=workspace)
+    base = {"workflow_mode": mode, "work_type": "implementation"}
+    waiting = {**base, "signals": ("monitoring",)}
+    diagnosing = {**base, "signals": ("diagnosis", "monitoring")}
+    blocked = {**base, "signals": ("blocked",)}
+    snapshots = [base, waiting, diagnosing, blocked, base]
+    previous, _ = behavior_runtime.render(settings, base)
+    assert previous.modules == () and not previous.pair_rules
+    assert previous.text.count(behavior._common_text().strip()) == 1
+    for before, after in zip(snapshots, snapshots[1:]):
+        current, info = behavior_runtime.render(settings, after)
+        assert info["profiles"] == list(profiles)
+        assert tuple(info["versions"]) == profiles
+        assert "private_preference" in current.text
+        assert bool(current.pair_rules) == (after == diagnosing)
+        assert len(current.modules) == (2 if after == diagnosing else int(after != base))
+        if mode == "fast":
+            assert not current.expanded
+        delta = behavior_runtime.detail_update(settings, before, after)
+        assert_delta(previous, current, delta)
+        assert "private_preference" not in json.dumps(delta)
+        assert "previous_revision" in delta["guidance"] and "without known_policy_revision" in delta["guidance"]
+        previous = current
+
+
+@pytest.mark.parametrize("mode", ["fast", "standard", "strict"])
+def test_monitoring_requires_an_active_task_and_recovery_requires_diagnosis_or_blockage(mode):
+    fields = {"Behavior Signals": ["monitoring", "external", "blocked", "unexpected"]}
+    task = {"status": "Pending", "custom_fields": fields}
+    state = {"active_run": {"id": "demo", "workflow_mode": mode, "work_type": "implementation"},
+             "tasks": [task], "plans": [{"status": "Draft", "custom_fields": fields}]}
+
+    def active():
+        context = behavior_runtime.run_context(state)
+        return set(dict(behavior.compose(workflow_mode=mode, signals=context.get("signals", ())).modules))
+
+    baseline = {"intent-continuity", "clarification", "verification"}
+    assert active() == (baseline | {"ouroboros"} if mode == "strict" else baseline)
+    state["plans"].clear()
+    task["status"] = "In Progress"
+    assert active() == baseline | {"monitoring"}
+    task["status"] = "Pending"
+    assert active() == baseline
+    task["status"] = "Blocked"
+    state["task_counts"] = {"Blocked": 1}
+    assert active() == baseline | {"recovery"}
+    state["active_run"]["result_summary"] = "Done"
+    assert active() == baseline

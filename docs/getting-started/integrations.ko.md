@@ -17,7 +17,7 @@ TAPL을 설치하고 내가 사용하는 코딩 클라이언트에 연결해 줘
 가이드를 읽고 내 OS와 셸, 선행 요구사항과 기존 설치를 확인해 줘.
 연결할 클라이언트와 범위를 이미 지정하지 않았다면 먼저 선택을 확인해 줘:
 클라이언트: Codex 또는 Claude Code. 범위: user(내 프로젝트 전체) 또는 repo(대상 저장소만).
-별도 릴리스를 지정하지 않았다면 공식 설치 방법과 해당 클라이언트에 문서화된 채널을 사용해 줘.
+다른 버전을 지정하지 않았다면 두 클라이언트 모두 공식 10.x 안정판을 사용해 줘.
 선택한 범위에 맞춰 taplctl install user 또는 taplctl install repo를 실행하되 Claude Code는 --client claude-code를 붙이고 Codex는 --client를 생략해 줘. 필요하면 플랫폼별 실행 파일 경로를 사용해 줘.
 기존 TAPL 설정, hook 모드, 워크플로 DB와 무관한 클라이언트 설정을 보존해 줘.
 taplctl --version과 taplctl doctor로 확인해 줘.
@@ -69,13 +69,13 @@ Codex MCP 설정은 TOML이며 Claude MCP 설정과 두 클라이언트의 hook 
 ```sh
 # taplctl formula의 Codex:
 taplctl install user --taplctl-command "$(brew --prefix taplctl)/libexec/bin/taplctl"
-# taplctl-pre formula의 Claude Code:
-taplctl install user --client claude-code --taplctl-command "$(brew --prefix taplctl-pre)/libexec/bin/taplctl"
+# taplctl formula의 Claude Code
+taplctl install user --client claude-code --taplctl-command "$(brew --prefix taplctl)/libexec/bin/taplctl"
 ```
 
 ### 독립 설치의 실행 파일 경로
 
-Linux의 공개 launcher는 심볼릭 링크일 수 있습니다. 실제 실행 경로로 companion 명령을 찾습니다. 클라이언트를 선택하고 저장소 범위는 `install user`를 `install repo`로 바꿉니다.
+TAPL 10.x는 독립 설치의 활성 가상환경에서 `tapl-mcp`와 `tapl-hook`을 찾습니다. 공개 `taplctl` 실행 경로는 다른 폴더에 있을 수 있습니다. Linux에서 설치 위치를 직접 지정하려면 아래처럼 실제 실행 파일 경로를 사용하세요. 저장소 범위는 `install user`를 `install repo`로 바꿉니다.
 
 ```sh
 # Codex:
@@ -84,7 +84,7 @@ taplctl install user --taplctl-command "$(realpath "$(command -v taplctl)")"
 taplctl install user --client claude-code --taplctl-command "$(realpath "$(command -v taplctl)")"
 ```
 
-Windows는 PowerShell에서 설치 메타데이터의 활성 가상환경을 읽습니다.
+Windows에서 설치 경로를 직접 지정하려면 PowerShell로 활성 가상환경을 확인합니다.
 
 ```powershell
 $taplRoot = if ($env:TAPL_INSTALL_ROOT) { $env:TAPL_INSTALL_ROOT } else { Join-Path $env:LOCALAPPDATA "tapl" }
@@ -119,7 +119,9 @@ Codex가 문맥을 압축하면 TAPL은 `PostCompact` 이벤트를 기록합니�
 
 Codex에서 사용자가 실행 중인 대화를 중지했을 때 [빈 RUN을 정리](../concepts/workflow.ko.md#interrupt-cleanup)하려면 업데이트 후 `/hooks`에서 `Interrupt`가 등록되어 있는지 확인하고 새 훅을 검토해 신뢰하세요. `Interrupt`는 같은 세션의 `UserPromptSubmit`에 대응하는 턴 ID가 필요합니다.
 
-TAPL은 전체 MCP 정책과 짧은 프롬프트 hook 안내로 선택한 행동 지시를 추가합니다. `behavior.profiles`의 기본값은 우로보로스를 포함한 10개 전체이며, [설정](../guides/configuration.ko.md#행동-지시-프로필)에서 부분 선택이나 `[]`를 지정할 수 있습니다. 기존 단일 프로필 설정도 읽을 수 있습니다. 호스트 권한과 TAPL 승인 규칙은 계속 적용됩니다.
+[선택한 행동 프로필](../guides/configuration.ko.md#행동-지시-프로필)은 전체 MCP 정책으로 전달합니다. 기본 6개를 적응형으로 사용하면 일반 요청에는 3개가 적용됩니다. 훅은 짧게 안내합니다. 호스트 권한과 TAPL 승인 규칙은 계속 적용됩니다.
+
+관리되는 `PreToolUse` 훅은 이제 조회를 포함한 모든 도구 호출을 관찰해 [도구 없이 끝난 답변](../concepts/workflow.ko.md#direct-answers)을 구분합니다. 쓰기 검사는 영구 변경으로 분류한 호출에만 적용합니다. 업그레이드 후 클라이언트를 다시 시작하고 훅 변경에 따른 신뢰 요청을 검토하세요.
 
 Codex는 `apply_patch`와 쓰기로 분류된 셸 명령처럼 훅과 일치하는 호출에서 영구 변경을 검사합니다. `exec_command`는 훅에 `Bash`로 전달됩니다. Code Mode의 강제 적용 범위는 실제 호출 경로와 호스트가 전달하는 훅에 따라 달라집니다. [Codex 훅 적용 범위](https://learn.chatgpt.com/docs/hooks#tool-coverage)
 
@@ -136,6 +138,8 @@ Codex는 `apply_patch`와 쓰기로 분류된 셸 명령처럼 훅과 일치하�
 ## 자동 갱신
 
 [공유 데몬](../reference/mcp.ko.md#shared-daemon)이 클라이언트별 Agent 작업 영역을 처음 열 때와 hook 진입 시 현재 클라이언트가 기존에 설치한 범위의 버전과 배포 템플릿 fingerprint를 검사합니다. Hook 모드를 보존하고 누락된 키는 비워 두며 알려진 구형 관리 키를 정리합니다. Codex 갱신은 오래된 TAPL MCP `cwd` 재정의도 제거해 서버가 세션 작업 폴더를 사용하게 합니다.
+
+10.x 독립 설치 업데이터는 새 런타임을 사용해 연결된 사용자 범위와 현재 작업 폴더의 MCP·훅 실행 경로를 갱신합니다. 3.7.0에서 처음 업데이트할 때는 클라이언트를 재시작하기 전에 연결된 작업 폴더에서 `taplctl doctor`를 실행하세요. 해당 설치에 연결된 두 클라이언트의 경로를 갱신합니다. 다른 설치 경로나 별도로 지정한 실행 경로는 유지합니다. [업데이트 절차](installation.ko.md#업데이트)를 참고하세요.
 
 사용자 `~/.tapl` 또는 저장소 `.tapl` 안에서 클라이언트마다 별도 설치 표식을 사용합니다.
 

@@ -133,19 +133,14 @@ await call("tapl_merge_memory_cues", {
 `source_checked=true`, 구체적인 `usage`가 필요합니다. 단순 노출은 사용이 아닙니다.
 기억 인자를 생략해도 완료와 보관에 원래 RUN의 `expected_run_id`를 지정합니다.
 
-회상이 활성화된 run은 완료할 때 기억을 검토합니다. 후보를 전달하면 `capture` 결정으로
-간주합니다. 남길 교훈이 없다면 `memory_review={"decision":"skip",
-"reason":"완료 기록 외에 재사용할 교훈이 없음"}`을 전달합니다. skip에는 비어 있지 않은
-240자 이하 사유가 필요합니다. 후보와 결정을 모두 생략하면 `review_required`가 남습니다.
-작업 완료가 기억 저장 성공을 의미하지는 않습니다.
+재사용할 교훈이 없으면 `memory_candidates`와 `memory_review`를 모두 생략합니다. TAPL은 제출한 `memory_uses`를 검증합니다. 미해결 오류나 앞서 내린 저장 결정이 없으면 `decision="skip"`과 `status="ok"`를 자동 기록합니다. 이 경우 생략 사유는 필요 없습니다.
+
+후보를 제출하면 `capture`로 간주합니다. 명시적으로 `capture`를 선택하고 저장된 후보가 없으면 `review_required`가 유지됩니다. 인자를 생략해도 실패한 항목은 사라지지 않습니다. 해결하지 못한 오류를 확인하고 넘어가려면 `memory_review={"decision":"skip","reason":"재시도 후에도 원본 기록을 찾지 못함"}`처럼 실제 사유를 240자 이내로 적습니다.
 
 사용자에게 보여 줄 최종 결과는 기억 처리보다 먼저 저장되므로 기억 오류가 완료 기록을
 되돌리지 않습니다. 간결한 응답도 `active_run`만 추출하지 말고 `recall`, `memory`를
-포함한 전체 내용을 확인합니다. `tapl_finish_run` → 응답의 기억 처리 결과·다음 행동 확인
-→ `tapl_finish_archive` 순서로 실행합니다. 반환된 권고를 재사용하며, 필요한 상세 정보가
-없거나 응답 오류·잘림, 컨텍스트 유실, 외부 상태 변경 가능성이 있을 때만 status/next를
-추가 조회합니다.
-status와 next-action의 `memory_review`에는 `status`, `decision`, `capture_count`,
+포함한 전체 내용을 확인합니다. `tapl_finish_run`의 결과를 확인한 뒤 `tapl_finish_archive`로 보관합니다. 완료한 비분할 Lightweight RUN은 연결된 `Stop` 훅이 보관할 수 있습니다. 필요한 상세 정보가 없거나 응답 오류·잘림, 컨텍스트 유실, 외부 상태 변경 가능성이 있을 때만 추가 조회합니다.
+상태와 다음 행동 응답의 `memory_review`에는 `status`, `decision`, `capture_count`,
 `pending_errors`가 담깁니다. 결정과 미해결 오류는 기존 run 이벤트에 남아 재시도와
 프로세스 재시작 후에도 유지됩니다. 실패한 후보를 수정해 같은 run/slot으로 한 번
 재시도하거나 사유와 함께 명시적으로 skip합니다. 성공한 slot을 다시 보내거나 잘못된

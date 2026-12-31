@@ -66,6 +66,24 @@ WorkType = Literal["answer", "investigation", "analysis", "planning", "implement
 WorkflowMode = Literal["fast", "standard", "strict"]
 
 
+class DispatchSelection(BaseModel):
+    """One task's host selection. Preserve optional profile and decision fields."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model: str = Field(
+        min_length=1,
+        description="Exact saved model ID supported by the live host. Claude Code also accepts explicit inherit.",
+    )
+    reasoning_effort: str = Field(
+        default="",
+        description=(
+            "Required for Codex. Use one saved, live-supported effort for this model. "
+            "Omit only for a Claude Code selection with no effort."
+        ),
+    )
+
+
 class ViewerBundle(BaseModel):
     ok: Literal[True]
     protocol: Literal[1]
@@ -87,7 +105,7 @@ class MemoryCandidate(BaseModel):
 class MemoryReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    decision: Literal["capture", "skip"] = Field(description="Candidates imply capture. Choose skip when no eligible lesson remains or to acknowledge an abandoned failure.")
+    decision: Literal["capture", "skip"] = Field(description="Candidates imply capture. Omit this review for an ordinary finish. Explicit skip acknowledges unresolved failures.")
     reason: str | None = Field(default=None, min_length=1, max_length=240, description="Concise reason, required for skip; never include secrets.")
 
 
@@ -154,7 +172,10 @@ class SplitRunRequest(BaseModel):
     )
 
 
-RequirementId = Annotated[str, Field(pattern=r"^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$")]
+RequirementId = Annotated[str, Field(
+    pattern=r"^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
+    description="Plan-scoped criterion ID beginning with REQ-, e.g. REQ-001.",
+)]
 RequirementText = Annotated[str, Field(max_length=1500, pattern=r"\S")]
 
 

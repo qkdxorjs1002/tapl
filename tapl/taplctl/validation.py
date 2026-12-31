@@ -57,7 +57,6 @@ def validate_workflow_state(
     issues.extend(validate_plan_content(plans))
     if run.get("workflow_mode") == "strict":
         issues.extend(validate_strict_plan_evidence(plans, tasks))
-    issues.extend(validate_task_granularity(plans, tasks, authoring_detail=authoring_detail))
     issues.extend(validate_task_content(tasks))
     issues.extend(validate_task_planning_contract(tasks))
     issues.extend(validate_advisory_selection_context(tasks))
@@ -191,39 +190,6 @@ def validate_plan_detail(
             )
         ]
     return []
-
-
-def validate_task_granularity(
-    plans: list[dict[str, Any]],
-    tasks: list[dict[str, Any]],
-    *,
-    authoring_detail: str = config.DEFAULT_AUTHORING_DETAIL,
-) -> list[dict[str, Any]]:
-    authoring_detail = config.resolve_authoring_detail(authoring_detail)
-    if authoring_detail != "precise":
-        return []
-    # A mode increase must not require repartitioning already-settled history.
-    if tasks and all(task_status(task) in db.TERMINAL_TASK_STATUSES for task in tasks):
-        return []
-    task_count = len([task for task in tasks if task_status(task) != "Skipped"])
-    if task_count == 0:
-        return []
-
-    plan_count = len(plans)
-    target = max(2, plan_count * 2)
-    severity = "error" if task_count <= 1 else "warning"
-
-    if task_count >= target:
-        return []
-
-    return [
-        issue(
-            severity,
-            "task_granularity_too_coarse",
-            f"The granular task policy has {task_count} task(s) for {plan_count} plan item(s).",
-            task_granularity_remediation(),
-        )
-    ]
 
 
 def validate_strict_plan_evidence(
@@ -379,7 +345,8 @@ def validate_task_planning_contract(tasks: list[dict[str, Any]]) -> list[dict[st
             for task in members
             if task_status(task) in EXECUTABLE_STATUSES
         ]
-        if len(executable_members) == 1:
+        # A running batch normally has one member left just before settlement.
+        if len(executable_members) == 1 and task_status(executable_members[0]) == "Pending":
             issues.append(
                 issue(
                     "warning",
@@ -976,10 +943,6 @@ def task_granularity_guidance(*, authoring_detail: str = config.DEFAULT_AUTHORIN
 
 def execution_approval_validation_guidance() -> str:
     return "Missing execution approval is always a validation error; use `tapl_approve_execution`."
-
-
-def task_granularity_remediation() -> str:
-    return tapl_prompt.task_granularity_remediation()
 
 
 def format_issues(result: dict[str, Any], *, max_items: int = 6) -> str:

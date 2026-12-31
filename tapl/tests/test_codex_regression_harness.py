@@ -595,11 +595,13 @@ def test_refresh_audit_catches_omitted_or_cached_reload_except_on_return_to_idle
 
 
 def test_delivery_snapshot_checks_changed_modules_without_exporting_their_bodies(workspace):
+    with (workspace / ".tapl/config.toml").open("a") as target:
+        target.write("[behavior]\nprofiles=" + json.dumps(harness.BEHAVIOR_ARMS["adaptive"]) + "\n")
     app = harness.WorkflowApplication(workspace, session_id="demo-thread")
-    app.summarize_run("Intake", work_type="mixed")
+    app.summarize_run("Intake", work_type="mixed", workflow_mode="strict")
     entry = app.get_next()
     events = [{"type": "thread.started", "thread_id": "demo-thread"}, call("tapl_get_next", result=entry)]
-    change = app.summarize_run("Plan", work_type="planning")
+    change = app.summarize_run("Plan", work_type="planning", workflow_mode="strict")
     change["state_summary"] = app.get_next_actions()["state_summary"]
     events.append(call("tapl_summarize_run", result=change))
     result = {
@@ -614,7 +616,19 @@ def test_delivery_snapshot_checks_changed_modules_without_exporting_their_bodies
     verified = sample()
     first, update = verified["snapshots"]
     assert verified["delivered"] and update["previous_revision"] == first["revision"]
-    assert update["characters"] == sum(map(len, change["behavior_update"]["modules"].values()))
+    delta = change["behavior_update"]
+    assert update["characters"] == sum(map(len, delta["modules"].values())) + len(delta["pair_rules"])
+    removal = app.summarize_run("Return", work_type="mixed", workflow_mode="strict")
+    removal["state_summary"] = app.get_next_actions()["state_summary"]
+    events.append(call("tapl_summarize_run", result=removal))
+    assert removal["behavior_update"]["removed"] == ["ouroboros"]
+    assert sample()["delivered"]
+    removal["behavior_update"].pop("removed")
+    assert not sample()["delivered"]
+    events.pop()
+    original_rules = delta.pop("pair_rules")
+    assert not sample()["delivered"]
+    delta["pair_rules"] = original_rules
     assert "modules" not in json.dumps(verified)
     change["behavior_update"]["modules"]["verification"] = "not the expected body"
     assert not sample()["delivered"]

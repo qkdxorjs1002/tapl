@@ -56,7 +56,7 @@ def _managed(conn: sqlite3.Connection, run: sqlite3.Row) -> bool:
     if is_held(conn, run) or _event(conn, run, _BINDING) is not None:
         return True
     return conn.execute(
-        "SELECT 1 FROM events WHERE session_id=? AND (event_type='UserPromptSubmit' "
+        "SELECT 1 FROM events WHERE session_id=? AND (event_type IN ('UserPromptSubmit','direct_answer_handled') "
         "OR (event_type=? AND mode=?)) LIMIT 1", (run["session_id"], _LEGACY_TURN, _MODE),
     ).fetchone() is not None
 
@@ -99,6 +99,11 @@ def confirmation_state(conn: sqlite3.Connection) -> dict[str, str] | None:
     if run is None or run["request_summary"] == storage_core.DEFAULT_REQUEST_SUMMARY:
         return None
     latest = storage_core.latest_approval(conn, run_id=run["id"])
+    if (run["record_mode"] == "lightweight" and not latest
+            and not conn.execute("SELECT 1 FROM items WHERE run_id=? AND kind IN ('plan','task') LIMIT 1",
+                                 (run["id"],)).fetchone()):
+        # No execution is proposed. A real plan promotes record_mode and restores its gate.
+        return None
     if effective(conn, run, latest):
         return None
     scope = _scope(conn, run)

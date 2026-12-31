@@ -16,13 +16,9 @@
   "default_profiles": [
     "intent-continuity",
     "clarification",
-    "completion",
     "verification",
-    "exploration",
-    "initiative",
     "recovery",
     "monitoring",
-    "communication",
     "ouroboros"
   ],
   "legacy_migration": {

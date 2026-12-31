@@ -355,9 +355,9 @@ class WorkflowApplication:
                 actions.insert(0, {
                     "name": "review-settings-upgrade",
                     "reason": (
-                        "On the first concrete request, ask once via the host question tool about settings_upgrade. "
-                        "Explain the added review and offer follow (inherit future defaults), add (pin the old "
-                        "selection plus this feature), or keep (pin the old selection). Do not repeat a pending "
+                        "At workflow entry, ask once via the host question tool about settings_upgrade. "
+                        "Explain settings_upgrade.message. Offer follow (six defaults and future changes), "
+                        "add (pin ten), or keep (pin the original nine). Do not repeat a pending "
                         "question or block unrelated work. Only after an explicit answer call tapl_save_settings "
                         'with values={"$upgrade": "follow" | "add" | "keep"}, expected_revision from settings_upgrade '
                         "and session_id. Silence is not consent. On conflict reload and review what changed. "
@@ -714,7 +714,9 @@ class WorkflowApplication:
             db.update_active_run_summary(conn, result_summary=result, commit=False)
             coverage = db.status_payload(conn, decision_only=True).get("coverage")
             if enabled:
-                checkpoint = memory_store.require_review(conn, run_id, candidates=memory_candidates, uses=memory_uses)
+                checkpoint = memory_store.require_review(
+                    conn, run_id, candidates=memory_candidates, uses=memory_uses, review=memory_review,
+                )
             conn.commit()  # Result and pending review become visible together.
             run = conn.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
             payload = {"ok": True, "active_run": db.workflow_run_to_dict(run)}
@@ -758,23 +760,29 @@ class WorkflowApplication:
                 raise WorkflowApplicationError(_validation_message(input_check))
             existing = db.get_active_plan(conn, plan_id)
             data = requirements.prepare_plan(conn, existing, values, source)
-            item = db.upsert_plan(
-                conn, commit=False,
-                plan_id=plan_id,
-                title=self._field(existing, "title", values.get("title", UNSET), "Plan"),
-                status=self._field(existing, "status", values.get("status", UNSET), "Draft"),
-                summary=self._field(existing, "summary", values.get("summary", UNSET)),
-                objective=self._field(existing, "objective", values.get("objective", UNSET)),
-                requirements_trace=self._field(existing, "requirements_trace", values.get("requirements_trace", UNSET)),
-                selected_approach=self._field(existing, "selected_approach", values.get("selected_approach", UNSET)),
-                affected_files=self._field(existing, "affected_files", values.get("affected_files", UNSET)),
-                execution_order=self._field(existing, "execution_order", values.get("execution_order", UNSET)),
-                risks=self._field(existing, "risks", values.get("risks", UNSET)),
-                validation=self._field(existing, "validation", values.get("validation", UNSET)),
-                approval_needs=self._field(existing, "approval_needs", values.get("approval_needs", UNSET)),
-                notes=self._field(existing, "notes", values.get("notes", UNSET)),
-                custom_fields=None if values.get("custom_fields", UNSET) is UNSET else values["custom_fields"],
-            )
+            # Legacy acknowledgements update only their optional history. Replaying
+            # a change must not rewrite the plan, its timestamps or its search index.
+            kind = (values.get("change") or {}).get("kind")
+            if existing is not None and (not values or kind in ("inquiry", "confirm")):
+                item = conn.execute("SELECT * FROM items WHERE id=?", (existing["id"],)).fetchone()
+            else:
+                item = db.upsert_plan(
+                    conn, commit=False,
+                    plan_id=plan_id,
+                    title=self._field(existing, "title", values.get("title", UNSET), "Plan"),
+                    status=self._field(existing, "status", values.get("status", UNSET), "Draft"),
+                    summary=self._field(existing, "summary", values.get("summary", UNSET)),
+                    objective=self._field(existing, "objective", values.get("objective", UNSET)),
+                    requirements_trace=self._field(existing, "requirements_trace", values.get("requirements_trace", UNSET)),
+                    selected_approach=self._field(existing, "selected_approach", values.get("selected_approach", UNSET)),
+                    affected_files=self._field(existing, "affected_files", values.get("affected_files", UNSET)),
+                    execution_order=self._field(existing, "execution_order", values.get("execution_order", UNSET)),
+                    risks=self._field(existing, "risks", values.get("risks", UNSET)),
+                    validation=self._field(existing, "validation", values.get("validation", UNSET)),
+                    approval_needs=self._field(existing, "approval_needs", values.get("approval_needs", UNSET)),
+                    notes=self._field(existing, "notes", values.get("notes", UNSET)),
+                    custom_fields=None if values.get("custom_fields", UNSET) is UNSET else values["custom_fields"],
+                )
             if data is not None:
                 requirements.save(conn, item["id"], data)
             state = db.status_payload(conn, decision_only=True)

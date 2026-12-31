@@ -1,8 +1,11 @@
 """End-to-end invariants for tasks under a host-managed execution approval."""
 
-import pytest
+import asyncio
 
-from taplctl import context, db, hooks, validation
+import pytest
+from mcp import Client
+
+from taplctl import context, db, hooks, mcp_server, validation
 from taplctl.application import WorkflowApplication, WorkflowApplicationError
 
 A, B, C = "TASK-001", "TASK-002", "TASK-003"
@@ -91,6 +94,40 @@ def test_dispatch_requires_exclusive_paths(app, paths):
     with pytest.raises(INVALID):
         create(app, B, paths=paths)
         app.dispatch_tasks([B, C], execution_metadata=MODELS)
+
+
+def test_mcp_dispatch_checks_selection_and_keeps_optional_fields_and_retries(app, tmp_path):
+    approve(app)
+    create(app, B, paths=["src"])
+    create(app, C, paths=["tests"])
+
+    async def exercise():
+        async with Client(mcp_server.create_server(workspace_root=tmp_path)) as client:
+            args = dict(session_id="test", task_ids=[B, C], batch_id="stable")
+            for invalid in ({"execution_decision": MODELS[B]}, {"model": "model-A"},
+                            {"model": "model-A", "reasoning_effort": "low"}):
+                response = await client.call_tool(
+                    "tapl_dispatch_tasks", {**args, "execution_metadata": {**MODELS, B: invalid}},
+                )
+                assert response.is_error
+                assert not app.get_status()["active_batches"]
+
+            metadata = {key: dict(value, profile="bounded", model_reason="Fits this task")
+                        for key, value in MODELS.items()}
+            result = await client.call_tool("tapl_dispatch_tasks", {**args, "execution_metadata": metadata})
+            assert not result.is_error
+            executions = result.structured_content["executions"]
+            assert {entry["task_id"] for entry in executions} == {B, C}
+            for entry in executions:
+                fields = entry["custom_fields"]
+                assert fields["SubAgent Model"] == "model-A (high)"
+                assert fields["Execution Decision"]["model_reason"] == "Fits this task"
+                assert fields["Task Profile"]["name"] == "bounded"
+            retry = await client.call_tool("tapl_dispatch_tasks", args)
+            assert not retry.is_error
+            assert retry.structured_content["executions"] == executions
+
+    asyncio.run(exercise())
 
 
 def test_dispatch_requires_current_selection_and_execution(app):
@@ -252,7 +289,8 @@ def test_stop_waits_for_memory_review_without_archive(app, mode):
         create(app, key)
         app.start_task(key)
         complete(app, key)
-    run_id = app.finish_run("Finished", expected_run_id=app.get_status()['active_run']['id'])["active_run"]["id"]
+    run_id = app.get_status()["active_run"]["id"]
+    app.finish_run("Finished", expected_run_id=run_id, memory_review={"decision": "capture"})
     assert app.get_next_actions()["recommendations"][0]["name"] == "review-memory"
     with app._connection() as conn:
         stop = hooks.handle_event(conn, event="Stop", mode=mode, tool=None, payload={}, tapl_settings=app._settings())

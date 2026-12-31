@@ -178,7 +178,7 @@ def examples(repeats, comparison="ouroboros"):
     for n in range(1, repeats + 1):
         for condition in BEHAVIOR_CONDITIONS:
             for arm in BEHAVIOR_COMPARISONS[comparison]:
-                mode, kind = {"handoff": ("standard", "planning"), "edit": ("fast", "implementation"),
+                mode, kind = {"handoff": ("strict", "planning"), "edit": ("fast", "implementation"),
                               "batch_recovery": ("strict", "implementation")}[condition]
                 snapshot, _, _ = behavior_snapshot(arm, mode, kind)
                 reviews = []

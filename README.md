@@ -28,7 +28,8 @@ and recoverable when the conversation ends.
 - **Search previous work.** Full-text search is included; semantic search is optional.
 - **Recall relevant experience.** Short memory cues point back to earlier work when it becomes useful.
 - **Coordinate parallel tasks.** Track dependencies and exclusive file ownership while the host manages the agents.
-- **Choose agent behavior.** Combine ten [behavior profiles](docs/guides/configuration.md#behavior-instruction-profiles), including Ouroboros planning review; all are selected by default.
+- **Keep simple answers private.** For a [matched tool-free reply](docs/concepts/workflow.md#direct-answers), TAPL records completion and time without saving either message.
+- **Choose agent behavior.** Six of ten [behavior profiles](docs/guides/configuration.md#behavior-instruction-profiles) are selected by default. Recovery, monitoring and planning review appear when needed.
 
 <a id="associative-memory"></a>
 
@@ -127,6 +128,8 @@ preserve the evidence, and leave a result the next session can use.
 
 ## Quick start
 
+**We recommend 10.x** for both clients. See [upgrade and 3.x compatibility options](docs/getting-started/installation.md#release-lines).
+
 <a id="agent-install"></a>
 
 ### Ask your agent to install TAPL
@@ -140,7 +143,7 @@ Installation guide: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-
 Connection guide: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-started/integrations.md
 
 Read the guides, identify the current host, detect my OS and shell, and check prerequisites and any existing installation. Ask which host to connect only if it cannot be identified.
-Use the official installation method for my OS. Unless I specify another channel, use the latest stable release for both clients with the standalone Linux installer. On Homebrew or Windows, use stable for Codex and the newest published release for Claude Code (taplctl-pre or -Pre, respectively).
+Use the official installer for my OS and the current stable 10.x release for either client unless I specify another version.
 Before connecting, confirm my preferred scope unless I already specified it: user (all projects for this host) or repo (only the target repository).
 Run taplctl install user or taplctl install repo for the chosen scope. For Claude Code, add --client claude-code and follow the linked Claude Code guide; Codex is the command default. Use the guide's platform-specific executable path when needed.
 Preserve existing TAPL settings, hook mode, workflow databases, and unrelated settings for both hosts.
@@ -153,22 +156,12 @@ for other platforms and release channels.
 
 ### Install with commands
 
-On macOS with Homebrew, add the tap, then choose **one** formula for your host:
+On macOS, use the stable Homebrew formula for either client.
 
 ```sh
 brew tap qkdxorjs1002/tap
-```
-
-```sh
-# Codex: stable channel
 brew trust --formula qkdxorjs1002/tap/taplctl
 brew install taplctl
-```
-
-```sh
-# Claude Code: latest published channel
-brew trust --formula qkdxorjs1002/tap/taplctl-pre
-brew install taplctl-pre
 ```
 
 <a id="connection-scope"></a>
@@ -200,8 +193,7 @@ You do not need to repeat the chosen client’s installation command after
 updates. Uninstalled scopes stay disabled, and a missing repo config continues
 to inherit user settings. Restart the affected host when changed settings need reloading.
 
-During work, TAPL reports planning, execution, and verification with concise
-PLAN/TASK notices alongside the RUN classification.
+The agent reports key decisions and blockers. The Viewer shows the full workflow.
 
 Using Linux, Windows, or another release channel? Choose an option below and
 follow the [agent connection guide](docs/getting-started/integrations.md).
@@ -216,7 +208,7 @@ confirms the scope before connecting. See the [platform-specific commands](docs/
 | Platform / channel | Install option | Details |
 | --- | --- | --- |
 | Homebrew · stable | `taplctl` | [Full-text and semantic search on supported platforms](docs/getting-started/installation.md) |
-| Homebrew · newest published release | `taplctl-pre` | [Channel selection](docs/getting-started/installation.md) |
+| Homebrew · includes prereleases | `taplctl-pre` | [Channel selection](docs/getting-started/installation.md) |
 | Linux · stable by default | Standalone shell installer | [Setup and paths](docs/getting-started/installation.md#linux) |
 | Windows 10 / 11 | PowerShell / CMD scripts | [Setup and paths](docs/getting-started/installation.md) |
 
@@ -224,10 +216,7 @@ On supported systems, the installer prepares local search dependencies and verif
 [channel and semantic options](docs/getting-started/installation.md).
 
 Install only one Homebrew formula at a time; they share the same executables.
-The Linux standalone installer defaults to the latest stable release for both clients.
-On Windows, use `-Pre` for Claude Code. See the guide for
-[requirements](docs/getting-started/installation.md), [updates](docs/getting-started/installation.md), and
-[troubleshooting](docs/guides/troubleshooting.md).
+See [requirements and updates](docs/getting-started/installation.md) and [troubleshooting](docs/guides/troubleshooting.md).
 
 ## Open the viewer
 
@@ -252,7 +241,7 @@ RUN ID exactly to confirm. RUNs with records are force-archived with their depen
 work; truly empty RUNs are deleted without an archive. Cancellation changes nothing.
 See [RUN discard behavior](docs/guides/viewer.md) for scope and execution details.
 
-An agent's RUN notice links to the local Viewer when it is ready. If no workspace
+The agent can share a link to the local Viewer when useful. If no workspace
 is selected, the Viewer asks for an initialized workspace folder.
 
 For login services, reverse proxies, and the optional VS Code viewer, see

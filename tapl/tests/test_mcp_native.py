@@ -160,6 +160,18 @@ def test_mcp_exposes_native_application_tools() -> None:
         "action",
         "verification",
     }
+    plan = by_name["tapl_apply_plan"]
+    assert "Finalized" in plan.description
+    criterion_id = plan.input_schema["$defs"]["Requirement"]["properties"]["id"]
+    assert "REQ-001" in criterion_id["description"]
+    assert criterion_id["pattern"].startswith("^REQ-")
+    dispatch = by_name["tapl_dispatch_tasks"].input_schema
+    metadata = dispatch["properties"]["execution_metadata"]
+    assert all(key in metadata["description"] for key in ("task_id", "model", "reasoning_effort"))
+    selection = dispatch["$defs"]["DispatchSelection"]
+    assert selection["required"] == ["model"]
+    assert selection["additionalProperties"] is True
+    assert "Required for Codex" in selection["properties"]["reasoning_effort"]["description"]
     split_schema = by_name["tapl_split_run"].input_schema
     assert split_schema["required"] == ["requests"]
     assert split_schema["properties"]["requests"]["minItems"] == 2

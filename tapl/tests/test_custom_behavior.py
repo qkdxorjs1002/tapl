@@ -79,6 +79,19 @@ def test_personal_then_approved_intersection_and_disabled_invariant():
     assert selection().profiles == selection().instructions == ()
 
 
+def test_custom_modules_cannot_enable_optional_profiles_in_the_default_selection():
+    write(Path.home(), PERSONAL)
+    write(Path.cwd(), REPOSITORY)
+    assert custom.resolve(Path.cwd(), behavior.DEFAULT_PROFILES).profiles == ("verification",)
+    assert confirm() == 0
+    result = custom.resolve(Path.cwd(), behavior.DEFAULT_PROFILES)
+    assert result.profiles == ("verification",)
+    assert result.instructions == ("  개인 지침  ", "team note")
+    write(Path.home(), 'active="daily"\n[profiles.daily]\nmodules=["initiative"]\ninstructions="inactive"')
+    result = custom.resolve(Path.cwd(), behavior.DEFAULT_PROFILES)
+    assert result.profiles == result.instructions == ()
+
+
 def test_repo_cannot_authorize_itself_or_affect_policy_without_approval():
     write(Path.cwd(), REPOSITORY)
     trust = Path.cwd() / ".tapl" / "behavior-approvals" / approval_path(Path.cwd()).name

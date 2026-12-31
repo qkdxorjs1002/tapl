@@ -8,14 +8,9 @@ import pytest
 from taplctl import behavior
 
 
-EXPANSIONS = {
-    "answer": {"communication"},
-    "investigation": {"exploration"},
-    "analysis": {"exploration", "verification"},
-    "planning": {"clarification", "ouroboros"},
-    "implementation": {"completion", "verification"},
-    "mixed": {"completion", "verification"},
-}
+KINDS = ("answer", "investigation", "analysis", "planning", "implementation", "mixed")
+CORE = ("intent-continuity", "clarification", "verification")
+CONDITIONAL = {"recovery", "monitoring", "ouroboros"}
 PAIRS = {
     ("clarification", "initiative"),
     ("completion", "verification"),
@@ -25,12 +20,12 @@ PAIRS = {
 }
 
 
-@pytest.mark.parametrize("work_type", EXPANSIONS)
+@pytest.mark.parametrize("work_type", KINDS)
 @pytest.mark.parametrize("mode", ["fast", "standard", "strict"])
 def test_expansion_is_limited_to_selected_and_relevant_modules(mode, work_type):
-    expected = set() if mode == "fast" else EXPANSIONS[work_type]
-    if mode == "strict":
-        expected = expected | {"verification", "recovery"}
+    expected = {"verification"} if mode == "strict" else set()
+    if mode == "strict" and work_type == "planning":
+        expected.add("ouroboros")
     args = {"workflow_mode": mode, "work_type": work_type}
     result = behavior.compose(**args)
     assert result.expanded == tuple(p for p in result.profiles if p in expected)
@@ -41,34 +36,41 @@ def test_expansion_is_limited_to_selected_and_relevant_modules(mode, work_type):
     assert full.revision == behavior.profile_info()["revision"]
     assert full.guidance == behavior.hook_guidance()
     assert len(result.text) < len(full.text)
+    assert tuple(dict(result.modules)) == CORE + (("ouroboros",) if "ouroboros" in expected else ())
     for profile in result.profiles:
         assert (behavior.profile_text(profile).strip() in result.text) == (profile in expected)
-        assert (behavior._resource_text(f"{profile}.short").strip() in result.text) == (profile not in expected)
+        assert (behavior._resource_text(f"{profile}.short").strip() in result.text) == (profile in CORE and profile not in expected)
 
 
-def test_every_adaptive_subset_has_one_ordered_body_per_selection_and_only_applicable_rules():
+@pytest.mark.parametrize("signals", [(), ("diagnosis", "monitoring")])
+def test_every_adaptive_subset_has_one_ordered_body_per_active_profile_and_only_applicable_rules(signals):
     ids = behavior.PROFILE_IDS
     assert set(behavior._PAIR_RULES) == PAIRS
+    expanded = {"completion"}
+    if signals:
+        expanded.update(("exploration", "recovery", "monitoring"))
     bodies = {
-        p: behavior._resource_text(p if p in EXPANSIONS["mixed"] else f"{p}.short").strip()
+        p: behavior._resource_text(p if p in expanded else f"{p}.short").strip()
         for p in ids
     }
     common = behavior._common_text().strip()
     revisions = set()
     for size in range(len(ids) + 1):
         for selection in combinations(ids, size):
-            result = behavior.compose(selection[::-1])
-            assert result == behavior.compose(selection, workflow_mode="standard", work_type="mixed")
+            active = tuple(p for p in selection if p not in CONDITIONAL or p in expanded)
+            result = behavior.compose(selection[::-1], signals=signals)
+            assert result == behavior.compose(selection, signals=signals, workflow_mode="standard", work_type="mixed")
             assert result.profiles == tuple(result.versions) == selection
-            assert result.expanded == tuple(p for p in selection if p in EXPANSIONS["mixed"])
+            assert result.expanded == tuple(p for p in active if p in expanded)
             assert result.text.count(common) == bool(selection)
-            positions = [result.text.index(bodies[p]) for p in selection]
+            assert tuple(dict(result.modules)) == active
+            positions = [result.text.index(bodies[p]) for p in active]
             assert positions == sorted(positions)
             for profile, body in bodies.items():
-                assert result.text.count(body) == (profile in selection)
+                assert result.text.count(body) == (profile in active)
                 assert body not in result.guidance
             for pair, rule in behavior._PAIR_RULES.items():
-                assert result.text.count(rule) == set(pair).issubset(selection)
+                assert result.text.count(rule) == set(pair).issubset(active)
             assert result.revision in result.guidance
             revisions.add(result.revision)
     assert len(revisions) == 1024
@@ -99,7 +101,7 @@ def test_disabled_reads_nothing_and_suppresses_preferences(monkeypatch):
 def test_revision_covers_only_delivered_text_and_versions(monkeypatch):
     ids = ("monitoring", "verification")
     original = behavior.compose(ids)
-    assert original == behavior.compose(ids, work_type="implementation", workflow_mode="strict")
+    assert original == behavior.compose(ids, work_type="implementation", workflow_mode="standard")
     read = behavior._resource_text
     reads = []
 
@@ -108,11 +110,11 @@ def test_revision_covers_only_delivered_text_and_versions(monkeypatch):
         return read(name) + ("\nChanged." if name == changed else "")
 
     monkeypatch.setattr(behavior, "_resource_text", patched)
-    for changed in ("monitoring", "verification.short", "ouroboros", "ouroboros.short"):
+    for changed in ("monitoring", "monitoring.short", "verification", "ouroboros", "ouroboros.short"):
         reads.clear()
         assert behavior.compose(ids) == original
-        assert reads == ["common", "verification", "monitoring.short"]
-    for changed in ("monitoring.short", "verification", "common"):
+        assert reads == ["common", "verification.short"]
+    for changed in ("verification.short", "common"):
         assert behavior.compose(ids).revision != original.revision
     changed = None
     for profile in ("exploration", "monitoring"):
@@ -140,7 +142,7 @@ def test_preferences_are_subordinate_verbatim_and_absent_from_reminders(delivery
 
 @pytest.mark.parametrize("delivery", behavior.DELIVERIES)
 def test_review_records_only_bounded_outcomes_on_existing_plans(delivery):
-    text = behavior.compose(("ouroboros",), delivery=delivery).text
+    text = behavior.compose(("ouroboros",), delivery=delivery, workflow_mode="strict", work_type="planning").text
     for phrase in (
         "concrete scenarios", "second-order impacts", "no new material gap", "existing TAPL plan",
         "material gaps, fixes and open issues", "custom_fields.Ouroboros", "gaps = fixed + open",

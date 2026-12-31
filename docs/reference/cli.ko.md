@@ -63,7 +63,7 @@ taplctl doctor
 taplctl --db /path/to/history.db doctor --json
 ```
 
-TAPL·SQLite 버전, 설정, 선택 DB, 확장 로딩 기능, 스키마와 선택 의존성 상태를 출력합니다. 이 출력은 진단 정보이며 시맨틱 의존성이 없다고 전문 검색까지 사용할 수 없는 것은 아닙니다. 의도한 작업 공간에서 실행하거나 DB를 지정하세요.
+TAPL·SQLite 버전, 설정, 선택 DB, 확장 로딩 기능, 스키마와 선택 의존성 상태를 출력합니다. 이 출력은 진단 정보이며 시맨틱 의존성이 없다고 전문 검색까지 사용할 수 없는 것은 아닙니다. 의도한 작업 공간에서 실행하거나 DB를 지정하세요. `--db`나 `--config`를 지정하지 않으면 활성 독립 설치에 연결된 사용자 범위와 현재 작업 폴더의 Codex·Claude Code MCP 및 훅 실행 경로도 갱신할 수 있습니다.
 
 ## install
 
@@ -148,7 +148,8 @@ taplctl config unset workflow.authoring_detail
 | --- | --- |
 | `workflow.authoring_detail` | `auto` (Fast → `minimal`, Standard → `normal`, Strict → `precise`), `precise`, `normal`, `minimal` |
 | `behavior.delivery` | `adaptive`(기본값) 또는 `full` |
-| `behavior.profiles` | 중복 없는 기능 ID 배열; 기본 10개 전체 선택, `[]`는 추가 지시 해제; [행동 지시 프로필](../guides/configuration.ko.md#행동-지시-프로필) |
+| `behavior.profiles` | 중복 없는 기능 ID 배열. [기본 6개](../guides/configuration.ko.md#행동-지시-프로필). `[]`는 추가 지시 해제. |
+| `behavior.exclude` | 상속하는 기본값에서 제외할 ID 배열. 기본값은 `[]`. |
 | `recall.enabled` | Boolean |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` |
 | `search.max_results` | 1 이상 정수 |
@@ -199,7 +200,7 @@ taplctl upgrade
 taplctl upgrade --json
 ```
 
-`upgrade`는 신버전을 다시 확인하고 검증을 거쳐 설치합니다. 스크립트에서는 `updated` 필드로 실제 버전 변경 여부를 확인하세요. 두 명령 모두 공식 독립 설치에서 사용할 수 있습니다. 채널과 버전 고정은 [설치](../getting-started/installation.ko.md#업데이트)를 참고하세요.
+`upgrade`는 신버전을 다시 확인하고 검증을 거쳐 설치합니다. 스크립트에서는 `updated` 필드로 실제 버전 변경 여부를 확인하세요. 두 명령 모두 공식 독립 설치에서 사용할 수 있습니다. 채널과 버전 고정은 [설치](../getting-started/installation.ko.md#업데이트)를 참고하세요. 10.x 업데이터는 새 버전을 활성화한 뒤 연결된 실행 경로를 갱신합니다. 3.7.0에서 업데이트했다면 연결된 작업 폴더에서 `taplctl doctor`를 실행하고 클라이언트를 다시 시작하세요.
 
 새 릴리스를 활성화하면 시맨틱 색인을 백그라운드에서 다시 만들 수 있습니다. `upgrade`, `config set`, `config unset`의 구조화된 출력에 선택적으로 포함되는 `reindex`는 백그라운드 확인이 예약되면 `status="scheduled"`, 예약에 실패하면 `status="failed"`와 `error`를 반환합니다. 색인 상태는 `taplctl reindex --dry-run --json`으로 확인하세요. [검색 색인](../guides/search.ko.md#시맨틱-의존성과-색인)을 참고하세요.
 

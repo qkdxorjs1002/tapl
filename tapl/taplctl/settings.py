@@ -114,7 +114,11 @@ def profile_upgrade(legacy: str | None) -> dict[str, Any] | None:
     return {
         "id": "ouroboros", "key": "behavior.profiles", "previous": list(previous),
         "defaults": list(current), "added": ["ouroboros"], "automatic": False,
-        "message": "Ouroboros reviews plans for gaps and follow-on effects. Your old combined selection omits it.",
+        "message": (
+            "Ouroboros reviews plans for gaps and follow-on effects. Follow inherits six defaults, "
+            "dropping completion, exploration, initiative and communication. Add pins all ten profiles. "
+            "Keep pins the previous nine."
+        ),
     }
 
 

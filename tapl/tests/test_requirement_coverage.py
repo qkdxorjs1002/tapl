@@ -28,9 +28,9 @@ def workspace(path, mode="strict", *, initial_prompt=True):
 
 def submit(app):
     with app._connection() as conn:
-        hooks.handle_event(conn, event="UserPromptSubmit", mode="observe", tool=None,
-                           payload={"session_id": "scenario", "turn_id": "same-turn"},
-                           tapl_settings=app._settings())
+        return hooks.handle_event(conn, event="UserPromptSubmit", mode="observe", tool=None,
+                                  payload={"session_id": "scenario", "turn_id": "same-turn"},
+                                  tapl_settings=app._settings())
 
 
 def approve(app):
@@ -183,15 +183,23 @@ def test_same_turn_inquiries_retries_and_stale_changes(tmp_path):
     approve(app)
     create(app, 1, ["REQ-1"])
     app.start_task("TASK-001")
-    submit(app)
-    assert app.get_status()["coverage"]["review_input"]
+    prior = app.get_status(full=True)
+    outcome = submit(app)
+    assert outcome["message"].count("unchanged scope") == 1
+    assert "tapl_get_status(full=true)" not in outcome["message"]
+    assert not app.get_status()["coverage"]["warnings"]
+    assert app.get_status(full=True)["plans"] == prior["plans"]
+    with app._connection() as conn:
+        conn.execute("""CREATE TRIGGER ensure_no_rewrite BEFORE UPDATE ON items WHEN old.kind='plan'
+                        BEGIN SELECT RAISE(ABORT, 'Unexpected plan rewrite'); END""")
     inquiry = {"kind": "inquiry", "id": "q1", "summary": "Status?"}
     app.apply_plan(change=inquiry)
     assert "review_input" not in app.get_status()["coverage"]
     assert app.get_next_actions()["state_summary"]["execution_approval"]["approved"]
     submit(app)
     app.apply_plan(change=inquiry)
-    assert app.get_status()["coverage"]["review_input"]
+    assert not app.get_status()["coverage"]["warnings"]
+    assert len(app.get_status(full=True)["plans"][0]["requirement_history"]["changes"]) == 1
     with pytest.raises(ValueError, match="Stale"):
         app.apply_plan(change=dict(inquiry, run_id="unrelated"))
     app.apply_plan(change=dict(inquiry, id="q2"))
@@ -221,6 +229,9 @@ def test_parallel_recovery_and_plan_scoped_checks(tmp_path):
         task_id = execution["task_id"]
         app.settle_task(task_id, execution_id=execution["execution_id"], status="Completed", result="Done",
                         verification="Passed", checks=[evidence(f"REQ-{int(task_id[-1])}", method="handoff")])
+        assert "parallel_group_has_single_executable_task" not in {
+            issue["code"] for issue in app.get_status()["plan_task_execute"]["issues"]
+        }
     assert [r["status"] for r in app.get_status(full=True)["coverage"]["requirements"]] == [
         "verified", "verified", "unlinked",
     ]
@@ -395,23 +406,23 @@ def test_stale_or_unstarted_block_cannot_claim_a_pass(tmp_path, start):
 
 
 @pytest.mark.parametrize("initial_prompt", [True, False])
-def test_follow_up_warning_precedes_tasks_and_cannot_disappear_on_metadata_edit(tmp_path, initial_prompt):
+def test_follow_up_hint_only_on_incoming_prompt_and_actual_change_invalidates_scope(tmp_path, initial_prompt):
     app = workspace(tmp_path, initial_prompt=initial_prompt)
     app.apply_plan(status="Finalized", requirements=[PANEL])
-    submit(app)
-    app.apply_plan(notes="Read the plan")
-    report = app.get_next_actions()["state_summary"]["coverage"]
-    assert report["review_input"] and report["warning_count"] == 1
-    assert report["warnings"][0]["reason"] == "review_input"
-    assert "tapl_apply_plan" in report["guidance"]
-    app.apply_plan(requirements=[BROWSER], change=dict(id="s1", kind="add", summary="Screens"))
-    assert not app.get_status()["coverage"].get("review_input")
-    submit(app)
-    app.apply_plan(requirements=[BROWSER], change=dict(id="s1", kind="add", summary="Screens"))
-    assert app.get_status()["coverage"]["review_input"]
     approve(app)
-    app.apply_plan(change=dict(id="ack", kind="confirm", summary="No scope change"))
+    first = submit(app)
+    assert "tapl_apply_plan" in first["message"] and "unchanged scope" in first["message"]
+    state = app.get_next_actions()["state_summary"]
+    assert state["execution_approval"]["approved"]
+    assert "guidance" not in state["coverage"] and not state["coverage"]["warnings"]
     assert not app.get_status()["coverage"].get("review_input")
+    app.apply_plan(requirements=[BROWSER], change=dict(id="s1", kind="add", summary="Screens"))
+    assert not app.get_next_actions()["state_summary"]["execution_approval"]["approved"]
+    approve(app)
+    submit(app)
+    app.apply_plan(requirements=[BROWSER], change=dict(id="s1", kind="add", summary="Screens"))
+    assert app.get_status()["coverage"]["total"] == 2
+    app.apply_plan(change=dict(id="ack", kind="confirm", summary="No scope change"))
     assert app.get_next_actions()["state_summary"]["execution_approval"]["approved"]
     with pytest.raises(ValueError, match="cannot modify"):
         app.apply_plan(title="Unexpected", change=dict(id="ack2", kind="confirm", summary="Change title"))
@@ -456,7 +467,7 @@ def test_blocked_outcomes_follow_current_version_method_and_role(tmp_path):
     assert app.get_status()["coverage"]["open"] == 3
 
 
-def test_reconcile_is_advisory_even_after_success_and_archive(tmp_path):
+def test_unchanged_question_does_not_leave_false_review_warnings_after_archive(tmp_path):
     app = workspace(tmp_path)
     app.apply_plan(status="Finalized", requirements=[PANEL])
     approve(app)
@@ -466,11 +477,12 @@ def test_reconcile_is_advisory_even_after_success_and_archive(tmp_path):
     finish(app, 1, [evidence("REQ-1")])
     state = app.get_status()
     assert state["coverage"]["open"] == 0
-    assert state["coverage"]["warnings"][0]["reason"] == "review_input"
+    assert not state["coverage"]["warnings"]
     run_id = state["active_run"]["id"]
-    assert app.finish_run("Result", expected_run_id=run_id)["coverage"]["review_input"]
-    receipt = app.finish_archive("partial-review", expected_run_id=run_id)
-    assert app.get_archive(receipt["archive"]["id"])["coverage"]["review_input"]
+    assert not app.finish_run("Result", expected_run_id=run_id)["coverage"]["warnings"]
+    receipt = app.finish_archive("verified-plan", expected_run_id=run_id)
+    archived = app.get_archive(receipt["archive"]["id"])["coverage"]
+    assert not archived["warnings"] and "review_input" not in archived
 
 
 def test_steering_can_extend_pending_checks_before_external_block(tmp_path):
@@ -483,9 +495,11 @@ def test_steering_can_extend_pending_checks_before_external_block(tmp_path):
     app.start_task("TASK-001")
     submit(app)
     report = app.get_next_actions()["state_summary"]["coverage"]
-    assert [row["task_id"] for row in report["pending_verification_tasks"]] == ["TASK-002", "TASK-003"]
+    assert "pending_verification_tasks" not in report
     app.apply_plan(requirements=[BROWSER], change=dict(id="steer", kind="add", summary="Screens"))
-    assert "tapl_create_task" in app.get_next_actions()["state_summary"]["coverage"]["guidance"]
+    report = app.get_next_actions()["state_summary"]["coverage"]
+    assert [row["task_id"] for row in report["pending_verification_tasks"]] == ["TASK-002", "TASK-003"]
+    assert "tapl_create_task" in report["guidance"]
     approve(app)
     app.start_task("TASK-001")
     create(app, 2, ["REQ-1", "REQ-3"], role="verify")
@@ -511,7 +525,10 @@ def test_new_input_hook_and_next_share_current_behavior_revision(tmp_path):
         events = conn.execute("SELECT message FROM events WHERE event_type='UserPromptSubmit' ORDER BY id").fetchall()
         assert len(events) == 2 and events[-1][0] == outcome["message"]
     updated = app.get_next(known_policy_revision=base["policy_revision"])
-    assert not updated["policy_unchanged"]
-    assert updated["state_summary"]["behavior_signals"] == ["correction"]
-    assert updated["config"]["behavior"]["revision"] in outcome["message"]
-    assert {"intent-continuity", "clarification"} <= set(updated["config"]["behavior"]["expanded"])
+    assert updated["policy_unchanged"]
+    assert "behavior_signals" not in updated["state_summary"]
+    assert base["config"]["behavior"]["revision"] in outcome["message"]
+    app.apply_plan(status="Draft", custom_fields={"Behavior Signals": ["correction"]})
+    corrected = app.get_next(known_policy_revision=base["policy_revision"])
+    assert not corrected["policy_unchanged"]
+    assert {"intent-continuity", "clarification"} <= set(corrected["config"]["behavior"]["expanded"])

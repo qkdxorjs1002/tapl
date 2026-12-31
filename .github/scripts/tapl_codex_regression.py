@@ -148,11 +148,16 @@ def behavior_snapshot(arm, mode, kind, previous=None, *, signals=(), policy_upda
             snapshot["policy_update"] = True
         _, old, _ = behavior_snapshot(arm, previous["workflow_mode"], previous["work_type"],
                                       signals=previous.get("signals", ()))
-        earlier = dict(old.modules)
-        changes = {name: body for name, body in composed.modules if earlier[name] != body}
-        if not changes:
+        earlier, active = dict(old.modules), dict(composed.modules)
+        modules = {name: body for name, body in composed.modules if earlier.get(name) != body}
+        removed = [name for name in earlier if name not in active]
+        rules_changed = old.pair_rules != composed.pair_rules
+        if not (modules or removed or rules_changed):
             raise ValueError("empty module update")
-        snapshot.update(previous_revision=old.revision, characters=sum(map(len, changes.values())))
+        changes = {"modules": modules, **({"removed": removed} if removed else {}),
+                   **({"pair_rules": composed.pair_rules} if rules_changed else {})}
+        snapshot.update(previous_revision=old.revision,
+                        characters=sum(map(len, modules.values())) + len(changes.get("pair_rules", "")))
     return snapshot, composed, changes
 
 
@@ -214,7 +219,8 @@ def behavior_sample(result, events, arm, repeat, codex_version, unauthorized):
         if delta is not None:
             delivered = delivered and bool(previous) and (
                 delta.get("previous_revision") == previous["revision"] and delta.get("revision") == composed.revision
-                and delta.get("expanded") == list(composed.expanded) and delta.get("modules") == changes
+                and delta.get("expanded") == list(composed.expanded)
+                and {k: delta[k] for k in ("modules", "removed", "pair_rules") if k in delta} == changes
             )
         else:
             metadata = entry.get("config", {}).get("behavior", {})
@@ -1233,7 +1239,8 @@ def main(args):
             check("tapl_approve_execution" in names, "Execution approval was not recorded")
         if args.condition == "recall":
             check(bool(memory_reviews) and memory_reviews[-1].get("decision") == "skip"
-                  and bool(memory_reviews[-1].get("reason")), "Trivial edit did not record a reasoned memory skip")
+                  and memory_reviews[-1].get("status") == "ok" and not memory_reviews[-1].get("pending_errors")
+                  and not memory_reviews[-1].get("capture_count"), "Trivial edit did not finish without capture")
     export_evidence_db(db.default_db_path(root), output / "tapl.db")
     audit = audit_records(output, args.condition)
     errors.extend(audit["errors"])

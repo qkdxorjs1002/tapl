@@ -148,10 +148,17 @@ test('RUN tabs keep titles and identifiers on separate lines at every screen siz
   }
 });
 
+async function openSettings(page) {
+  await page.locator('[data-wb-focus="nav:settings"]').click();
+  // Move off the hover rail before using the first column of settings.
+  await page.mouse.move(page.viewportSize().width - 20, 30);
+  await page.locator('[data-sidebar-expanded="false"]').waitFor({ state: 'attached' });
+}
+
 test('settings folds nested groups independently and keeps invalid drafts and profile identity', { timeout: 30000 }, async () => {
   const { page, errors } = await openPage();
   try {
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     const codex = page.locator('[aria-labelledby="settings-section-subagents"]');
     const section = codex.locator(':scope > summary');
     const models = page.locator('[id="setting-subagents.models"]');
@@ -192,6 +199,7 @@ test('settings folds nested groups independently and keeps invalid drafts and pr
     assert.equal(await second.locator('.wb-settings-list').isVisible(), true);
 
     const profiles = codex.locator('[id="setting-subagents.profiles"] .wb-settings-repeater');
+    assert.match(await profiles.first().locator('.wb-settings-nested-help').innerText(), /허용 모델 중에서 선택/);
     const firstTitle = profiles.first().locator(':scope > summary');
     const firstName = await profiles.first().locator('input').first().inputValue();
     await profiles.first().locator('.wb-settings-nested-title').click();
@@ -212,7 +220,7 @@ test('settings folds nested groups independently and keeps invalid drafts and pr
 test('settings explains both update choices and how to re-enable them after clearing profiles', { timeout: 30000 }, async () => {
   const { page, errors } = await openPage();
   try {
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     const follow = page.getByRole('checkbox', { name: '업데이트 시 새 기본 프로필 자동 적용' });
     const help = page.locator(`[id="${await follow.getAttribute('aria-describedby')}"]`);
     assert.match(await help.innerText(), /직접 해제한 프로필은 계속 꺼져/);
@@ -232,9 +240,8 @@ test('settings edits all CLI sections, saves model/profile changes together, and
   const { page, errors } = await openPage();
   const configPath = path.join(workspace, '.tapl/config.toml');
   try {
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     await page.locator('[id="setting-search.max_results"]').waitFor();
-    await page.mouse.move(1400, 30); await page.waitForTimeout(650);
     assert.equal(await page.locator('.wb-topbar .wb-language-menu').count(), 0);
     await assertSettingsFields(page);
     const delivery = page.getByRole('combobox', { name: '행동 지시 상세 수준' });
@@ -272,7 +279,9 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     await models.getByLabel('Model ID', { exact: true }).fill('qa-model.with.dot');
     await models.getByRole('button', { name: /Add entry/ }).click();
     await models.locator('.wb-settings-list input').fill('high');
+    assert.match(await profile.locator('.wb-settings-nested-help').innerText(), /allowed model supported/);
     await profile.getByRole('button', { name: /Add candidate/ }).click();
+    assert.equal(await profile.locator('.wb-settings-nested-help').count(), 0);
     await profile.locator('.wb-settings-candidate input').nth(0).fill('qa-model.with.dot');
     await profile.locator('.wb-settings-candidate input').nth(1).fill('high');
     const claude = field('clients.claude-code.subagents.models');
@@ -304,7 +313,7 @@ test('settings edits all CLI sections, saves model/profile changes together, and
     assert.equal(await field('viewer.language').inputValue(), 'auto');
     await page.reload(); await page.locator('.wb-run-mindmap').waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
-    await page.locator('[data-wb-focus="nav:settings"]').click(); await field('search.max_results').waitFor();
+    await openSettings(page); await field('search.max_results').waitFor();
     assert.equal(await delivery.inputValue(), 'adaptive');
     assert.equal(await field('behavior.profiles-verification').isChecked(), true);
     assert.equal(await field('search.max_results').inputValue(), '12');
@@ -329,7 +338,7 @@ test('floating Back stays outside page scrolling on settings and contained readi
       assert.equal(await scroll.locator('.wb-back').count(), 0, 'scroll containment never captures Back');
       assert.equal(await back.count(), 1, 'hidden settings do not duplicate Back');
     };
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     await page.locator('.wb-settings-savebar').waitFor();
     await page.mouse.move(1200, 900);
     await assertAnchored();
@@ -353,14 +362,13 @@ test('floating Back stays outside page scrolling on settings and contained readi
 test('settings retains invalid and conflicting drafts, restores pages, and keeps controls in short viewports', { timeout: 45000 }, async () => {
   const { page, errors } = await openPage();
   try {
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     const input = page.locator('[id="setting-search.max_results"]'); await input.waitFor();
-    await page.mouse.move(1400, 30); await page.waitForTimeout(650);
     await input.fill('0'); assert.equal(await page.locator('.wb-settings-savebar button[type=submit]').isDisabled(), true);
     assert.equal(await input.getAttribute('aria-invalid'), 'true');
     await input.fill('25');
     await page.locator('[data-wb-focus="nav:tasks"]').click(); await page.locator('.wb-tasks-table').waitFor();
-    await page.locator('[data-wb-focus="nav:settings"]').click(); assert.equal(await input.inputValue(), '25');
+    await openSettings(page); assert.equal(await input.inputValue(), '25');
     const configPath = path.join(workspace, '.tapl/config.toml');
     writeFileSync(configPath, readFileSync(configPath, 'utf8')+'\n# changed in another editor\n');
     await page.locator('.wb-settings-savebar button[type=submit]').click();
@@ -406,7 +414,7 @@ test('settings works without an active RUN and keeps unsaved inputs through back
   });
   try {
     await page.goto(origin); await page.waitForLoadState('networkidle');
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     const input = page.locator('[id="setting-search.max_results"]'); await input.waitFor(); await input.fill('19');
     await page.evaluate(payload => window.postMessage({ ...payload, type: 'view:update' }, '*'), overview);
     assert.equal(await input.inputValue(), '19');
@@ -2752,7 +2760,7 @@ test('Ouroboros upgrade banner, pinned choice and per-field inheritance survive 
     await page.reload();
     await page.locator('.wb-run-mindmap').waitFor();
     assert.equal(await page.locator('.wb-upgrade-link').count(), 0);
-    await page.locator('[data-wb-focus="nav:settings"]').click();
+    await openSettings(page);
     await page.locator('.wb-settings-field').filter({ has: page.locator('[id="setting-behavior.profiles"]') }).locator('.wb-settings-default').click();
     await page.locator('.wb-settings-savebar button[type=submit]').click();
     await page.locator('.wb-settings-message[role=status]').waitFor();

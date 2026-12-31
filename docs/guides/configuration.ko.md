@@ -65,9 +65,11 @@ taplctl config set viewer.allowed_origins '["https://viewer.example.invalid"]'
 
 ## 행동 지시 프로필
 
-`behavior.profiles`는 Codex·Claude Code에 추가할 행동 지시를 각각 선택합니다. SubAgent 모델 라우팅과 별개이며, **우로보로스를 포함한 10개 전체 선택이 기본값**입니다. 설정이 없거나 기본값으로 초기화하면 전체를 선택하고, 명시적 `[]`는 추가 지시를 해제합니다. 설치·업데이트는 명시적 선택을 보존합니다.
+Codex와 Claude Code에서 선택할 수 있는 내장 행동 프로필은 10개입니다. 서브에이전트 모델 선택과는 별개입니다. **TAPL 10.x의 기본 선택은 6개입니다.** 적응형에서는 일반 요청에 `intent-continuity`, `clarification`, `verification`을 적용합니다. `recovery`, `monitoring`, `ouroboros`는 해당 상황에서만 전달합니다. `completion`, `exploration`, `initiative`, `communication`은 선택 사항입니다. 기본 워크플로의 승인과 결과 검증은 유지합니다.
 
-taplctl 3.1.0부터 새 설정 파일에는 주석 처리된 예제가 들어갑니다. 업데이트는 비어 있는 키를 채우지 않습니다. 최신 기본값을 따르려면 선택 키를 생략하세요. 일부만 제외하려면 `behavior.exclude`를, 목록을 고정하려면 `behavior.profiles`를 사용하세요. 두 키를 함께 쓸 수 없습니다. CLI로 하나를 저장하면 다른 키와 기존 `behavior.profile`을 제거합니다. 아래 예제는 이후 기본값이 바뀌어도 10개를 고정합니다.
+업그레이드해도 전체 10개를 고정한 목록을 포함해 명시적으로 저장한 선택은 유지됩니다. 선택 키를 생략하면 최신 기본값을 따릅니다. `[]`를 지정하면 추가 행동 지시를 모두 끕니다.
+
+현재와 향후 기본값에서 일부만 제외하려면 `behavior.exclude`를, 목록을 고정하려면 `behavior.profiles`를 사용합니다. CLI에서 한쪽을 설정하면 다른 선택과 이전 `behavior.profile` 키를 제거합니다. 다음 예제는 10개 전체를 고정합니다.
 
 | ID | 담당 행동 |
 | --- | --- |
@@ -98,7 +100,7 @@ taplctl config get behavior.delivery
 taplctl config set behavior.delivery full
 taplctl config unset behavior.delivery
 taplctl config get behavior.profiles
-taplctl config set behavior.exclude '["communication"]'
+taplctl config set behavior.exclude '["monitoring"]'
 taplctl config get behavior.exclude
 taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
 taplctl config set behavior.profiles '[]'
@@ -114,9 +116,9 @@ CLI 값은 TOML 배열 문법을 사용합니다. 알 수 없는 ID·중복 ID·
 - **켜짐** — 새 프로필은 자동으로 켜지고 모니터링은 계속 꺼져 있습니다. 직접 해제한 항목만 `behavior.exclude`에 저장합니다.
 - **꺼짐** — 새 프로필과 모니터링은 모두 꺼져 있습니다. 지금 선택한 항목만 `behavior.profiles`에 저장하므로 새 프로필을 쓰려면 직접 선택해야 합니다.
 
-**전체 선택**은 현재 목록을 모두 선택합니다. **전체 해제**는 자동 적용도 끄고 빈 목록을 저장합니다. 자동 적용을 다시 켜려면 먼저 프로필을 하나 이상 선택하세요. **기본값 사용** 후 저장하면 고정 목록과 제외 설정을 모두 지우고 최신 기본값을 따릅니다. 이 설정은 `subagents.profiles`의 모델 라우팅과 별개입니다.
+**전체 선택** 등으로 기본값에 없는 프로필을 하나라도 선택하면 목록을 고정합니다. **전체 해제**는 빈 목록을 저장합니다. 자동 적용을 다시 켜려면 기본 프로필만 하나 이상 선택하거나 **기본값 사용**을 누르고 저장합니다. 기본값으로 되돌리면 고정 목록과 제외 목록을 모두 지웁니다. 현재 기본값이 아닌 프로필의 기존 제외 설정도 향후 기본값이 될 때 적용됩니다.
 
-**행동 지시 상세 수준**의 기본값인 **자동 조절**(`adaptive`)은 선택한 각 기능에서 작업 유형·모드·현재 상황에 맞게 요약 또는 전문을 전달합니다. **전문**(`full`)은 선택한 기능의 원문을 모두 전달합니다. 두 방식 모두 공통 권한 경계는 유지하며, 끈 기능을 다시 켜지 않습니다. [유형별 규칙](../development/behavior-instructions.ko.md#기능별-전달-규칙)을 참고하세요. 예를 들어 Standard 작업에서 배포 대기를 표시하면 그 작업을 진행하는 동안만 모니터링 지시를 자세히 전달합니다.
+**적응형**(`adaptive`)은 활성 프로필의 요약 또는 전문을 전달합니다. 진단·차단 상황에는 복구, 결과를 기다리는 작업에는 모니터링, Strict 계획이나 Strict 초안에는 우로보로스를 활성화할 수 있습니다. **전체**(`full`)는 선택한 지시를 항상 전문으로 전달합니다. [전달 규칙](../development/behavior-instructions.ko.md#기능별-전달-규칙)을 참고하세요.
 
 ### 개인 및 저장소 지침
 
@@ -148,23 +150,23 @@ taplctl behavior approve
 
 ### 기존 단일 프로필 설정
 
-이전 설치에서 `profile = "combined"`가 저장된 경우 Codex와 Claude Code가 작업 시작 시 우로보로스 전환을 안내합니다. Viewer의 현재 RUN에 설정 검토 링크가 나타납니다. 표시된 파일 경로를 확인하세요. `taplctl config upgrade`로 변경 없이 미리 볼 수 있습니다. 아래 명령 중 하나를 실행하거나 설정 화면에서 해당 버튼을 누르면 즉시 반영되고 그 파일에서는 이 안내가 종료됩니다.
+이전 설정에 `profile = "combined"`가 있으면 Codex와 Claude Code가 워크플로를 시작할 때 전환 방식을 한 번 물을 수 있습니다. Viewer의 현재 RUN에서도 설정 검토 링크를 제공합니다. 대상 파일 경로를 확인하세요. `taplctl config upgrade`로 선택지를 미리 볼 수 있습니다. 선택하면 바로 적용되고 해당 파일에서는 다시 묻지 않습니다.
 
 | 명령 | 결과 |
 | --- | --- |
-| `taplctl config upgrade follow` | 우로보로스를 포함한 현재와 향후 기본값을 따릅니다. |
+| `taplctl config upgrade follow` | 현재 기본 6개와 이후 변경을 따릅니다. |
 | `taplctl config upgrade add` | 기존 9개에 우로보로스를 더한 목록을 고정합니다. |
 | `taplctl config upgrade keep` | 기존 9개 목록을 고정합니다. |
 
 직접 저장한 배열이나 `off` 등 다른 선택에는 이 안내가 표시되지 않습니다. 저장한 배열을 해제하려면 `taplctl config unset behavior.profiles`를 실행하세요. 모델 선택과 권한 등 다른 설정은 그대로 유지됩니다.
 
-기존 `behavior.profile`은 호환 입력으로 유지합니다. `combined`·`codex61`·`claude-code`는 새 우로보로스 반복을 자동 추가하지 않고 기존 9개 기능으로 해석하며, `off`는 `[]`로 해석합니다. 읽거나 다른 항목만 저장하면 기존 파일을 바꾸지 않습니다. `behavior.profiles`를 명시적으로 저장하거나 이전 `config set behavior.profile VALUE`를 사용하면 표준 배열을 쓰고 옛 키를 원자적으로 제거합니다. 어느 키로든 `config unset`하면 두 별칭을 제거하고 전체 10개 기본값을 복원합니다. 두 키가 함께 있는 파일은 거부하며, CLI로 표준 배열을 지정하면 충돌하는 옛 키도 제거합니다.
+기존 `behavior.profile`은 호환 입력으로 유지합니다. `combined`·`codex61`·`claude-code`는 새 우로보로스 반복을 자동 추가하지 않고 기존 9개 기능으로 해석하며, `off`는 `[]`로 해석합니다. 읽거나 다른 항목만 저장하면 기존 파일을 바꾸지 않습니다. `behavior.profiles`를 명시적으로 저장하거나 이전 `config set behavior.profile VALUE`를 사용하면 표준 배열을 쓰고 옛 키를 원자적으로 제거합니다. 어느 키로든 `config unset`하면 두 별칭을 제거하고 기본 6개을 복원합니다. 두 키가 함께 있는 파일은 거부하며, CLI로 표준 배열을 지정하면 충돌하는 옛 키도 제거합니다.
 
 `config get behavior.profile`은 옛 키가 실제로 저장된 경우에만 원래 단일 값을 반환합니다. 전환한 뒤에는 `config get behavior.profiles`를 사용합니다. 임의의 부분 조합에 가상의 옛 프로필 이름을 부여하지 않습니다.
 
 ### 전달과 적용 범위
 
-실제로 조합한 본문은 `tapl_get_next.workflow_policy`에, 짧은 선택·revision 안내는 프롬프트 hook에 전달합니다. 선택 집합·선택 본문·공통 경계·버전이 바뀌면 정책 revision을 갱신하고, 선택하지 않은 기능의 본문만 바뀌면 유지합니다. 문맥 압축 이후에도 전체 정책을 다시 읽어야 합니다. 빈 선택은 기본 정책을 유지하고 이전 TAPL 추가 지시를 대체하지만, 기존 대화 메시지를 지우지는 못합니다. 새 대화는 새 문맥으로 시작합니다.
+`tapl_get_next.workflow_policy`는 활성 지시를 전달합니다. 행동 리비전에는 선택 목록, 모듈 버전과 실제 전달한 본문이 반영됩니다. 압축이나 문맥 유실 후에는 전체 정책을 다시 읽습니다. 선택을 모두 해제해도 기본 규칙은 유지됩니다. 기존 대화 메시지는 호스트에 남습니다.
 
 우로보로스는 구체적인 계획 시나리오에서 중요한 누락을 찾고 보완한 뒤, 변경한 계획의 후속 영향을 다시 확인합니다. 새 중요 누락이 없거나 유한하고 생산적인 검토 예산에 도달하면 종료하고 미해결 항목을 남깁니다. 실행 승인이나 호스트 권한은 바꾸지 않습니다. [원문과 검토 한계](../development/behavior-instructions.ko.md)를 참고하세요.
 
@@ -177,7 +179,7 @@ taplctl behavior approve
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
 | `behavior.delivery` | `adaptive` 또는 `full` | `adaptive` |
 | `behavior.exclude` | 현재와 향후 기본값에서 제외할 중복 없는 기능 ID 배열 | `[]` |
-| `behavior.profiles` | 중복 없는 기능 ID의 TOML 배열; `[]`는 추가 지시 해제 | 10개 전체 선택 |
+| `behavior.profiles` | 중복 없는 기능 ID의 TOML 배열. `[]`는 추가 지시 해제 | [위의 기본 6개](#행동-지시-프로필) |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |
 | `search.model` | `koen-e5-tiny-int8`, `multilingual-e5-small-int8` | `koen-e5-tiny-int8` |

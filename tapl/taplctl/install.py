@@ -9,6 +9,7 @@ import json
 import re
 import shlex
 import shutil
+import stat
 import sys
 import tomllib
 from datetime import date, datetime, time
@@ -39,7 +40,7 @@ TAPL_CONFIG_POLICIES = (
 HOOK_EVENTS: tuple[dict[str, str | None], ...] = (
     {"event": "SessionStart", "matcher": "^compact$"},
     {"event": "UserPromptSubmit", "matcher": None},
-    {"event": "PreToolUse", "matcher": "Bash|apply_patch|Edit|Write|MultiEdit"},
+    {"event": "PreToolUse", "matcher": None},
     {"event": "PermissionRequest", "matcher": "Bash|apply_patch|Edit|Write|MultiEdit"},
     {"event": "PostToolUse", "matcher": "Bash|apply_patch|Edit|Write|MultiEdit|web\\.run|WebSearch|WebFetch|Browser"},
     {"event": "PostCompact", "matcher": None},
@@ -224,6 +225,8 @@ def auto_install_if_needed(
     home: Path | None = None,
     tapl_config_policy: str = TAPL_CONFIG_POLICY_PROMPT,
     client: str | None = None,
+    scopes: tuple[str, ...] = ("user", "repo"),
+    launcher_changed: bool = False,
 ) -> list[dict[str, Any]]:
     """Noninteractively migrate opted-in scopes when managed defaults change.
 
@@ -237,11 +240,12 @@ def auto_install_if_needed(
 
         return claude_install.auto_install_if_needed(
             start=start, taplctl_command=taplctl_command, mode=mode, home=home,
+            scopes=scopes, launcher_changed=launcher_changed,
         )
     results: list[dict[str, Any]] = []
     home_path = (home or Path.home()).expanduser()
 
-    if user_scope_needs_install(home_path):
+    if "user" in scopes and user_scope_needs_install(home_path, launcher_changed=launcher_changed):
         validate_refresh_configs(home_path)
         results.append(
             install_user(
@@ -253,7 +257,7 @@ def auto_install_if_needed(
         )
 
     root = db.find_repo_root(start)
-    if repo_scope_needs_install(root):
+    if "repo" in scopes and repo_scope_needs_install(root, launcher_changed=launcher_changed):
         validate_refresh_configs(root)
         results.append(
             install_repo(
@@ -269,23 +273,32 @@ def auto_install_if_needed(
     return results
 
 
-def user_scope_needs_install(home: Path) -> bool:
+def user_scope_needs_install(home: Path, *, launcher_changed: bool = False) -> bool:
     version_path = home / VERSION_RELATIVE
-    return scope_has_user_install(home) and managed_install_is_stale(version_path)
+    return scope_has_user_install(home) and (launcher_changed or managed_install_is_stale(version_path))
 
 
-def repo_scope_needs_install(root: Path) -> bool:
+def repo_scope_needs_install(root: Path, *, launcher_changed: bool = False) -> bool:
     version_path = root / VERSION_RELATIVE
     return (
         bool(db.discover_db_paths(root))
         and scope_has_repo_install(root)
-        and managed_install_is_stale(version_path)
+        and (launcher_changed or managed_install_is_stale(version_path))
     )
 
 
 def subagent_skill_text() -> str:
     resource = resources.files(__package__).joinpath("_skills", "tapl-subagents", "SKILL.md")
     return resource.read_text(encoding="utf-8")
+
+
+def linked_path(path: Path) -> bool:
+    """Include Windows junctions on Python versions predating Path.is_junction."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def manage_subagent_skill(
@@ -297,7 +310,7 @@ def manage_subagent_skill(
     node = root
     for part in SUBAGENT_SKILL_RELATIVE.parts:
         node = node / part
-        if node.is_symlink() or (hasattr(node, "is_junction") and node.is_junction()):
+        if linked_path(node):
             return preserved
         if node != path and node.exists() and not node.is_dir():
             return preserved
@@ -336,7 +349,7 @@ def _skill_receipt(text: str, version: str) -> dict[str, str]:
 def refresh_upgraded_skill(root: Path, text: str, version: str) -> None:
     """Advance only the skill receipt. Let the new runtime migrate hooks and config later."""
     state_path = root / INSTALL_STATE_RELATIVE
-    if state_path.parent.is_symlink() or state_path.is_symlink():
+    if linked_path(state_path.parent) or linked_path(state_path):
         raise ValueError("linked installation state")
     with config_write_lock(state_path):
         if not (root / VERSION_RELATIVE).is_file():
@@ -500,6 +513,12 @@ def install_hooks(path: Path, *, taplctl_command: str, mode: str, dry_run: bool)
 def resolved_taplctl_command(command: str | None) -> str:
     if command:
         return command
+    # The standalone installers expose only taplctl at the public bin path.
+    # Its MCP and hook siblings live inside the active, versioned environment.
+    from . import updater
+
+    if active := updater.active_installation():
+        return str(active.command)
     if WINDOWS:
         # The public installer launcher is a .cmd file. MCP uses direct process
         # spawning, so register the actual executable in this wheel's venv.

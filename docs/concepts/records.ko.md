@@ -38,7 +38,7 @@ TAPL 기록은 `.tapl/tapl-{UUID}.db`의 구조화된 데이터이며 typed fiel
 }
 ```
 
-표준 필드 예제이며 실행 선택 메타데이터는 아래 설명한 작성 상세도에 따라 달라집니다. 생성하면 Pending Task가 됩니다. 시작·정리에는 별도 수명주기 도구를 사용하며 해당하는 실행 승인이 필요합니다. 정확한 필드는 [MCP 참조](../reference/mcp.ko.md)에 있습니다.
+이 예제는 Pending 작업을 만듭니다. 시작과 완료는 각각 별도 도구로 처리합니다. 필수 필드와 승인은 [MCP 레퍼런스](../reference/mcp.ko.md)를 참고하세요.
 
 여러 줄 값에는 필요한 경우 Markdown 제목·목록·간결한 라벨을 사용하세요. 한국어 띄어쓰기를 포함해 사용자 언어의 자연스러운 문법과 간격을 지킵니다. 식별자·경로·명령·인용문은 그대로 보존합니다. 예를 들어 다음과 같이 작성합니다.
 
@@ -81,9 +81,11 @@ action: APP_CONFIG_YML 경로를 확인하고 검증 결과를 기록한다.
 
 메타데이터는 이력 검색 텍스트에 포함됩니다. 설명을 읽기 쉽게 유지하고 검색 결과를 근거로 사용하기 전에 원본 기록을 확인하세요. [검색](../guides/search.ko.md)을 참고하세요.
 
-## 작성 상세도별 선택 메타데이터
+<a id="작성-상세도별-선택-메타데이터"></a>
 
-유효 상세도가 `precise`이면(직접 지정하거나 Strict 모드의 `auto`로 결정되면) 실행 Task가 설계 시점과 dispatch 직전에 다음 표준 JSON 객체를 유지하며, 정리 과정에서 결정이 바뀌면 갱신합니다.
+## 위임할 작업의 선택 메타데이터
+
+`precise`를 포함한 모든 상세도에서 루트가 직접 처리하는 일반 작업에는 선택 메타데이터가 필요 없습니다. 위임·모델 선택·프로필 재정의가 있을 때만 아래 관련 필드를 유지하고 결정이 바뀌면 갱신합니다.
 
 | 키 | 내용 |
 | --- | --- |
@@ -91,7 +93,7 @@ action: APP_CONFIG_YML 경로를 확인하고 검증 결과를 기록한다.
 | `Task Characteristics` | `independence`, `context`, `risk`, `coordination_cost`, `parallel_value` |
 | `Execution Decision` | `executor`, `delegation_reason`, `override`. 모델 선택 시 `model`, `reasoning_effort`, `model_reason` 추가 |
 
-`normal`·`minimal`의 일반적인 root 작업에는 형식적인 advisory 메타데이터가 필요 없습니다. 모델 선택이나 profile 재정의에는 간결한 표준 `Task Profile`, 관련 `Task Characteristics`, `Execution Decision`과 이유를 유지하고 해당하면 선택한 모델·추론 수준도 기록합니다. 표준 필드 밖의 지속적 사실은 모든 상세도에서 `custom_fields`에 남깁니다. 분량을 줄여도 승인·의존성·소유권·검증 요건은 유지합니다.
+표준 필드에 없는 지속적인 사실은 `custom_fields`에 기록합니다. 재정의한 이유를 설명합니다. 승인·의존성·소유권·검증 규칙은 유지됩니다.
 
 Dispatch는 manifest에서 `<model-id> (<effort>)` 같은 legacy `SubAgent Model` 필드를 기록합니다. Root가 Agent 시작 전에 확인하고 이후 갱신에서도 보존합니다. SubAgent가 실행하지 않으면 넣지 않습니다. 기존 이유 필드 별칭도 허용하지만 새 선택 메타데이터는 표준 객체를 사용하세요. [작성 상세도](../guides/authoring-detail.ko.md)와 [SubAgent](../guides/subagents.ko.md)를 참고하세요.
 

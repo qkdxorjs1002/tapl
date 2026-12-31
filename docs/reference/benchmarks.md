@@ -143,7 +143,7 @@ collection; VM setup, scripted-answer gaps and final external audits are exclude
 uncached-input median decreased by 33.2%. Server load and provider caching were
 not controlled, so these results do not establish a speed or cost advantage.
 These measurements describe the earlier single-profile implementation. The
-current default selects all ten feature profiles, including Ouroboros; see
+current default selects six of ten profiles with conditional delivery. See
 [configuration](../guides/configuration.md#behavior-instruction-profiles). The
 new combinations were not measured in this comparison.
 

@@ -152,10 +152,10 @@ def scope_has_install(root: Path) -> bool:
     return (root / VERSION_RELATIVE).is_file()
 
 
-def _stale(root: Path) -> bool:
+def _stale(root: Path, *, launcher_changed: bool = False) -> bool:
     if not scope_has_install(root):
         return False
-    if install.installed_version(root / VERSION_RELATIVE) != __version__:
+    if launcher_changed or install.installed_version(root / VERSION_RELATIVE) != __version__:
         return True
     try:
         return install.read_json(root / INSTALL_STATE_RELATIVE) != managed_install_state()
@@ -263,13 +263,17 @@ def _installed_mode(path: Path, fallback: str) -> str:
 def auto_install_if_needed(
     *, start: Path | None = None, home: Path | None = None,
     taplctl_command: str | None = None, mode: str = install.DEFAULT_HOOK_MODE,
+    scopes: tuple[str, ...] = ("user", "repo"),
+    launcher_changed: bool = False,
 ) -> list[dict[str, Any]]:
     home_path = (home or Path.home()).expanduser()
     root = db.find_repo_root(start)
-    scopes = [("user", home_path), ("repo", root)]
     results = []
-    for scope, scope_root in scopes:
-        if not _stale(scope_root) or (scope == "repo" and not db.discover_db_paths(scope_root)):
+    for scope, scope_root in (("user", home_path), ("repo", root)):
+        if scope not in scopes:
+            continue
+        if (not _stale(scope_root, launcher_changed=launcher_changed)
+                or (scope == "repo" and not db.discover_db_paths(scope_root))):
             continue
         _validate_config(scope_root / config.CONFIG_RELATIVE)
         settings = scope_root / ".claude/settings.json"

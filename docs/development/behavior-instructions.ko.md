@@ -4,7 +4,7 @@
 
 [문서](../README.ko.md) · [English](behavior-instructions.md)
 
-TAPL은 [기능별 지시 원문](../../prompts/behavior/README.md)을 조합해 에이전트에 전달합니다. `behavior.profiles`에서 10개 기능을 독립 선택하며, 우로보로스를 포함한 전체 선택이 기본값입니다. 설정·CLI·Viewer와 기존 단일 프로필 전환은 [설정 안내](../guides/configuration.ko.md#행동-지시-프로필)를 기준으로 합니다.
+TAPL은 [기능별 지시 원문](../../prompts/behavior/README.md)을 조합해 에이전트에 전달합니다. 10개 중 기본으로 6개를 선택합니다. 선택과 전환 방법은 [설정](../guides/configuration.ko.md#행동-지시-프로필)을 참고하세요.
 
 새 기능은 과거 Codex·Claude Code 포팅본의 행동을 책임별로 분리해 작성했습니다. [기능 대응표](../../prompts/behavior/feature-mapping.json)는 원문·패키지 사본·역할과 과거 근거를 연결합니다. [이전 CLI 대화 비교](../reference/benchmarks.ko.md#행동-프로필-비교)는 과거 단일 프로필 구현의 결과이며 새 조합이나 우로보로스의 일반적인 품질 향상을 입증하지 않습니다.
 
@@ -60,31 +60,22 @@ Claude 초안의 기준으로 사용하지 않았습니다.
 
 ## 기능별 전달 규칙
 
-`adaptive`는 기능마다 검토된 요약 또는 전문 하나를 보냅니다. Fast에서는 모두 요약합니다. Standard에서는 아래 기능의 전문을 보내고, Strict에서는 `verification`과 `recovery`도 전문으로 보냅니다. 처음 분류하기 전에는 Standard의 `mixed`를 사용합니다. `full`은 적용하는 모든 기능의 전문을 보냅니다. 언제나 실제 선택 범위 안에서만 적용합니다.
+`adaptive`의 일반 요청에는 기본으로 `intent-continuity`, `clarification`, `verification`의 짧은 지시가 들어갑니다. 다음 표는 Standard와 Strict에서 선택한 모듈을 전문으로 전달하는 조건입니다. 조건부 모듈은 조건이 성립할 때만 나타납니다. Fast는 활성화된 복구와 모니터링을 포함해 요약만 사용합니다. `full`은 선택한 모든 모듈의 전문을 항상 전달합니다.
 
-| 작업 유형 | Standard에서 전문을 보내는 기능 |
+| 상황 | 자세히 전달하는 모듈 |
 | --- | --- |
-| `answer` | `communication` |
-| `investigation` | `exploration` |
-| `analysis` | `exploration`, `verification` |
-| `planning` | `clarification`, `ouroboros` |
-| `implementation`, `mixed` | `completion`, `verification` |
+| Strict 작업, 검증 작업 진행 중 또는 `external` | `verification` |
+| Strict 계획 또는 Strict의 Draft 계획 | `ouroboros`(조건부) |
+| 진행 중인 작업이 없고 차단된 작업이 있거나 `diagnosis` | `recovery`(조건부) |
+| 진행 중인 작업의 `monitoring` | `monitoring`(조건부) |
+| `correction` | `intent-continuity`, `clarification` |
+| 조사·분석·`comparison`·`diagnosis` | `exploration`(선택) |
+| 구현 또는 복합 작업 | `completion`(선택) |
+| 답변 | `communication`(선택) |
 
-Standard와 Strict는 현재 RUN의 상태에 따라 다음 기능도 잠시 확장합니다. `state_summary.behavior_signals`에 해당 신호가 표시됩니다. 사용자의 요청이나 로그에서 키워드를 추측하지 않습니다.
+`initiative`는 선택 기능이며 적응형에서는 짧게 유지합니다. 신호는 사용자 원문을 읽지 않고 상태에서 결정합니다. Draft 계획이나 In Progress 작업은 `comparison`, `diagnosis`, `correction`을 지정할 수 있습니다. `external`과 `monitoring`은 In Progress 작업에서만 적용합니다. 예를 들어 배포 결과를 기다리는 작업에는 `custom_fields={"Behavior Signals":["external","monitoring"]}`을 기록합니다. 적용 중인 신호는 `state_summary.behavior_signals`에 나타납니다. 새 입력 자체는 정정으로 간주하지 않습니다.
 
-| 상황 | 추가로 자세히 전달하는 기능 |
-| --- | --- |
-| Draft 계획 | `clarification`, `ouroboros` |
-| 새 입력 검토가 필요한 `review_input` 또는 `correction` | `intent-continuity`, `clarification` |
-| 진행 중인 `verify` 작업 또는 `external` | `verification` |
-| 차단된 작업이 있고 진행 중인 작업이 없음 | `recovery` |
-| `comparison` | `exploration`, `clarification` |
-| `diagnosis` | `exploration`, `recovery` |
-| `monitoring` | `monitoring` |
-
-예를 들어 배포를 실행하고 결과를 기다리는 작업에는 `custom_fields={"Behavior Signals":["external","monitoring"]}`을 넣습니다. 이 필드의 신호는 계획이 Draft이거나 작업이 In Progress일 때만 적용됩니다. 해당 상태를 벗어나면 남은 조건에 맞춰 상세도를 다시 정합니다. 활성화된 기능만 사용하며 실행 권한에는 영향이 없습니다.
-
-단계별 조건은 본문에 들어갑니다. 두 기능을 모두 선택한 경우에만 조합 규칙을 덧붙입니다. 필수 답변을 얻은 뒤 의존하는 개선을 진행하고, 필요한 검증을 마쳐야 완료를 주장합니다. 판단 근거가 충분하면 탐색을 마치고, 대기 중인 상태와 관찰 실패를 구분합니다. 계획 검토는 정한 조건에서 끝나며 별도 승인 절차를 만들지 않습니다.
+신호는 권한을 부여하거나 선택하지 않은 프로필을 켤 수 없습니다. 두 모듈이 모두 활성 상태일 때만 조합 규칙을 전달합니다. 문맥이 바뀌면 `behavior_update`가 모듈을 추가·교체·제거하고 조합 규칙을 바꾸거나 비울 수 있습니다. [MCP 계약](../reference/mcp.ko.md)을 참고하세요.
 
 우로보로스는 기존 계획의 메모에 주요 누락, 보완 사항과 미해결 항목을 요약합니다. 선택적으로 `custom_fields.Ouroboros`에 아래처럼 횟수를 저장합니다. `gaps = fixed + open`이고, 새 누락을 발견한 횟수 `productive_passes`는 전체 검토 횟수 `passes` 이하이며 `budget` 안에서 끝냅니다. 새 누락이 없으면 `stable`, 한도를 소진하면 `budget`으로 기록합니다. 집계는 유효한 숫자만 사용하고 미기록·형식 오류를 따로 셉니다. 이 수치는 에이전트의 자체 보고입니다.
 

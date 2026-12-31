@@ -102,7 +102,7 @@ jobs:
       - name: Test Windows runtime regressions
         run: |
           python -m pip install "./tapl[test]"
-          python -m pytest -q tapl/tests/test_windows_runtime.py
+          python -m pytest -q tapl/tests/test_windows_runtime.py tapl/tests/test_upgrade_refresh.py
 
       - name: Test version-bound Windows release assets
         run: python -m unittest -v tapl.tests.test_release_packaging.WindowsInstallerAssetTests

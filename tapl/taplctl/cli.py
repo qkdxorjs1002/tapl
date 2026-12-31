@@ -108,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
 
 def auto_install_before_handler(args: argparse.Namespace) -> None:
     if not should_skip_auto_install(args):
+        if args.command == "doctor" and (active := updater.active_installation()):
+            from .upgrade_refresh import refresh_connected
+
+            refresh_connected(active)
+            return
         tapl_install.auto_install_if_needed()
 
 
@@ -587,9 +592,14 @@ def cmd_update(args: argparse.Namespace) -> int:
 def cmd_upgrade(args: argparse.Namespace) -> int:
     payload = updater.update_installation()
     if payload.get("ok") and payload.get("updated") and (venv := payload.get("venv")):
+        from .upgrade_refresh import refresh_after_activation
+
         launcher = Path(payload.get("executable", ""))
         python_path = "Scripts/python.exe" if launcher.suffix.lower() == ".cmd" else "bin/python"
-        attach_reindex_receipt(args, payload, python=Path(venv) / python_path)
+        python = Path(venv) / python_path
+        if warning := refresh_after_activation(python):
+            payload["warning"] = " ".join(filter(None, (payload.get("warning"), warning)))
+        attach_reindex_receipt(args, payload, python=python)
     emit_update(args, payload)
     return 0
 

@@ -22,7 +22,9 @@ See [Agent integration](integrations.md#choose-a-connection-scope) for MCP/hook 
 
 ## Hooks and session ownership
 
-`SessionStart` and `UserPromptSubmit` supply context, `PreToolUse` checks durable edits, `PostToolUse` supplies research-recording guidance, and `Stop` checks remaining workflow work. Claude receives event-specific `additionalContext` and denial responses. TAPL does not auto-allow a call or change Claude's permission rules. Enforced hooks are workflow checks, not a security sandbox.
+`SessionStart` and `UserPromptSubmit` supply context, `PreToolUse` observes tool use and checks durable edits, `PostToolUse` supplies research-recording guidance, and `Stop` checks remaining workflow work. Claude receives event-specific `additionalContext` and denial responses. TAPL does not auto-allow a call or change Claude's permission rules. Enforced hooks are workflow checks, not a security sandbox.
+
+A [tool-free answer](../concepts/workflow.md#direct-answers) can leave a content-free receipt only when the host supplies matching session and turn IDs at submission and completion. If the turn ID is missing, TAPL keeps the RUN so a delayed response cannot remove work.
 
 Use the exact TAPL `session_id` from hook context on **every** MCP call. Claude's owner is `claude-code:<native-session-id>`; raw, missing and foreign-client IDs are rejected. Codex keeps its existing IDs and isolated legacy behavior. The shared DB can hold separate RUNs for both clients without transferring approvals, queues or completion ownership. Files remain shared, so coordinate concurrent edits or use worktrees.
 

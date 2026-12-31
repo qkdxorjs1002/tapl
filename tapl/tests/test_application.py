@@ -245,7 +245,14 @@ def test_application_derives_record_mode_from_work_type_and_workflow_mode() -> N
     cases = (
         ("answer", "fast", "lightweight"),
         ("implementation", "fast", "planned"),
-        ("analysis", "standard", "planned"),
+        ("answer", "standard", "lightweight"),
+        ("investigation", "standard", "lightweight"),
+        ("analysis", "standard", "lightweight"),
+        ("planning", "standard", "planned"),
+        ("planning", "fast", "lightweight"),
+        ("mixed", "fast", "planned"),
+        ("analysis", "strict", "planned"),
+        ("investigation", "strict", "planned"),
         ("planning", "strict", "planned"),
     )
     for work_type, workflow_mode, expected_record_mode in cases:
@@ -502,6 +509,10 @@ def test_applying_plan_promotes_only_record_mode() -> None:
         assert run["work_type"] == "investigation"
         assert run["workflow_mode"] == "fast"
         assert run["record_mode"] == "planned"
+        for mode in ("standard", "fast"):
+            reread = app.summarize_run("More evidence", work_type="analysis", workflow_mode=mode)
+            assert reread["active_run"]["record_mode"] == "planned"
+            assert app.get_status()["counts"]["plans"] == 1
 
 
 def test_application_partial_updates_preserve_omitted_fields_and_nested_null_deletes() -> None:

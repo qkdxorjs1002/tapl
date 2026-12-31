@@ -202,7 +202,8 @@ def exercise(args) -> None:
         assert any(o.get("status") == "recalled" and o.get("memories") for o in data), "No recalled memory observed"
         assert archives >= 2, "Reuse run was not archived"
     else:
-        assert reviews[-1].get("decision") == "skip" and reviews[-1].get("reason"), "Trivial edit did not record a reasoned skip"
+        assert reviews[-1]["status"] == "ok" and reviews[-1].get("decision") == "skip", "Trivial edit did not skip capture"
+        assert not reviews[-1]["pending_errors"] and not reviews[-1]["capture_count"]
         assert {m["memory_id"] for m in memories} == set(before_memories), "Trivial edit changed the memory inventory"
         assert "transactoin" not in (root / "README.md").read_text(), "Requested typo remains"
         assert archives >= 3, "Skip run was not archived"

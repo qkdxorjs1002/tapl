@@ -582,7 +582,7 @@ function WorkbenchShell(props: WorkbenchProps & { setBackLayer: (element: HTMLDi
         {props.settingsUpgrade && page === 'current' && !tourStep && (
           <button type="button" className="wb-upgrade-link" onClick={() => selectPage('settings')}>
             <Icon name="settings" />
-            {props.locale === 'ko' ? '새 기본 기능인 우로보로스가 꺼져 있습니다. 설정 검토' : 'Ouroboros is off in your older settings. Review new defaults'}
+            {props.locale === 'ko' ? '기존 설정에서 우로보로스가 꺼져 있습니다. 행동 프로필 검토' : 'Ouroboros is off in your older settings. Review behavior profiles'}
           </button>
         )}
         <div

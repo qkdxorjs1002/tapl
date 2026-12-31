@@ -24,7 +24,7 @@ def build_context(
     state, plan_task = decision.state, decision.check
     authoring_policy = state["authoring_policy"]
     prompt = prompt_summary(payload or {})
-    helper = bool((payload or {}).get("agent_id"))
+    helper = "agent_id" in (payload or {})
     confirmation = state["execution_confirmation"] if not helper and event in {"UserPromptSubmit", "Manual"} else None
     covered_issue_codes = covered_validation_issue_codes(state, plan_task)
     return {
@@ -78,6 +78,13 @@ def format_context(packet: dict[str, Any]) -> str:
         "tapl context:",
         f"- session_id: {packet.get('session_id', '')!r}; pass this exact value on every TAPL tool call.",
     ]
+    # A freshly opened root turn needs only the entry rule and owner identity.
+    # Keep the full packet for structured clients, helpers and resumed work.
+    if (packet["event"] == "UserPromptSubmit" and run.get("request_summary") == db.DEFAULT_REQUEST_SUMMARY
+            and not run.get("split_group_id") and not any(counts.values())
+            and packet.get("workflow_guidance") and not packet.get("validation_issues")
+            and not packet.get("coverage_reminder")):
+        return "\n".join([*lines, *packet.get("instructions", []), packet["workflow_guidance"][0]])
     if packet.get("coverage_reminder"):
         lines.append("- " + packet["coverage_reminder"])
     authoring_policy = packet.get("authoring_policy")
@@ -224,12 +231,14 @@ def next_actions(
     run = state.get("active_run") if isinstance(state.get("active_run"), dict) else {}
     if run.get("request_summary") == db.DEFAULT_REQUEST_SUMMARY:
         return [tapl_prompt.summarize_request_next_action()]
+    if event == "UserPromptSubmit" and state.get("plans"):
+        actions.append(requirements.FOLLOW_UP_GUIDANCE)
     primary = workflow_engine.Decision(state, plan_task).actions()[0]
     action = primary["name"]
     if action == "review-memory":
-        return [workflow_rules.REVIEW_GUIDANCE]
+        return actions + [workflow_rules.REVIEW_GUIDANCE]
     if action == "await-user-confirmation":
-        return [tapl_prompt.approval_rejected_next_action()]
+        return actions + [tapl_prompt.approval_rejected_next_action()]
     if run.get("work_type") == "planning" and not state.get("tasks"):
         confirmation = None
     if event == "UserPromptSubmit":
@@ -237,7 +246,7 @@ def next_actions(
         if direction_action:
             actions.append(direction_action)
     if action == "archive-run":
-        return actions + [primary["reason"] + " Use `tapl_finish_archive` with the recorded RUN's `expected_run_id`."]
+        return actions + [primary["reason"]]
     if action == "confirm-after-plan":
         return actions + [primary["reason"]]
     if action == "finish-run":

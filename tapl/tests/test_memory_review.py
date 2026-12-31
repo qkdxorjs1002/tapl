@@ -34,17 +34,52 @@ def skip(app, run_id):
     return finish(app, run_id, memory_review={'decision': 'skip', 'reason': 'No additional verified reusable lesson.'})
 
 
-def test_review_required_persists_and_reasoned_skip_resolves(app):
+@pytest.mark.parametrize('options', [{}, {'memory_candidates': [], 'memory_uses': []}])
+def test_empty_finish_auto_skips_without_a_reason_and_can_archive(app, options):
     run_id = start(app)
-    assert finish(app, run_id)['status'] == 'review_required'
+    result = finish(app, run_id, **options)
+    assert result['status'] == 'ok' and result['review']['decision'] == 'skip'
+    assert 'reason' not in result['review']
+    assert not result['captures'] and not result['errors']
+    assert app.get_next()['recommendations'][0]['name'] == 'archive-run'
+    assert finish(app, run_id)['review']['decision'] == 'skip'
+    app.finish_archive('no-candidates', expected_run_id=run_id)
+
+
+def test_explicit_capture_persists_and_reasoned_skip_resolves(app):
+    run_id = start(app)
+    review = {'decision': 'capture', 'reason': 'Check the source first.'}
+    assert finish(app, run_id, memory_review=review)['status'] == 'review_required'
     assert app.get_status()['active_run']['result_summary']
     assert app.get_next()['memory_review']['status'] == 'review_required'
     assert app.get_next()['recommendations'][0]['name'] == 'review-memory'
     with pytest.raises(ValueError, match='memory review pending'):
         app.finish_archive('blocked', expected_run_id=run_id)
-    assert finish(app, run_id)['status'] == 'review_required'
+    retry = finish(app, run_id)
+    assert retry['status'] == 'review_required'
+    assert retry['review']['reason'] == review['reason']
     assert skip(app, run_id)['status'] == 'ok'
+    assert finish(app, run_id)['review']['reason'] == 'No additional verified reusable lesson.'
     app.finish_archive('reviewed', expected_run_id=run_id)
+
+
+@pytest.mark.parametrize('decision', [None, {'decision': 'capture'}])
+def test_interrupted_review_blocks_archive_until_finish_resolves_it(app, decision):
+    run_id = start(app)
+    with app._connection() as conn:
+        db.update_active_run_summary(conn, result_summary='Result saved before interruption')
+        recall.require_review(conn, run_id, review=decision)
+        conn.commit()
+    with pytest.raises(ValueError, match='memory review pending'):
+        app.finish_archive('interrupted', expected_run_id=run_id)
+    resumed = finish(app, run_id)
+    if decision:
+        assert resumed['status'] == 'review_required'
+        assert resumed['review']['decision'] == 'capture'
+        assert finish(app, run_id, memory_candidates=[candidate(run_id)])['status'] == 'ok'
+    else:
+        assert resumed['status'] == 'ok' and resumed['review']['decision'] == 'skip'
+    app.finish_archive('resolved', expected_run_id=run_id)
 
 
 @pytest.mark.parametrize('review,candidates', [({'decision': 'skip'}, None), ({'decision': 'skip', 'reason': ' '}, None),
@@ -82,6 +117,8 @@ def test_corrected_failed_slot_retry_and_exhaustion(app):
     assert finish(app, run_id, memory_candidates=[bad])['status'] == 'failed'
     fixed = candidate(run_id)
     assert finish(app, run_id, memory_candidates=[fixed])['status'] == 'ok'
+    replay = finish(app, run_id)
+    assert replay['review']['decision'] == 'capture' and replay['review']['capture_count'] == 1
     # A completed slot always replays idempotently, even after conflicting attempts.
     finish(app, run_id, memory_candidates=[bad])
     finish(app, run_id, memory_candidates=[bad])
@@ -105,6 +142,18 @@ def test_legacy_and_disabled_runs_can_archive(app):
     assert app.get_status()['memory_review']['status'] == 'disabled'
     assert finish(app, run_id)['status'] == 'disabled'
     app.finish_archive('disabled', expected_run_id=run_id)
+
+
+def test_explicit_capture_survives_interruption_between_result_and_review(app):
+    run_id = start(app)
+    with mock.patch.object(recall, "finish_memories", side_effect=KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            finish(app, run_id, memory_review={"decision": "capture"})
+    assert app.get_status()["memory_review"]["decision"] == "capture"
+    assert finish(app, run_id)["status"] == "review_required"
+    with pytest.raises(ValueError, match="memory review pending"):
+        app.finish_archive("incomplete", expected_run_id=run_id)
+    assert finish(app, run_id, memory_candidates=[candidate(run_id)])["status"] == "ok"
 
 
 def test_internal_failure_safe_result_and_corrected_retry(app):
@@ -196,7 +245,8 @@ def test_unrelated_success_cannot_clear_internal_capture_failure(app):
     assert finish(app, run_id, memory_candidates=[candidate(run_id)])['status'] == 'ok'
 
 
-def test_use_partial_success_survives_noop(app):
+@pytest.mark.parametrize('review', [None, {'decision': 'skip', 'reason': 'No new lesson.'}])
+def test_use_partial_success_survives_noop(app, review):
     first = start(app)
     memory_id = finish(app, first, memory_candidates=[candidate(first)])['captures'][0]['memory_id']
     app.finish_archive('original', expected_run_id=first)
@@ -205,5 +255,9 @@ def test_use_partial_success_survives_noop(app):
         {'memory_id': memory_id, 'revision': 1, 'source_checked': True, 'usage': 'Checked original rollback guidance.'},
         {'memory_id': 'missing', 'revision': 1, 'source_checked': True, 'usage': 'Invalid reference.'},
     ]
-    assert finish(app, current, memory_uses=uses, memory_review={'decision': 'skip', 'reason': 'No new lesson.'})['status'] == 'partial'
+    partial = finish(app, current, memory_uses=uses, memory_review=review)
+    assert partial['status'] == 'partial'
+    assert partial['review']['decision'] == ('skip' if review else None)
     assert finish(app, current)['status'] == 'partial'
+    with pytest.raises(ValueError, match='memory review pending'):
+        app.finish_archive('partial-use', expected_run_id=current)

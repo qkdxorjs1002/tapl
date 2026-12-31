@@ -16,8 +16,10 @@ SELECTIONS = ((), ("verification",), ("communication", "completion"), behavior.D
 def test_missing_profiles_default_without_creating_config(tmp_path: Path) -> None:
     path = tmp_path / "missing.toml"
     loaded = config.load(path)
-    assert loaded.behavior.profiles == behavior.DEFAULT_PROFILES == behavior.PROFILE_IDS
-    assert len(loaded.behavior.profiles) == 10
+    assert loaded.behavior.profiles == behavior.DEFAULT_PROFILES == (
+        "intent-continuity", "clarification", "verification", "recovery", "monitoring", "ouroboros",
+    )
+    assert len(behavior.PROFILE_IDS) == 10
     assert loaded.behavior.delivery == "adaptive"
     assert loaded.as_dict()["behavior"] == {"profiles": list(behavior.DEFAULT_PROFILES), "delivery": "adaptive"}
     assert config.BehaviorConfig().profiles == behavior.DEFAULT_PROFILES
@@ -179,7 +181,7 @@ def test_canonical_save_migrates_legacy_preserving_comments_and_unrelated_settin
 
 
 @pytest.mark.parametrize("key", ("behavior.profiles", "behavior.profile"))
-def test_unset_removes_legacy_alias_and_restores_full_default(tmp_path: Path, key: str) -> None:
+def test_unset_removes_legacy_alias_and_restores_current_default(tmp_path: Path, key: str) -> None:
     path = tmp_path / "config.toml"
     path.write_text('[behavior]\nprofile = "off" # disable\ncustom = 1\n')
     assert config_editor.unset_value(path, key).changed

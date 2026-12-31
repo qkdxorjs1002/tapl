@@ -2,14 +2,14 @@
 
 [문서 홈](../README.ko.md) · [English](authoring-detail.md)
 
-`workflow.authoring_detail`은 PLAN·TASK 본문과 작업 분할 수준을 조절합니다. 기본값 `auto`는 활성 RUN의 Fast/Standard/Strict 모드에 따라 상세도를 결정합니다. 기록이 필요한 경우에만 적용하므로 Fast lightweight는 여전히 PLAN·TASK가 필요 없습니다. 분류·승인·완료 gate는 유지합니다.
+`workflow.authoring_detail`은 필요한 계획과 작업에 기록할 내용의 상세도를 조절합니다. 기본값 `auto`는 활성 RUN의 엄격도를 따릅니다. [Lightweight 작업](../concepts/workflow.ko.md)에는 PLAN과 TASK가 필요 없습니다. 분류와 실행 승인 규칙은 유지됩니다.
 
 ## 수준 선택
 
 | 값 | 작성 방식 |
 | --- | --- |
 | `auto` · 기본 | Fast → `minimal`, Standard → `normal`, Strict → `precise`. 활성 RUN이 없으면 `normal`로 동작합니다. |
-| `precise` · 정확하게 | 상세한 작성으로 고정하며 독립적인 편집·마이그레이션·검증 단계를 나눕니다. |
+| `precise` · 정확하게 | 위험과 근거를 명확히 씁니다. 담당 범위·의존성·마이그레이션·롤백·검증을 따로 관리할 때 작업을 나눕니다. |
 | `normal` · 보통 | 간결한 작성으로 고정하며 관련 편집을 묶고 실질적인 검증이나 독립 위험은 필요할 때 분리합니다. |
 | `minimal` · 최소 | 목표·실행·검증 중심으로 고정하며 공유 PLAN을 참조하고 관련 변경과 검증을 묶습니다. |
 
@@ -32,13 +32,13 @@ taplctl config unset workflow.authoring_detail  # 기본값 auto 복원
 
 모든 수준에서 요구사항 추적과 실행 가능한 검증을 유지합니다. TASK에는 `goal`, `action`, `verification`이 필요하며 완료 시 `result`, 차단 시 `blocker`와 `next_action`을 기록합니다. 바뀐 필드를 갱신하고 공유 PLAN 사실을 참조합니다. 자연어는 사용자 언어의 문법과 띄어쓰기를 유지하고 식별자·경로·명령·인용은 원문 그대로 둡니다.
 
-작업 묶음은 유효 상세도를 따릅니다. `precise`는 독립적인 편집·마이그레이션·검증을 나눕니다. `normal`은 관련 편집을 일관된 TASK로 묶고 위험·소유권·의존성·검토가 다르면 분리합니다. `minimal`은 이 경계를 지키면서 관련 실행과 검증을 가능한 작은 일관된 단위로 묶습니다.
+모든 수준에서 관련 수정과 확인을 한 작업에 묶을 수 있습니다. 담당 범위·의존성·독립적인 위험·검증 방식이 다를 때 분리합니다. 범위를 한 작업으로 검증할 수 있다면 `precise`에서도 한 개면 충분합니다.
 
-유효 상세도가 `normal`·`minimal`인 일반 root 작업에는 형식만 채우는 advisory `custom_fields`가 필요하지 않습니다. 표준 필드에 없는 지속적인 사실만 간결하게 추가합니다. 단, 모델 선택이나 profile override가 있으면 다음 정보는 유지합니다.
+모든 상세도에서 루트가 직접 처리하는 일반 작업에는 선택 메타데이터가 필요 없습니다. 위임·모델 선택·프로필 재정의가 있을 때 아래 관련 `custom_fields`를 기록합니다.
 
 - `Task Profile`: `name`, `match_reason`.
 - 관련 `Task Characteristics`: 독립성, context, risk, coordination cost, parallel value.
-- `Execution Decision`: `executor`, `delegation_reason`, `model`, `reasoning_effort`, `model_reason`. Override는 이유를 설명합니다.
+- `Execution Decision`에는 `executor`, `delegation_reason`, `override`와 재정의 사유를 넣습니다. 모델을 선택하면 `model`, `reasoning_effort`, `model_reason`을 추가합니다.
 
 공유 사실은 PLAN을 참조하고 JSON key와 type을 유지합니다. Dispatch가 쓴 `SubAgent Model`을 보존하고 root는 spawn 전에 manifest를 확인합니다. 중복 custom field 삭제에는 최상위 `null`만 사용합니다. 조건부 `User Notes`도 표준 필드에 없는 지속적인 사용자 사실이 있을 때만 기록합니다. 표준 객체와 dispatch 요건은 [기록](../concepts/records.ko.md)과 [SubAgent](subagents.ko.md)를 참고하세요.
 

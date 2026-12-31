@@ -50,7 +50,13 @@ def next_recommendations(
                                "Execution was rejected. Wait for new explicit authorization before executing.")]
     if (run.get("work_type") != "planning" and str(run.get("result_summary") or "").strip()
             and not state.get("incomplete_tasks") and not state.get("active_batches")):
-        return [recommendation("archive-run", "The result is recorded and ready to archive.")]
+        if (run.get("record_mode") == "lightweight" and not run.get("split_group_id")
+                and not state.get("plans") and not state.get("tasks") and not state.get("findings")):
+            return [recommendation(
+                "archive-run", "Result saved. Reply now if the Stop hook will archive this RUN. "
+                "Otherwise use tapl_finish_archive with the same expected_run_id.",
+            )]
+        return [recommendation("archive-run", "The result is recorded. Use `tapl_finish_archive` with the original `expected_run_id`.")]
 
     plans = state.get("plans") if isinstance(state.get("plans"), list) else []
     tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
@@ -63,8 +69,8 @@ def next_recommendations(
                 recommendation(
                     "finish-run",
                     (
-                        "This run has a derived lightweight record_mode; complete the Fast non-durable work without plan/task "
-                        "records, or apply a plan first if the work becomes complex or requires durable edits."
+                        "Complete this read-only RUN without plan/task records. Save the verified result with "
+                        "tapl_finish_run. Reclassify and plan before any durable change."
                     ),
                 )
             ]
@@ -143,7 +149,10 @@ def next_recommendations(
         ids = ", ".join(map(workflow_rules.label, selected))
         reasons = {
             "start-task": f"Start {ids} immediately before execution.",
-            "dispatch-parallel-tasks": f"Dispatch {ids} with a current, allowed model selection for each task.",
+            "dispatch-parallel-tasks": (
+                f"Dispatch {ids}. Set execution_metadata[task_id] directly to {{model, reasoning_effort}} "
+                "from the saved allowlist and live tool for each task."
+            ),
             "resolve-blocker": (
                 f"{ids} is blocked. Resolve and resume when possible. Otherwise report gaps and leave the RUN open. "
                 "Do not skip a blocker to advance, finish or archive."

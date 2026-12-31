@@ -18,7 +18,8 @@ pending or disabled, or if the user or host restricts delegation.
   candidates, choose from the saved allowlist intersected with live tool support.
   Keep work on the root when no eligible selection exists.
 - Use bounded read-only helpers for independent exploration when useful. Keep
-  trivial checks local and respect the shared scouting budget.
+  trivial checks local. Give helpers a focused question and stop when the
+  evidence resolves it. Do not delegate recursively.
 - For executable tasks, obtain execution approval and follow TAPL's dependency,
   exclusive path and atomic dispatch rules. Verify the manifest before spawning.
   Only the root writes TAPL state and settles each execution by its exact ID.

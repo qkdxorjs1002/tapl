@@ -143,7 +143,7 @@ def test_claude_renderer_has_host_tools_and_complete_parallel_protocol() -> None
                      'tapl_dispatch_tasks', 'tapl_complete_task', 'tapl_block_task', 'tapl_skip_task',
                      'tapl_recover_batch', 'owned_paths',
                      'claude-code:', 'v2.1.292', 'CLAUDE_CODE_EFFORT_LEVEL', 'unspecified effort',
-                     'workspace context', 'Root alone', 'at most three targeted read-only local lookups'):
+                     'workspace context', 'Root alone', 'focused read-only local checks'):
         assert required in rendered
     for leak in ('Code mode:', 'CODEX_THREAD_ID', 'Codex', 'fork_turns=', 'autoResolutionMs=',
                  'UserPromptSubmit developer context', 'AskUserQuestion'):

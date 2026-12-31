@@ -61,7 +61,7 @@ schema 16은 PLAN 기준과 변경 내역, TASK 연결, 최초 검증 계획과 
 
 ## 훅 이벤트 정리
 
-승인, 압축 복구, 루트 요청, 보관처럼 실행 판단에 쓰이는 기록은 워크플로 DB에 남습니다. `UserPromptSubmit`은 턴 ID가 있을 때 SHA-256 해시만, `SessionStart`는 제공된 `source`만 JSON에 남깁니다. `PostCompact`와 `Stop`은 빈 JSON 객체를 사용합니다. 진단 메시지와 보관 요약은 별도로 저장될 수 있습니다.
+워크플로 DB는 승인·압축 복구·루트 요청·보관에 필요한 근거를 유지합니다. `UserPromptSubmit`에는 턴 ID의 SHA-256 해시와 임시 `direct_reply` 표시가 들어갈 수 있습니다. 해당 턴에서 도구 사용을 확인하면 표시를 지웁니다. [도구 없이 끝난 답변](../concepts/workflow.ko.md#direct-answers)을 확인하면 임시 RUN을 정리하고 요청 이벤트를 `direct_answer_handled`로 바꿉니다. 이벤트에 처리 시각·세션·모드가 남고 메시지는 비어 있으며 JSON 본문은 `{}`입니다. 질문·답변 원문과 턴 해시는 남지 않습니다. `SessionStart`는 전달받은 `source`만 보관합니다. `PostCompact`와 일반 `Stop`의 JSON은 빈 객체입니다. 진단 메시지와 일반 보관 요약은 별도입니다.
 
 `PreToolUse`, `PostToolUse`, `PermissionRequest`와 귀속되지 않은 Stop은 개인 로그 `~/.tapl/observations.sqlite3`에 기록합니다. 전체 최근 2,048건을 유지하고 도구 입력과 출력은 저장하지 않습니다. Viewer와 MCP의 최근 이벤트는 같은 DB 경로, 세션, 선택한 RUN에 해당하는 기록만 합칩니다. 진단 로그에 접근할 수 없어도 승인 판단은 유지됩니다. 기존 DB의 과거 이벤트는 자동 이전하지 않습니다.
 

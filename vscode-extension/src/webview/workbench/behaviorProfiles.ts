@@ -1,4 +1,17 @@
-import type { SupportedLocale } from '../../i18n';
+import { settingsFieldText, type SupportedLocale } from '../../i18n';
+
+/** Older servers select the whole catalog and still use the original delivery rules. */
+export function viewerFieldText(locale: SupportedLocale, key: string, description: string, hasOptionalProfiles: boolean) {
+  const copy = settingsFieldText(locale, key, description);
+  if (!hasOptionalProfiles) return copy;
+  if (key === 'behavior.profiles') return { label: copy.label, help: locale === 'ko'
+    ? 'TAPL이 전달할 수 있는 행동 지시를 선택합니다. 모두 해제하면 추가 지시를 적용하지 않습니다. SubAgent 라우팅과 별개입니다.'
+    : 'Choose which instructions TAPL can send. Clear all to disable additions. This selection is separate from SubAgent routing.' };
+  if (key === 'behavior.delivery') return { label: copy.label, help: locale === 'ko'
+    ? '자동 조절은 상황에 따라 전달할 지시와 상세 수준을 정합니다. taplctl 10.x에서는 작업이 막히거나 원인을 진단할 때 복구를, 대기 중인 작업에는 모니터링을, Strict 모드에서 계획을 세우거나 초안을 검토할 때 우로보로스를 전달합니다. 전문을 선택하면 항상 선택한 모든 프로필의 전체 내용을 전달합니다.'
+    : 'Adaptive adjusts which instructions to send and how much detail to include. In taplctl 10.x, Recovery applies to blocked work or diagnosis, Monitoring to an active wait, and Ouroboros to planning or draft review in Strict mode. Full always sends the complete text of every selected profile.' };
+  return copy;
+}
 
 /** Display copy only; editable IDs and their order come from the server registry. */
 const profiles: Record<string, [string, string, string, string]> = {

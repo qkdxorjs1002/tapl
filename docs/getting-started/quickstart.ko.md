@@ -6,16 +6,12 @@ TAPL을 설치하고 Codex 또는 Claude Code에 연결한 뒤 평소처럼 작�
 
 ## 1. TAPL 설치
 
-macOS의 Homebrew에서는 클라이언트에 맞는 formula 하나를 선택합니다.
+두 클라이언트 모두 [10.x 안정판](installation.ko.md#release-lines)을 권장합니다. macOS에서는 Homebrew로 설치합니다.
 
 ```sh
 brew tap qkdxorjs1002/tap
-# Codex:
 brew trust --formula qkdxorjs1002/tap/taplctl
 brew install taplctl
-# 또는 Claude Code:
-brew trust --formula qkdxorjs1002/tap/taplctl-pre
-brew install taplctl-pre
 ```
 
 Linux·Windows·시맨틱 검색·채널 선택은 [설치 안내](installation.ko.md)를 따르세요. 설치를 맡기려면 [Agent 설치 프롬프트](integrations.ko.md#agent에게-tapl-설치-맡기기)를 복사합니다.
@@ -52,7 +48,7 @@ taplctl doctor
 
 코딩 Agent는 현재 TAPL 정책과 세션 상태를 읽고 요청을 분류하며 관련 이력을 확인하고 필요한 작업을 계획합니다. 수정·테스트를 명시적으로 요청하면 그 범위의 실행 승인으로 취급합니다. 중요한 범위나 선택지가 미정이면 추가 확인이 필요할 수 있습니다.
 
-**Implementation · Standard · Planned** 같은 RUN 분류와 간결한 계획·실행·검증 안내가 표시됩니다. 실제 분류는 작업에 따라 달라집니다. 보안·권한 변경에는 Strict 엄격도가 필요하고 Fast의 비영구 답변에는 PLAN·TASK가 필요 없을 수 있습니다.
+에이전트는 주요 진행 상황과 결정을 알려줍니다. 분류와 기록은 Viewer에서 확인합니다. Fast와 Standard의 읽기 전용 답변·조사·분석은 PLAN과 TASK 없이 마칠 수 있습니다. 보안·권한 변경에는 Strict가 필요합니다. [도구 없이 바로 끝난 새 답변](../concepts/workflow.ko.md#direct-answers)은 Viewer에 RUN이 남지 않을 수 있습니다.
 
 계획형 작업에서는 Agent가 계획과 Task를 기록하고 승인된 작업을 실행·검증하며 의사결정에 영향을 주는 발견 사항을 남깁니다. 완료 시 유용한 기억 후보를 검토하고 결과를 기록한 뒤 남은 작업과 기억 오류를 해결하고 아카이브합니다. 계획만 요청한 경우 실행이나 종료를 선택할 때까지 활성 상태를 유지합니다.
 

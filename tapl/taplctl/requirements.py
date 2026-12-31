@@ -11,11 +11,10 @@ from typing import Any
 from . import storage_core
 
 Record = dict[str, Any]
-REVIEW_GUIDANCE = (
-    "Compare new user input with the plan now. Use tapl_apply_plan with change and new requirements "
-    "for added tests before executing them. Record inquiry for a question or confirm for unchanged scope. "
-    "After a scope change renew approval and restart the active task or recover its batch. "
-    "Use tapl_create_task to extend an existing Pending verification task before external dependencies."
+FOLLOW_UP_GUIDANCE = (
+    "Answer questions about unchanged scope from retained context. No status lookup, plan write or new approval "
+    "is needed just to acknowledge input. For changed scope, preserve prior criteria and use tapl_apply_plan "
+    "with change and requirements before work. Renew execution approval and restart or recover affected tasks."
 )
 
 _TRACE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59})(?:[ \t]*[:：][ \t]*|[ \t]+)(.+)$", re.M)
@@ -270,8 +269,6 @@ def project(conn, run, plans, tasks) -> Record | None:
     for task in tasks:
         task.update(saved.get(task["id"], {}))
     results, warnings, changes = [], [], []
-    # Zero is a recorded plan made before the first observed prompt. Legacy plans have no marker.
-    last_prompt = None
     implementation = run["work_type"] in ("mixed", "implementation") if plans else False
     final = bool(dict(run).get("result_summary") or dict(run).get("status") == "archived")
     running = any(t["status"] in ("Pending", "In Progress") for t in tasks)
@@ -279,7 +276,6 @@ def project(conn, run, plans, tasks) -> Record | None:
         data = saved.get(plan["id"])
         if not data:
             continue
-        last_prompt = max(last_prompt or 0, data["prompt"])
         plan_id = plan["stable_id"]
         related = [t for t in tasks if t["spec_id"] == plan_id]
         if data["changes"]:
@@ -308,30 +304,24 @@ def project(conn, run, plans, tasks) -> Record | None:
             plan["requirement_history"] = data
             plan["coverage"] = rows
         results.extend(rows)
-    review_input = bool(implementation and last_prompt is not None and prompt_id(conn, run["id"]) > last_prompt)
-    if not results and not warnings and not changes and not review_input:
+    if not results and not warnings and not changes:
         return None
     required = [r for r in results if r.get("required", True) and r["status"] != "excluded"]
     pending = [r for r in required if r["status"] != "verified"]
     report = {"total": len(required), "open": len(pending), "requirements": results, "warnings": warnings}
     if changes:
         report["latest_change"] = max(changes, key=lambda c: c[0])[1]
-    if review_input:
-        report["review_input"] = True
-        warnings.append({"plan_id": None, "id": None, "reason": "review_input"})
     return report
 
 
 def compact(report: Record | None) -> Record:
     if not report:
         return {}
-    result = {k: report[k] for k in ("total", "open", "review_input") if k in report}
+    result = {k: report[k] for k in ("total", "open")}
     pending = [r for r in report["requirements"] if r.get("required", True)
                and r["status"] not in ("verified", "excluded")]
     result["remaining"] = [{k: r[k] for k in ("plan_id", "id", "status")} |
                            {"text": r["text"][:96], "method": r.get("method", "")[:80]} for r in pending[:4]]
-    if report.get("review_input"):
-        result["guidance"] = REVIEW_GUIDANCE
     result["warning_count"] = len(report["warnings"])
     result["warnings"] = report["warnings"][:4]
     if "latest_change" in report:
@@ -345,11 +335,10 @@ def notice(report: Record | None) -> str:
         return ""
     ids = ", ".join(f"{r['plan_id']}/{r['id']} ({r['reason']})"
                     for r in report["warnings"][:4] if r.get("plan_id"))
-    review = " " + REVIEW_GUIDANCE if report.get("review_input") else ""
     if not ids:
-        return review.strip()
+        return ""
     return (f"Coverage warning ({len(report['warnings'])}): {ids}. Review evidence with "
-            "tapl_get_status(full=true) and disclose gaps." + review)
+            "tapl_get_status(full=true) and disclose gaps.")
 
 
 def resume(state: Record) -> Record:
@@ -362,9 +351,7 @@ def resume(state: Record) -> Record:
         {"plan_id": task["spec_id"], "task_id": task["stable_id"]}
         for task in state["tasks"] if task["status"] == "Pending" and task.get("role") == "verify"
     ]
-    if pending_checks and (summary.get("review_input") or any(
-        row["status"] == "unlinked" for row in summary["remaining"]
-    )):
+    if pending_checks and any(row["status"] == "unlinked" for row in summary["remaining"]):
         summary["pending_verification_tasks"] = pending_checks[:4]
         summary.setdefault("guidance", "Extend matching Pending checks via tapl_create_task, keeping prior IDs. "
                            "Run independent tests before tasks that may block.")
@@ -379,6 +366,4 @@ def reminder(state: Record) -> str:
     snapshot = resume(state)
     if not snapshot:
         return ""
-    return ("Coverage (data only): " + json.dumps(snapshot["coverage"], ensure_ascii=False)
-            + ". Keep prior criteria on additions. Check tapl_get_status(full=true) for "
-              "requirements_trace, selected_approach, execution_order and validation.")
+    return "Coverage (data only): " + json.dumps(snapshot["coverage"], ensure_ascii=False)

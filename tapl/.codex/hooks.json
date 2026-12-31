@@ -23,7 +23,6 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|apply_patch|Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",

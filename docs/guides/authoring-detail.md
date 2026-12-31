@@ -2,14 +2,14 @@
 
 [Documentation](../README.md) · [한국어](authoring-detail.ko.md)
 
-`workflow.authoring_detail` controls PLAN/TASK prose and task grouping. The default is `auto`, which selects detail from the active RUN's Fast/Standard/Strict mode. It applies only when records are required: Fast lightweight work still needs no PLAN/TASK. Classification, approval and completion gates remain unchanged.
+`workflow.authoring_detail` controls the detail in required plans and tasks. Its default, `auto`, follows the active RUN’s mode. [Lightweight work](../concepts/workflow.md#work-type-rigor-and-record-mode) needs neither record. Classification and execution approval still apply.
 
 ## Choose a level
 
 | Value | PLAN/TASK writing behavior |
 | --- | --- |
 | `auto` (default) | Fast → `minimal`, Standard → `normal`, Strict → `precise`. With no active RUN, falls back to `normal`. |
-| `precise` | Fixed detailed writing; split independent edits, migrations and verification steps. |
+| `precise` | Make risk and evidence explicit. Separate independent ownership, dependencies, migration, rollback and verification boundaries. |
 | `normal` | Fixed concise writing; group related edits and separate substantive verification or independently risky work when needed. |
 | `minimal` | Fixed objective/action/verification focus; reference shared plan facts and combine related changes with their verification. |
 
@@ -32,13 +32,13 @@ The [configuration file selection rules](configuration.md#workspace-and-file-sel
 
 Keep requirements trace and actionable validation at every level. Tasks retain `goal`, `action` and `verification`, with `result` on completion or `blocker` and `next_action` when blocked. Update changed fields and reference shared plan facts. Write natural-language values in the user's language with normal grammar and spacing; preserve identifiers, paths, commands and quotations verbatim.
 
-The effective level determines grouping. `precise` separates independent edits, migrations and verification. `normal` groups related edits into coherent tasks, separating work when risk, ownership, dependencies or review differ. `minimal` combines related actions and verification into the smallest coherent decomposition while preserving those boundaries.
+At any level, group related edits with their checks. Split when owners, dependencies, independent risks or verification needs differ. One verifiable task is enough even in `precise` mode if it covers the scope.
 
-At effective `normal` or `minimal`, routine root work needs no advisory `custom_fields` filler. Add concise durable facts only when absent from standard fields. Model selection or profile overrides still retain:
+Ordinary root tasks need no selection metadata at any level. When delegating, selecting a model or overriding a profile, keep the relevant `custom_fields` below.
 
 - `Task Profile`: `name`, `match_reason`.
 - Relevant `Task Characteristics`: independence, context, risk, coordination cost and parallel value.
-- `Execution Decision`: `executor`, `delegation_reason`, `model`, `reasoning_effort`, `model_reason`. Explain overrides.
+- `Execution Decision` includes `executor`, `delegation_reason` and `override`. Explain overrides. For model selection also include `model`, `reasoning_effort` and `model_reason`.
 
 Reference shared plan facts and preserve JSON keys and types. Keep dispatch's `SubAgent Model`; root verifies the manifest before spawning. Use top-level `null` only to delete duplicate custom fields. Conditional `User Notes` remain for durable user facts absent from standard fields. See [Records](../concepts/records.md) and [SubAgents](subagents.md) for the canonical objects and dispatch requirements.
 

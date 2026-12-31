@@ -38,7 +38,7 @@ For example, these are illustrative `tapl_create_task` arguments after `PLAN-001
 }
 ```
 
-This illustrates standard fields; execution selection metadata depends on authoring detail, described below. Creation produces a Pending task. Starting and settling it use separate lifecycle tools and require approval where applicable. Exact fields are in the [MCP reference](../reference/mcp.md).
+This creates a Pending task. Starting and settling use separate lifecycle tools. See the [MCP reference](../reference/mcp.md) for required fields and approval.
 
 Write multi-line values as Markdown with headings, bullets, or concise labels where useful. Keep natural grammar and spacing in the user's language, including Korean word spacing. Preserve identifiers, paths, commands, and quotations verbatim. For example:
 
@@ -81,9 +81,11 @@ Values may use any JSON type. Updates merge top-level keys: omitted keys are pre
 
 Metadata is included in history search text. Preserve readable descriptions and use the original record as evidence before relying on a search hit. See [search](../guides/search.md).
 
-## Selection metadata depends on authoring detail
+<a id="selection-metadata-depends-on-authoring-detail"></a>
 
-At effective `precise` detail (explicitly selected or resolved by `auto` in Strict mode), executable tasks maintain these canonical JSON objects at design and before dispatch, updating them if settlement changes the decision:
+## Selection metadata for delegated work
+
+At every detail level, including `precise`, routine root work needs no selection metadata. For delegation, model selection or a profile override, keep the relevant fields below and update them if the decision changes.
 
 | Key | Contents |
 | --- | --- |
@@ -91,7 +93,7 @@ At effective `precise` detail (explicitly selected or resolved by `auto` in Stri
 | `Task Characteristics` | `independence`, `context`, `risk`, `coordination_cost`, `parallel_value` |
 | `Execution Decision` | `executor`, `delegation_reason`, `override`; add `model`, `reasoning_effort`, `model_reason` when selecting a model |
 
-At `normal` or `minimal`, routine root work needs no advisory filler. Model selection and profile overrides still retain concise canonical `Task Profile`, relevant `Task Characteristics`, and `Execution Decision` metadata, including reasons and the selected model/effort when applicable. Durable facts absent from standard fields still belong in `custom_fields` at any detail level. Less prose does not remove approval, dependency, ownership, or verification requirements.
+Use `custom_fields` for lasting facts absent from the standard fields. Explain overrides. Approval, dependencies, ownership and verification still apply.
 
 Dispatch writes the legacy `SubAgent Model` field from the manifest, such as `<model-id> (<effort>)`. The root checks it before spawning and preserves it on later updates. Omit it when no SubAgent runs. Existing rationale aliases remain accepted, but new selection metadata should use the canonical objects. See [authoring detail](../guides/authoring-detail.md) and [SubAgents](../guides/subagents.md).
 

@@ -25,10 +25,10 @@ def _packaged_text(name):
     return resources.files("taplctl").joinpath("_behavior", f"{name}.md").read_text(encoding="utf-8")
 
 
-def test_default_catalog_includes_all_ten_independent_features():
+def test_default_selection_includes_six_of_ten_independent_features():
     assert behavior.PROFILE_IDS == EXPECTED_IDS
-    assert behavior.DEFAULT_PROFILES == EXPECTED_IDS
-    assert behavior.profile_info()["profiles"] == list(EXPECTED_IDS)
+    assert len(behavior.DEFAULT_PROFILES) == 6
+    assert behavior.profile_info()["profiles"] == list(behavior.DEFAULT_PROFILES)
     assert "# Close material gaps in the plan recursively" in behavior.instructions()
 
 
@@ -177,7 +177,8 @@ def test_feature_mapping_covers_catalog_and_resolves_historical_references():
     if not SOURCE_ROOT.is_dir():
         pytest.skip("Feature mapping is maintained in the repository checkout")
     mapping = json.loads((SOURCE_ROOT / "feature-mapping.json").read_text(encoding="utf-8"))
-    assert mapping["canonical_order"] == mapping["default_profiles"] == list(EXPECTED_IDS)
+    assert mapping["canonical_order"] == list(EXPECTED_IDS)
+    assert mapping["default_profiles"] == list(behavior.DEFAULT_PROFILES)
     assert [item["id"] for item in mapping["items"]] == list(EXPECTED_IDS)
     assert mapping["legacy_migration"] == {
         legacy: list(behavior.legacy_profiles(legacy)) for legacy in behavior.LEGACY_PROFILES

@@ -17,30 +17,28 @@ class _Module:
     expand_in_strict: bool = False
 
     def expands(self, mode: str, work_type: str) -> bool:
-        if mode == "fast":
-            return False
         return work_type in self.expand_for or (mode == "strict" and self.expand_in_strict)
 
 
 _MODULES = {
     "intent-continuity": _Module("1"),
-    "clarification": _Module("1", ("planning",)),
+    "clarification": _Module("1"),
     "completion": _Module("1", ("implementation", "mixed")),
-    "verification": _Module("1", ("analysis", "implementation", "mixed"), expand_in_strict=True),
+    "verification": _Module("1", expand_in_strict=True),
     "exploration": _Module("1", ("investigation", "analysis")),
     "initiative": _Module("1"),
-    "recovery": _Module("1", expand_in_strict=True),
+    "recovery": _Module("1"),
     "monitoring": _Module("1"),
     "communication": _Module("1", ("answer",)),
-    "ouroboros": _Module("2", ("planning",)),
+    "ouroboros": _Module("2"),
 }
 PROFILE_IDS = tuple(_MODULES)
 
 # Situation hints can request more detail from selected built-ins only.
 _SIGNAL_PROFILES = {
-    "draft": ("clarification", "ouroboros"),
+    "draft": (),
     "correction": ("intent-continuity", "clarification"),
-    "comparison": ("exploration", "clarification"),
+    "comparison": ("exploration",),
     "diagnosis": ("exploration", "recovery"),
     "monitoring": ("monitoring",),
     "external": ("verification",),
@@ -63,9 +61,12 @@ _LEGACY_IDS = (
     "monitoring",
     "communication",
 )
-DEFAULT_PROFILES = (*_LEGACY_IDS, "ouroboros")
+DEFAULT_PROFILES = (
+    "intent-continuity", "clarification", "verification", "recovery", "monitoring", "ouroboros",
+)
+_CONDITIONAL = frozenset(("recovery", "monitoring", "ouroboros"))
 LEGACY_PROFILES = ("combined", "codex61", "claude-code", "off")
-PROFILE_VERSION = "3"
+PROFILE_VERSION = "4"
 DEFAULT_DELIVERY = "adaptive"
 DELIVERIES = ("adaptive", "full")
 
@@ -94,6 +95,7 @@ class Composition:
     expanded: tuple[str, ...]
     _versions: tuple[tuple[str, str], ...]
     modules: tuple[tuple[str, str], ...]
+    pair_rules: str = ""
 
     @property
     def versions(self) -> dict[str, str]:
@@ -181,6 +183,23 @@ def _preferences(instructions: tuple[str, ...]) -> str:
     return "\n\n".join(sections)
 
 
+def _delivery(
+    selected: tuple[str, ...], delivery: str, workflow_mode: str | None,
+    work_type: str | None, signals: tuple[str, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Separate selected preferences from active modules and their full-text variants."""
+    if validate_delivery(delivery) == "full":
+        return selected, selected
+    mode, kind = workflow_mode or "standard", work_type or "mixed"
+    extra = {name for signal in signals for name in _SIGNAL_PROFILES.get(signal, ())}
+    if mode == "strict" and (kind == "planning" or "draft" in signals):
+        extra.add("ouroboros")
+    active = tuple(name for name in selected if name not in _CONDITIONAL or name in extra)
+    if mode == "fast":
+        return active, ()
+    return active, tuple(name for name in active if name in extra or _MODULES[name].expands(mode, kind))
+
+
 def expanded_profiles(
     selection: SelectionInput = DEFAULT_PROFILES,
     *,
@@ -190,15 +209,7 @@ def expanded_profiles(
     signals: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Determine which selected modules need full text without reading any resources."""
-    selected = _selection(selection)
-    if validate_delivery(delivery) == "full":
-        return selected
-    extra = {name for signal in signals for name in _SIGNAL_PROFILES.get(signal, ())}
-    return tuple(
-        profile for profile in selected
-        if _MODULES[profile].expands(workflow_mode or "standard", work_type or "mixed")
-        or (workflow_mode != "fast" and profile in extra)
-    )
+    return _delivery(_selection(selection), delivery, workflow_mode, work_type, signals)[1]
 
 
 def compose(
@@ -212,24 +223,24 @@ def compose(
 ) -> Composition:
     """Render one policy snapshot from selected modules and already approved preferences."""
     selected = _selection(selection)
-    expanded = expanded_profiles(
-        selected, delivery=delivery, workflow_mode=workflow_mode, work_type=work_type, signals=signals,
-    )
+    active, expanded = _delivery(selected, delivery, workflow_mode, work_type, signals)
     if not selected:
         revision = hashlib.sha256(b"").hexdigest()
         return Composition((), "", revision, _guidance((), revision), (), (), ())
 
-    sections = [f"# TAPL behavior profiles: {', '.join(selected)}", _common_text().strip()]
+    # Keep the common boundary stable across activations, even for an approved
+    # preference whose only selected module is currently dormant.
+    sections = ["# TAPL behavior profiles", _common_text().strip()]
     versions = tuple((profile, _MODULES[profile].version) for profile in selected)
     modules = tuple(
         (profile, (profile_text(profile) if profile in expanded else _resource_text(f"{profile}.short")).strip())
-        for profile in selected
+        for profile in active
     )
     sections.extend(body for _, body in modules)
 
-    rules = [rule for (a, b), rule in _PAIR_RULES.items() if a in selected and b in selected]
+    rules = " ".join(rule for (a, b), rule in _PAIR_RULES.items() if a in active and b in active)
     if rules:
-        sections.append(" ".join(rules))
+        sections.append(rules)
     if custom_instructions:
         sections.append(_preferences(custom_instructions))
 
@@ -237,7 +248,7 @@ def compose(
     # Changes to undelivered variants, modules or context labels do not evict a retained policy.
     payload = json.dumps([PROFILE_VERSION, versions, text], ensure_ascii=False, separators=(",", ":"))
     revision = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return Composition(selected, text, revision, _guidance(selected, revision), expanded, versions, modules)
+    return Composition(selected, text, revision, _guidance(selected, revision), expanded, versions, modules, rules)
 
 
 def profile_info(selection: SelectionInput = DEFAULT_PROFILES) -> dict[str, str | list[str]]:

@@ -31,6 +31,9 @@ def test_host_delivery_uses_current_policy_and_short_reminder(tmp_path, host, se
                 tapl_settings=settings, client=host,
             )["message"]
         assert owner in hook
+        assert len(hook) < 930
+        assert "needing no tools, just answer" in hook
+        assert "before any lookup" in hook
         assert "without `known_policy_revision`" in hook
         assert "Require execution approval" in hook
         assert "policy_refresh_required" in hook

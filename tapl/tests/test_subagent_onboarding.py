@@ -69,7 +69,7 @@ def test_first_use_requires_an_answer_and_does_not_create_a_config(tmp_path: Pat
     assert "this and future conversations until disabled" in next_action["subagent_guidance"]
     assert not path.exists()
     session = app.get_context(event="SessionStart")
-    assert "first concrete user request" in " ".join(session["workflow_guidance"])
+    assert "first workflow entry" in " ".join(session["workflow_guidance"])
     request = app.get_context(event="UserPromptSubmit")
     assert "Wait for the actual answer" in " ".join(request["workflow_guidance"])
     assert "rather than copy the user's reply verbatim" in next_action["subagent_guidance"]
@@ -281,10 +281,10 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             assert helper_contract in ready.structured_content["subagent_guidance"]
             assert "model/effort pairs in both the allowlist and the live delegation-tool catalog" in ready.structured_content["subagent_guidance"]
             for routing_rule in (
-                "prefer one eligible read-only helper",
-                "current setup/preference/strategy/profile/allowlist/live-catalog gates",
-                "single bounded confirmation stays on root",
-                "unreported usage consumes the helper's allocated quota",
+                "Keep trivial checks on root",
+                "focused local reads only",
+                "No nested helpers",
+                "Stop at sufficient evidence",
             ):
                 assert routing_rule in ready.structured_content["subagent_guidance"]
             hook = await client.call_tool("tapl_get_context", {"event": "UserPromptSubmit"})
@@ -300,8 +300,8 @@ def test_mcp_setup_and_catalog_refresh_take_effect_without_restarting(tmp_path: 
             assert len(hook_guidance) < 3_500
             next_actions = " ".join(hook.structured_content["next_actions"])
             assert prompt.summarize_request_next_action() in next_actions
-            assert "prefer one eligible read-only helper under current subagent_guidance" in next_actions
-            assert "without a full root prescout" in next_actions
+            assert "eligible read-only helper" in next_actions
+            assert "current subagent_guidance" in next_actions
             assert helper_contract not in next_actions
             after_reads = await client.call_tool("tapl_get_status", {})
             for key in ("active_run", "counts", "approvals"):

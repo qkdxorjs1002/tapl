@@ -71,6 +71,22 @@ def test_three_intact_hints_open_and_use_exact_sources_once_through_mcp(tmp_path
                 'work_type': 'answer', 'workflow_mode': 'fast', 'recall_query': 'sqlite migration',
             })
             assert again.structured_content['recall'] == {'status': 'already_attempted', 'memories': []}
+            identity = {'session_id': owner, 'expected_run_id': payload['active_run']['id']}
+            finished = await client.call_tool('tapl_finish_run', {
+                **identity, 'result': 'Verified all three migration sources.',
+                'memory_uses': [
+                    {'memory_id': memory['id'], 'revision': memory['revision'], 'source_db': memory['source_db'],
+                     'source_checked': True, 'usage': ref['usage']}
+                    for memory, ref in zip(block['memories'], refs)
+                ],
+            })
+            assert not finished.is_error
+            memory = finished.structured_content['memory']
+            assert memory['status'] == 'ok' and memory['review']['decision'] == 'skip'
+            assert {use['memory_id'] for use in memory['reinforcements']} == set(originals)
+            assert app.get_status()['references'] == before
+            archived = await client.call_tool('tapl_finish_archive', {**identity, 'slug': 'verified-uses'})
+            assert not archived.is_error and archived.structured_content['ok']
 
     asyncio.run(exercise())
 

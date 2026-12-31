@@ -77,7 +77,9 @@ def derive_record_mode(work_type: str, workflow_mode: str) -> str:
         raise ValueError(f"invalid work_type: {work_type}")
     if workflow_mode not in WORKFLOW_MODES:
         raise ValueError(f"invalid workflow_mode: {workflow_mode}")
-    if workflow_mode == "fast" and work_type in LIGHTWEIGHT_WORK_TYPES:
+    if work_type in LIGHTWEIGHT_WORK_TYPES and (
+        workflow_mode == "fast" or (workflow_mode == "standard" and work_type != "planning")
+    ):
         return "lightweight"
     return "planned"
 
@@ -725,7 +727,13 @@ def update_active_run_summary(
         next_work_type = work_type or str(run["work_type"])
         next_workflow_mode = workflow_mode or str(run["workflow_mode"])
         updates.append("record_mode = ?")
-        params.append(derive_record_mode(next_work_type, next_workflow_mode))
+        record_mode = derive_record_mode(next_work_type, next_workflow_mode)
+        # Applying a plan is a one-way promotion, even if a later question is read-only.
+        if record_mode == "lightweight" and conn.execute(
+            "SELECT 1 FROM items WHERE run_id=? AND kind='plan' LIMIT 1", (run["id"],),
+        ).fetchone():
+            record_mode = "planned"
+        params.append(record_mode)
     if not updates:
         return run
 
@@ -736,6 +744,9 @@ def update_active_run_summary(
         f"UPDATE workflow_runs SET {', '.join(updates)} WHERE id = ?",
         tuple(params),
     )
+    if run["request_summary"] == DEFAULT_REQUEST_SUMMARY:
+        # Even a classification matching the defaults is an explicit workflow update.
+        exclude_direct_reply(conn)
     if commit:
         conn.commit()
     return active_run(conn)  # type: ignore[return-value]
@@ -2157,6 +2168,78 @@ def record_event(
     return int(cursor.lastrowid)
 
 
+def exclude_direct_reply(conn: sqlite3.Connection, turn_hash: str = "") -> None:
+    """Withdraw eligibility once, without recording the tool, its input or its output."""
+    owner = connection_session_id(conn)
+    if not owner:
+        return
+    row = conn.execute(
+        "SELECT e.id, e.payload_json FROM events e JOIN workflow_runs r ON e.run_id=r.id "
+        "WHERE r.status='active' AND r.session_id=? AND e.session_id=r.session_id "
+        "AND e.event_type='UserPromptSubmit' AND e.mode IN ('observe','enforce') "
+        "ORDER BY e.id DESC LIMIT 1", (owner,),
+    ).fetchone()
+    if not row or '"direct_reply"' not in row["payload_json"]:
+        return
+    try:
+        data = json.loads(row["payload_json"])
+    except ValueError:
+        return
+    if not isinstance(data, dict) or data.get("direct_reply") is not True:
+        return
+    if turn_hash and data.get("turn_hash") != turn_hash:
+        return
+    # A late tool event may race a Stop or a newer turn. Never rewrite archived history.
+    with write_transaction(conn):
+        conn.execute(
+            "UPDATE events SET payload_json=json_remove(payload_json, '$.direct_reply') "
+            "WHERE id=? AND payload_json=? AND run_id IN "
+            "(SELECT id FROM workflow_runs WHERE session_id=? AND status='active')",
+            (row["id"], row["payload_json"], owner),
+        )
+
+
+def record_direct_reply(conn: sqlite3.Connection, turn_hash: str) -> bool:
+    """Replace a single, untouched prompt and its temporary RUN with a content-free receipt."""
+    if not conn.in_transaction:
+        raise RuntimeError("Direct replies require the hook writer lock")
+    owner = connection_session_id(conn)
+    if not owner or not turn_hash:
+        return False
+    # Only the prompt that created the placeholder can retire it. Any intervening
+    # event, including a reference, compaction or a different prompt, disqualifies it.
+    row = conn.execute(
+        """
+        SELECT r.id, e.id AS prompt_id, e.payload_json FROM workflow_runs r
+        JOIN events e ON e.run_id=r.id AND e.session_id=r.session_id
+        WHERE r.session_id=? AND r.status='active' AND r.request_summary=?
+          AND r.work_type=? AND r.workflow_mode=? AND r.record_mode=? AND r.slug='active'
+          AND e.event_type='UserPromptSubmit' AND e.mode IN ('observe','enforce')
+          AND NOT EXISTS (SELECT 1 FROM events other WHERE other.run_id=r.id AND other.id<>e.id)
+          AND NOT EXISTS (SELECT 1 FROM workflow_runs q WHERE q.session_id=r.session_id AND q.status='queued')
+        """,
+        (owner, DEFAULT_REQUEST_SUMMARY, DEFAULT_WORK_TYPE, DEFAULT_WORKFLOW_MODE, DEFAULT_RECORD_MODE),
+    ).fetchone()
+    if not row:
+        return False
+    try:
+        binding = json.loads(row["payload_json"])
+    except ValueError:
+        return False
+    if binding != {"turn_hash": turn_hash, "direct_reply": True} or not _delete_empty_run(conn, row["id"]):
+        return False
+    # ON DELETE SET NULL detaches the prompt. Keep only the event kind and
+    # completion time under the session, with no prompt, turn digest or answer.
+    changed = conn.execute(
+        "UPDATE events SET event_type='direct_answer_handled', tool_name=NULL, payload_json='{}', "
+        "message='', created_at=? WHERE id=? AND session_id=? AND run_id IS NULL",
+        (utc_now(), row["prompt_id"], owner),
+    )
+    if changed.rowcount != 1:
+        raise RuntimeError("Could not replace the direct reply placeholder")
+    return True
+
+
 def delete_empty_interrupted_run(conn: sqlite3.Connection, run_id: str) -> bool:
     """Remove only an empty, already turn-matched RUN under the hook's writer lock.
 
@@ -2166,6 +2249,11 @@ def delete_empty_interrupted_run(conn: sqlite3.Connection, run_id: str) -> bool:
     """
     if not conn.in_transaction:
         raise RuntimeError("Interrupt cleanup requires a transaction")
+    return _delete_empty_run(conn, run_id)
+
+
+def _delete_empty_run(conn: sqlite3.Connection, run_id: str) -> bool:
+    """Shared last check for transient prompt cleanup under an existing writer lock."""
     owner = connection_session_id(conn)
     if not owner:
         return False

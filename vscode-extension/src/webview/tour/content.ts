@@ -180,12 +180,18 @@ const setup = (browser: boolean): StepDefinition => ({
 
 const behaviorProfiles: StepDefinition = {
   id: 'behavior-profiles', page: 'settings', target: 'behavior-profiles', copy: {
-    ko: { title: '행동 프로필을 개별 선택하기', description: '관리 → 설정에서 열 가지 행동 프로필을 각각 켜거나 끈 뒤 저장하세요. 기본값은 우로보로스를 포함한 전체 선택이며, 전체 해제도 가능합니다. taplctl 2.31.0 이상에서 지원하며 이전 서버에서는 기존 선택 메뉴가 표시됩니다.' },
-    en: { title: 'Choose behavior profiles individually', description: 'Under Management → Settings, toggle each of ten behavior profiles, then save. All are selected by default, including Ouroboros; clearing all is also valid. Requires taplctl 2.31.0 or later. Older servers keep their existing selection menu.' }
+    ko: { title: '행동 프로필을 개별 선택하기', description: '관리 → 설정에서 열 가지 행동 프로필을 각각 켜거나 끈 뒤 저장하세요. 전체 해제도 가능합니다. 기본 선택은 설치된 taplctl 버전에 따라 다릅니다. taplctl 2.31.0 이상에서 지원하며 이전 서버에서는 기존 선택 메뉴가 표시됩니다.' },
+    en: { title: 'Choose behavior profiles individually', description: 'Under Management → Settings, toggle each of ten behavior profiles, then save. Defaults vary by taplctl version and clearing all is also valid. Requires taplctl 2.31.0 or later. Older servers keep their existing selection menu.' }
   }
 };
 
-const releaseCards: (StepDefinition & { version: string; nativeVersion?: string; requiresMemory?: boolean; nativeOnly?: boolean })[] = [
+const releaseCards: (StepDefinition & { version: string; nativeVersion?: string | null; requiresMemory?: boolean; nativeOnly?: boolean })[] = [
+  {
+    version: '10.0.0', nativeVersion: null, id: 'behavior-profiles', page: 'settings', target: 'behavior-defaults', copy: {
+      ko: { title: '행동 프로필 기본값 확인하기', description: 'taplctl 10.x에서는 프로필 10개 중 6개가 기본으로 선택됩니다. 자동 조절을 사용하면 복구, 모니터링, 우로보로스는 필요할 때만 전달됩니다. 관리 → 설정에서 다른 프로필을 추가하면 현재 선택이 고정됩니다.' },
+      en: { title: 'Review behavior defaults', description: 'taplctl 10.x selects 6 of 10 profiles by default. Adaptive sends Recovery, Monitoring and Ouroboros only when needed. Adding other profiles under Management → Settings pins your selection.' }
+    }
+  },
   { version: '2.31.0', nativeVersion: '2.27.0', ...behaviorProfiles },
   {
     version: '2.24.0',
@@ -244,6 +250,7 @@ export function releaseSteps(installed: string, context: TourContext, locale: Su
   const eligible = releaseCards.map(card => ({ ...card, version: !context.browser ? card.nativeVersion ?? card.version : card.version })).filter(card =>
     (compareTourVersions(card.version, installed) ?? 1) <= 0
     && (!after || compareTourVersions(card.version, after) === 1)
+    && (context.browser || card.nativeVersion !== null)
     && (!card.nativeOnly || !context.browser)
     && (!card.requiresMemory || context.memorySupported)
   ).sort((left, right) => compareTourVersions(right.version, left.version) ?? 0);

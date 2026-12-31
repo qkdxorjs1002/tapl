@@ -65,9 +65,11 @@ The extension reads these bootstrap fields directly before starting MCP; setting
 
 ## Behavior instruction profiles
 
-`behavior.profiles` selects independent additional behavior instructions for Codex and Claude Code, separately from SubAgent routing. **All ten profiles, including Ouroboros, are selected by default.** An omitted setting or reset restores all ten; an explicit `[]` disables additions. Installation and updates preserve explicit selections.
+Ten built-in profiles are available for Codex and Claude Code. They are separate from SubAgent model routing. **TAPL 10.x selects six by default.** With adaptive delivery, `intent-continuity`, `clarification` and `verification` apply on ordinary requests. `recovery`, `monitoring` and `ouroboros` activate for specific situations. `completion`, `exploration`, `initiative` and `communication` are optional. The base workflow still checks approvals and verified results.
 
-Starting with taplctl 3.1.0, new configuration files contain commented examples. Updates leave missing keys unset. To follow releases automatically, omit selection keys. Use `behavior.exclude` for exceptions or `behavior.profiles` for a fixed list. Choose only one. Setting either through the CLI replaces the other and removes `behavior.profile`. The list below pins all ten even when a later version changes its defaults.
+An upgrade preserves explicit selections, including a fixed list of all ten. Omit selection keys to follow the current defaults. Use `[]` to disable all additions.
+
+Use `behavior.exclude` for exceptions to current and future defaults, or `behavior.profiles` for a fixed list. The CLI removes the other selection and the old `behavior.profile` key on save. The following example pins all ten.
 
 | ID | Responsibility |
 | --- | --- |
@@ -98,7 +100,7 @@ taplctl config get behavior.delivery
 taplctl config set behavior.delivery full
 taplctl config unset behavior.delivery
 taplctl config get behavior.profiles
-taplctl config set behavior.exclude '["communication"]'
+taplctl config set behavior.exclude '["monitoring"]'
 taplctl config get behavior.exclude
 taplctl config set behavior.profiles '["completion", "verification", "ouroboros"]'
 taplctl config set behavior.profiles '[]'
@@ -114,9 +116,9 @@ Suppose you turn off only **Monitoring**, then update TAPL to a version that add
 - **On** — The new profile turns on automatically. Monitoring stays off. TAPL saves only the profiles you turned off in `behavior.exclude`.
 - **Off** — Both the new profile and Monitoring stay off. TAPL saves your current selection in `behavior.profiles`. Select the new profile yourself to use it.
 
-**Select all** selects every profile currently listed. **Clear all** also turns off automatic inclusion and saves an empty list. Select at least one profile before turning automatic inclusion back on. **Use default** removes both the fixed list and the exclusions on save, so TAPL follows the latest defaults. These settings are independent of model routing in `subagents.profiles`.
+Selecting any optional profile, including through **Select all**, switches to a fixed list. **Clear all** saves an empty list. To follow defaults again, select only default profiles and keep at least one enabled, or choose **Use default** and save. The latter clears both fixed selections and exclusions. Excluding a currently optional profile remains effective if it becomes a default later.
 
-**Instruction detail** defaults to **Adaptive** (`adaptive`), which delivers a summary or the full text of each selected module according to work type, mode and current activity. **Full** (`full`) delivers every selected module in full. Both preserve the common permission boundary and respect disabled features. See [delivery rules](../development/behavior-instructions.md#delivery-rules). For example, a Standard task marked for a deployment wait receives detailed monitoring instructions while it runs.
+**Adaptive** (`adaptive`) sends a summary or full instructions for active profiles. A diagnosis or blocked work activates recovery. A task waiting for an outcome can activate monitoring. Strict planning or a Strict Draft activates Ouroboros. **Full** (`full`) always sends all selected instructions in full. See [delivery rules](../development/behavior-instructions.md#delivery-rules).
 
 ### Personal and workspace instructions
 
@@ -148,23 +150,23 @@ Invalid files and symlinks are ignored. On POSIX the personal file and `~/.tapl`
 
 ### Existing single-profile settings
 
-If an older installation saved `profile = "combined"`, Codex and Claude Code can ask about Ouroboros on entry. The Viewer shows a review link on the current RUN and three actions in Settings. Check the displayed file path. `taplctl config upgrade` previews the same choice without writing. Choose one of the following commands or use the corresponding button. Each decision applies immediately and ends this prompt for that file.
+With a legacy `profile = "combined"`, Codex and Claude Code can ask once at workflow entry how to migrate. The Viewer links to the same choice in Settings. Confirm the file path. `taplctl config upgrade` previews the choices. A decision applies immediately and ends the prompt for that file.
 
 | Command | Result |
 | --- | --- |
-| `taplctl config upgrade follow` | Inherit current and future defaults, including Ouroboros. |
+| `taplctl config upgrade follow` | Follow the six current defaults and future changes. |
 | `taplctl config upgrade add` | Pin the previous nine profiles plus Ouroboros. |
 | `taplctl config upgrade keep` | Pin the previous nine profiles. |
 
 Other selections, including explicit arrays and `off`, do not trigger this prompt. To unpin a saved array, use `taplctl config unset behavior.profiles`. Model choices, permissions and unrelated settings are unchanged.
 
-The old `behavior.profile` remains a compatibility input. `combined`, `codex61` and `claude-code` resolve to the fixed nine legacy feature profiles without automatically enabling the new Ouroboros loop; `off` resolves to `[]`. Reading or saving unrelated fields leaves the legacy file unchanged. Explicitly saving `behavior.profiles`, or using the legacy `config set behavior.profile VALUE`, writes the canonical array and removes the old key atomically. `config unset` with either key removes both aliases and restores all ten defaults. A file containing both keys is rejected; setting the canonical array through the CLI also removes the conflicting old key.
+The old `behavior.profile` remains a compatibility input. `combined`, `codex61` and `claude-code` resolve to the fixed nine legacy feature profiles without automatically enabling the new Ouroboros loop; `off` resolves to `[]`. Reading or saving unrelated fields leaves the legacy file unchanged. Explicitly saving `behavior.profiles`, or using the legacy `config set behavior.profile VALUE`, writes the canonical array and removes the old key atomically. `config unset` with either key removes both aliases and restores the six defaults. A file containing both keys is rejected; setting the canonical array through the CLI also removes the conflicting old key.
 
 `config get behavior.profile` returns the raw scalar only while that key is actually stored. Once migrated, use `config get behavior.profiles`; arbitrary subsets are never assigned a fictitious legacy name.
 
 ### Delivery and scope
 
-The composed text appears in `tapl_get_next.workflow_policy`; the prompt hook carries a short selection/revision reminder. Selection, selected-body, common-boundary or version changes invalidate the policy revision; editing only an unselected feature does not. Compaction also requires a full reload. Empty selection preserves the base policy and supersedes prior TAPL behavior additions, but cannot erase earlier conversation messages. A new conversation starts with fresh context.
+`tapl_get_next.workflow_policy` contains the active instructions. The behavior revision reflects selection, module versions and delivered text. After compaction or lost context, reload the full policy. An empty selection leaves the base rules in force. Earlier conversation messages remain visible to the host.
 
 Ouroboros traces concrete planning scenarios, repairs material omissions, and checks the changed plan for further effects. It stops when no new material gap appears or a finite, productive review budget is reached, and records unresolved items. It does not change execution approval or host permissions. See [behavior sources and review limits](../development/behavior-instructions.md).
 
@@ -177,7 +179,7 @@ These canonical keys are accepted by `config set` and `config unset`. Runtime de
 | `workflow.authoring_detail` | `auto`, `precise`, `normal`, `minimal` | `auto` |
 | `behavior.delivery` | `adaptive` or `full` | `adaptive` |
 | `behavior.exclude` | Unique feature IDs to omit from current and future defaults | `[]` |
-| `behavior.profiles` | Unique TOML array of feature IDs; `[]` disables additions | All ten profiles |
+| `behavior.profiles` | Unique feature IDs in a TOML array. `[]` disables additions. | Six profiles listed [above](#behavior-instruction-profiles) |
 | `recall.enabled` | Boolean | `true` |
 | `search.mode` | `semantic`, `bm25`, `word`, `hybrid` | `hybrid` |
 | `search.model` | `koen-e5-tiny-int8`, `multilingual-e5-small-int8` | `koen-e5-tiny-int8` |

@@ -20,6 +20,7 @@ const defaultSearchModel = 'koen-e5-tiny-int8';
 const multilingualSearchModel = 'multilingual-e5-small-int8';
 const behaviorProfileField = { key: 'behavior.profile', section: 'behavior', type: 'select', description: 'Additional behavior instructions.', allowed: ['combined', 'codex61', 'claude-code', 'off'] };
 const behaviorProfileIds = ['intent-continuity', 'clarification', 'completion', 'verification', 'exploration', 'initiative', 'recovery', 'monitoring', 'communication', 'ouroboros'];
+const currentDefaults = ['intent-continuity', 'clarification', 'verification', 'recovery', 'monitoring', 'ouroboros'];
 const behaviorProfilesField = { key: 'behavior.profiles', section: 'behavior', type: 'multi-select', description: 'Independent behavior instructions.', allowed: behaviorProfileIds };
 const searchModelField = { key: 'search.model', section: 'search', type: 'select', description: 'Search embedding model.', allowed: [defaultSearchModel, multilingualSearchModel] };
 const fields = [
@@ -264,7 +265,7 @@ test('behavior checkboxes toggle every profile independently and bulk controls p
   }, api => api.MultiSelectEditor);
 });
 
-test('behavior selections use shared save flow, survive server errors, and restore all ten defaults', () => withHarness({}, h => {
+test('legacy servers without inheritance restore all ten defaults and retain drafts after errors', () => withHarness({}, h => {
   const key = 'behavior.profiles';
   h.respond(); assert.deepEqual(h.field(key).props.value, behaviorProfileIds);
   h.field(key).props.onChange(['verification', 'ouroboros']); h.render();
@@ -297,6 +298,13 @@ test('behavior profile tour follows independent release channels and explains ol
     bundle: true, write: false, platform: 'node', format: 'cjs' }).outputFiles[0].text, compiled.filename);
   const { releaseSteps } = compiled.exports;
   for (const locale of ['en', 'ko']) {
+    const latest = releaseSteps('10.0.0', { browser: true }, locale, '3.0.0');
+    assert.equal(latest.version, '10.0.0');
+    assert.equal(latest.steps.length, 1);
+    assert.equal(latest.steps[0].target, 'behavior-defaults');
+    assert.match(latest.steps[0].description, locale === 'ko' ? /10개 중 6개/ : /6 of 10/);
+    assert.deepEqual(releaseSteps('10.0.0', { browser: false }, locale, '3.0.0').steps, []);
+    assert.equal(releaseSteps('10.0.0', { browser: true }, locale, '2.30.1').steps.length, 1);
     for (const [browser, version, before] of [[true, '2.31.0', '2.30.1'], [false, '2.27.0', '2.26.3']]) {
       const context = { browser, connected: true, memorySupported: true };
       const current = releaseSteps(version, context, locale, before);
@@ -366,12 +374,18 @@ test('App applies saved/reset metadata immediately, ignores device overrides and
   } finally { for (const slot of slots) slot?.cleanup?.(); }
 });
 
-const withInheritance = (overrides, values = {}, extra = {}) => ({
-  ...settings, supports_inherit: true, overrides, ...extra,
-  fields: [...fields, { ...behaviorProfilesField, key: 'behavior.exclude' }],
-  defaults: { ...settings.defaults, 'behavior.exclude': [] },
-  values: { ...settings.values, 'behavior.exclude': [], ...values }
+const profilesKey = 'behavior.profiles';
+const excludeKey = 'behavior.exclude';
+const withInheritance = (overrides, values = {}, extra = {}, defaults = currentDefaults) => ({
+  ...settings, supports_inherit: true, overrides,
+  fields: [...fields, { ...behaviorProfilesField, key: excludeKey },
+    { key: 'behavior.delivery', section: 'behavior', type: 'select', allowed: ['adaptive', 'full'] }],
+  defaults: { ...settings.defaults, [profilesKey]: defaults, [excludeKey]: [], 'behavior.delivery': 'adaptive' },
+  values: { ...settings.values, [profilesKey]: defaults, [excludeKey]: [], 'behavior.delivery': 'adaptive', ...values },
+  ...extra
 });
+const follow = h => h.find(node => node.props?.id === 'setting-behavior.exclude').props;
+const resetProfiles = h => nodes(h.find(node => node.key === profilesKey)).find(node => node.props?.className === 'wb-settings-default').props.onClick();
 test('Use default removes equal pins and allows new edits to replace a pending reset', () => withHarness({}, h => {
   h.respond({ settings: withInheritance(['viewer.language', 'search.max_results']) });
   const reset = key => nodes(h.find(node => node.key === key)).find(node => node.props?.className === 'wb-settings-default').props.onClick();
@@ -379,19 +393,82 @@ test('Use default removes equal pins and allows new edits to replace a pending r
   h.field('viewer.language').props.onChange('ko'); h.render(); submit(h);
   assert.deepEqual(h.commands.at(-1).values, { $inherit: ['search.max_results'], 'viewer.language': 'ko' });
 }));
-test('Profile edits inherit new features unless explicitly pinned or cleared', () => withHarness({}, h => {
-  h.respond({ settings: withInheritance([]) });
-  const key = 'behavior.profiles';
-  h.field(key).props.onChange(behaviorProfileIds.slice(0, -1)); h.render(); submit(h);
-  assert.deepEqual(h.commands.at(-1).values, { 'behavior.exclude': ['ouroboros'] });
-  h.respond({ settings: withInheritance(['behavior.exclude'], { [key]: behaviorProfileIds.slice(0, -1), 'behavior.exclude': ['ouroboros'] }) });
-  h.field(key).props.onChange([]); h.render(); submit(h);
-  assert.deepEqual(h.commands.at(-1).values, { [key]: [] });
+test('Profile edits respect both current and legacy defaults, including clear all and reset', () => {
+  for (const defaults of [currentDefaults, behaviorProfileIds]) withHarness({}, h => {
+    h.respond({ settings: withInheritance([], {}, {}, defaults) });
+    assert.deepEqual(h.field(profilesKey).props.value, defaults);
+    assert.ok(h.find(node => node.type === 'p' && node.props.children.includes(`selects ${defaults.length} of 10`)));
+    const help = key => h.find(node => node.props?.id === `setting-${key}-help`).props.children;
+    assert.equal(help(profilesKey).includes('All ten'), defaults === behaviorProfileIds);
+    assert.equal(help('behavior.delivery').includes('active wait'), defaults === currentDefaults);
+    assert.equal(follow(h).checked, true);
+    const subset = defaults.slice(0, -1);
+    h.field(profilesKey).props.onChange(subset); h.render(); submit(h);
+    assert.deepEqual(h.commands.at(-1).values, { [excludeKey]: ['ouroboros'] });
+    h.respond({ settings: withInheritance([excludeKey], { [profilesKey]: subset, [excludeKey]: ['ouroboros'] }, {}, defaults) });
+    h.field(profilesKey).props.onChange([]); h.render(); submit(h);
+    assert.deepEqual(h.commands.at(-1).values, { [profilesKey]: [] });
+    h.respond({ settings: withInheritance([profilesKey], { [profilesKey]: [] }, {}, defaults) });
+    assert.equal(follow(h).checked, false); assert.equal(follow(h).disabled, true);
+    resetProfiles(h); h.render(); submit(h);
+    assert.equal(follow(h).checked, true); assert.deepEqual(h.field(profilesKey).props.value, defaults);
+    assert.deepEqual(h.commands.at(-1).values, { $inherit: [profilesKey] });
+  });
+});
+test('Choosing any optional profile or all ten pins the selection until it can follow defaults again', () => {
+  for (const extra of ['completion', 'exploration', 'initiative', 'communication', 'all']) withHarness({}, h => {
+    h.respond({ settings: withInheritance([]) });
+    const selected = behaviorProfileIds.filter(id => currentDefaults.includes(id) || id === extra || extra === 'all');
+    h.field(profilesKey).props.onChange(selected); h.render();
+    assert.equal(follow(h).checked, false); assert.equal(follow(h).disabled, true);
+    assert.match(renderToStaticMarkup(h.find(node => node.props?.id === 'setting-behavior.exclude-help')), /pins your selection/);
+    submit(h); assert.deepEqual(h.commands.at(-1).values, { [profilesKey]: selected });
+    h.respond({ settings: withInheritance([profilesKey], { [profilesKey]: selected }) });
+    assert.equal(follow(h).disabled, true);
+    h.field(profilesKey).props.onChange(currentDefaults); h.render();
+    assert.equal(follow(h).checked, false); assert.equal(follow(h).disabled, false);
+    follow(h).onChange({ target: { checked: true } }); h.render(); submit(h);
+    assert.deepEqual(h.commands.at(-1).values, { $inherit: [profilesKey] });
+  });
+});
+test('Inherited edits retain dormant exclusions until an explicit reset', () => withHarness({}, h => {
+  h.respond({ settings: withInheritance([excludeKey], { [profilesKey]: currentDefaults.slice(1), [excludeKey]: ['intent-continuity', 'completion'] }) });
+  h.field(profilesKey).props.onChange(currentDefaults.slice(0, -1)); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { [excludeKey]: ['completion', 'ouroboros'] });
+  h.respond({ settings: withInheritance([excludeKey], { [profilesKey]: currentDefaults.slice(0, -1), [excludeKey]: ['completion', 'ouroboros'] }) });
+  h.field(profilesKey).props.onChange(currentDefaults); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { [excludeKey]: ['completion'] });
+  h.respond({ settings: withInheritance([excludeKey], { [excludeKey]: ['completion'] }) });
+  resetProfiles(h); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { $inherit: [profilesKey] });
 }));
-test('An upgrade choice saves only that decision and uses the loaded revision', () => withHarness({}, h => {
-  h.respond({ settings: withInheritance(['behavior.profiles'], { 'behavior.profiles': behaviorProfileIds.slice(0, -1) }, { upgrade: { id: 'ouroboros' } }) });
-  assert.equal(h.commands.length, 1);
-  h.find(node => node.type === 'button' && node.props.children === 'Keep existing nine').props.onClick();
-  assert.deepEqual(h.commands.at(-1).values, { $upgrade: 'keep' });
-  assert.equal(h.commands.at(-1).revision, 'one');
+test('Changing delivery leaves explicit profiles alone, including empty and equal pins', () => {
+  for (const selected of [[], currentDefaults, behaviorProfileIds, behaviorProfileIds.slice(0, -1)]) withHarness({}, h => {
+    h.respond({ settings: withInheritance([profilesKey], { [profilesKey]: selected }) });
+    h.field('behavior.delivery').props.onChange('full'); h.render(); submit(h);
+    assert.deepEqual(h.commands.at(-1).values, { 'behavior.delivery': 'full' });
+    h.respond({ settings: withInheritance([profilesKey, 'behavior.delivery'], { [profilesKey]: selected, 'behavior.delivery': 'full' }) });
+    resetProfiles(h); h.render(); submit(h);
+    assert.deepEqual(h.commands.at(-1).values, { $inherit: [profilesKey] });
+  });
+});
+test('An upgrade choice saves only that decision and uses the loaded revision', () => {
+  for (const [label, choice] of [['Keep existing nine', 'keep'], ['Add Ouroboros only', 'add'], ['Follow latest defaults', 'follow']]) withHarness({}, h => {
+    h.respond({ settings: withInheritance([profilesKey], { [profilesKey]: behaviorProfileIds.slice(0, -1) }, { upgrade: { id: 'ouroboros' } }) });
+    assert.equal(h.commands.length, 1);
+    assert.ok(h.find(node => node.type === 'p' && node.props.children.includes('switches to 6 profiles')));
+    assert.equal(follow(h).disabled, true);
+    h.find(node => node.type === 'button' && node.props.children === label).props.onClick();
+    assert.deepEqual(h.commands.at(-1).values, { $upgrade: choice });
+    assert.equal(h.commands.at(-1).revision, 'one');
+  });
+});
+test('Manually pinning the same defaults survives a reload and reverting a pending reset', () => withHarness({}, h => {
+  h.respond({ settings: withInheritance([]) });
+  follow(h).onChange({ target: { checked: false } }); h.render(); submit(h);
+  assert.deepEqual(h.commands.at(-1).values, { [profilesKey]: currentDefaults });
+  h.respond({ settings: withInheritance([profilesKey]) });
+  resetProfiles(h); h.render();
+  follow(h).onChange({ target: { checked: false } }); h.render(); submit(h);
+  assert.equal(h.commands.length, 2);
 }));

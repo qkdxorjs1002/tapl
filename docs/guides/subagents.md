@@ -18,9 +18,11 @@ In Codex, enabling delegation and completing setup saves **a standing request to
 
 When both `setup_complete` and `enabled` are true, the `UserPromptSubmit` hook and `tapl_get_next` tell Codex to read the `tapl-subagents` skill. The initial save returns the same guidance immediately. Once Codex loads the skill, the agent assesses each task for delegation. If the skill is unavailable or unread, the root agent handles the work unless another explicit request applies. Host restrictions and task execution approval still apply.
 
+The hook and MCP response are instructions to the host. Codex reads the installed skill and runs its delegation tool. A simple question that needs no tools can finish before setup. If the Viewer shows models under **Allowed models** and no entries under **Model candidate priority**, you can leave the candidates empty. Add candidates only to prefer a particular model and effort for that profile.
+
 ```toml
 [subagents]
-# TAPL asks for preferences on the first concrete request.
+# Ask for preferences at the first workflow entry.
 setup_complete = false
 enabled = true
 # strategy is a decision bias; the agent still evaluates each task.
@@ -31,7 +33,7 @@ preference = ""
 # Models are recorded from the current runtime during first-use setup.
 ```
 
-On the first concrete TAPL request, the agent checks the model IDs and reasoning
+At the first workflow entry, the agent checks the model IDs and reasoning
 efforts exposed by its current runtime, then asks whether to use SubAgents and
 what preferences to apply with a question tool chosen from the current session's descriptions and schemas. It saves the confirmed settings in the resolved
 configuration file and marks setup complete. TAPL never calls a provider API or
@@ -128,33 +130,9 @@ A parallel batch uses tasks with the same PLAN and `parallel_group`, `execution_
 
 Give each task at least one relative path below the workspace. Empty lists, `.`, absolute paths, escapes and parent/child overlaps across tasks are rejected. Each new dispatch checks every model and effort against the configured allowlist. Root verifies live availability and host permission. Recovery clears the task selection while retaining the earlier model in execution history. A new batch needs fresh selections and execution IDs.
 
-For stored or executable tasks, every strategy still requires execution approval,
-dependency readiness, exclusive non-overlapping `owned_paths`, atomic dispatch,
-and settlement by the exact `execution_id`; the root retains TAPL writes and
-cross-task decisions. Dispatch records the manifest model and reasoning effort
-in the legacy `SubAgent Model`
-custom field before the runtime spawns that SubAgent. To change the bias, set
-`strategy` to `balanced` or `conservative`; to disable TAPL delegation guidance,
-set `enabled = false`. This does not remove delegation instructions from another
-source such as `AGENTS.md`.
+For a new batch, pass the exact task IDs in `execution_metadata`. Each value contains `model` and `reasoning_effort` directly. Use saved, live-supported values and follow the Claude Code exceptions above. See the [MCP reference](../reference/mcp.md) for the call format. The root owns TAPL writes and verifies the selection in the manifest.
 
-With effective `precise` detail (explicitly selected or resolved by `auto` in Strict mode), executable-task decisions use these canonical custom fields throughout the lifecycle:
-
-- `Task Profile` records the selected profile (or no match) and match reason.
-- `Task Characteristics` records independence, required context, risk,
-  coordination cost, and parallel value.
-- `Execution Decision` records root versus SubAgent, model/effort, rationale,
-  and any profile or model override. Create or update these fields during task
-  design, before dispatch, and after settlement when the decision changes.
-- `User Notes` is conditional. Add it only for durable user-relevant facts not
-  represented by standard fields, using concise category/content/impact entries.
-
-With `normal` or `minimal`, routine root work can omit advisory filler. Model selection or profile overrides still retain `Task Profile`, relevant `Task Characteristics`, and `Execution Decision`, with the model, effort and rationale; explain overrides. See [Authoring detail](authoring-detail.md).
-
-The legacy `SubAgent Model` field remains written at atomic dispatch for
-compatibility and is omitted when no SubAgent runs. The installed configuration
-is preference input; runtime support, safety gates, and the recorded decision
-remain authoritative.
+At all authoring levels, record [selection metadata](../concepts/records.md#selection-metadata-for-delegated-work) for delegation, model selection or overrides. A routine root task can omit it. Setting `enabled = false` withdraws TAPL's standing request. A separate instruction in `AGENTS.md` remains in effect.
 
 The workflow follows the scope the user authorized. An explicit request to edit
 or test counts as approval for that work; an investigation-only request does not
@@ -163,28 +141,11 @@ asking again for permission already given.
 
 ## Read-only exploration
 
-Once setup is complete and delegation is enabled, bounded exploration may use a
-host SubAgent before or after planning without artificial tasks, batches, or
-`owned_paths`. Skip scouting for self-contained requests or sufficiently known
-scope. Root handles a known target needing one check; unclear targets,
-dependencies, or validation boundaries can use one eligible read-only helper
-without nested helpers.
+With delegation enabled and a supported selection, use a read-only helper before or after planning when a focused investigation can save context. The root can handle quick checks. A helper needs no TASK, batch or `owned_paths`. Avoid nested delegation.
 
-Before classification, root and helper share at most three targeted local
-read-only lookups total. Failures do not replenish that budget; unreported helper
-usage consumes its allocated quota. Give the helper the request, scope, remaining
-lookup and response budgets, restrictions, and stop condition instead of full
-history by default. Prioritize source, configuration, and tests; request compact
-`file:line` findings, dependencies, validation needs, risks, unknowns, and lookup
-usage. Root uses the report without repeating searches except for essential
-unresolved questions within the remaining budget.
+Give the helper a question, scope, constraints and a stopping condition. Request a short answer with `file:line` evidence, dependencies and unresolved risks. Stop at sufficient evidence. There is no fixed number of lookups.
 
-Before classification, neither root nor scout may edit, run tests, perform external research or history searches, or mutate TAPL state. Root classifies the workflow and writes its records after
-the scout. After classification, applicable source and history rules apply.
-Codex selects only model/effort pairs in both the configured allowlist and live runtime
-catalog. Claude Code checks its own allowlist and observed Agent capabilities, including the confirmed inheritance or unspecified-effort semantics above. Pending setup, disabled delegation, or no suitable candidate leaves the
-lookup on root. Scouting does not bypass execution approval and does not
-promise lower latency or token usage.
+Before classification, limit exploration to local reads. Edits, tests, external research, history lookup and TAPL writes wait until classification. Root alone classifies, plans and writes workflow state. Helpers cannot perform side effects or take over executable work. Approval and dispatch rules still apply to execution.
 
 ## Inspect and change settings
 
@@ -194,7 +155,7 @@ taplctl config set subagents.strategy balanced
 taplctl config set subagents.enabled false
 ```
 
-If delegation does not occur, check the effective `setup_complete` and `enabled` values, the model allowlist and the recorded decision. In Codex, check that `tapl-subagents` is enabled in the skill list for the selected [installation scope](../getting-started/integrations.md#choose-a-connection-scope). Restart Codex if the skill is missing just after an update. TAPL coordinates execution state in the database. The host starts and stops the agents.
+If delegation does not occur, check the effective `setup_complete` and `enabled` values, the model allowlist and any selection recorded for the task. In Codex, check that `tapl-subagents` is enabled in the skill list for the selected [installation scope](../getting-started/integrations.md#choose-a-connection-scope). Restart Codex if the skill is missing just after an update. TAPL coordinates execution state in the database. The host starts and stops the agents.
 
 ## Related pages
 

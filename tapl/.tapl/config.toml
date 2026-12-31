@@ -2,16 +2,18 @@
 # and their section headers. Leave other examples commented when upgrading.
 
 # [behavior]
-# Additional behavior profiles; all are enabled by default. [] disables additions.
+# Default profiles: intent-continuity, clarification, verification, recovery,
+# monitoring and ouroboros. Adaptive activates the last three only when relevant.
+# profiles = [] disables all additions. Use delivery = "full" for all selected text.
 # The TAPL workflow and host permissions continue to apply to every selection.
 # Uncomment one option to exclude from future defaults or pin an exact list.
-# exclude = ["communication"]
+# exclude = ["monitoring"]
 # profiles = ["completion", "verification"]
 
 # [workflow]
 # PLAN/TASK authoring detail: "auto" (default), "precise", "normal", or "minimal".
 # Auto follows RUN mode: Fast=minimal, Standard=normal, Strict=precise; no RUN=normal.
-# Lower levels reduce prose and unnecessary task splitting without count or length caps.
+# Authoring changes detail and emphasis. No level requires a minimum task count.
 # Approval, ownership, dependency and verification requirements still apply.
 # authoring_detail = "auto"
 
@@ -67,7 +69,7 @@
 # searchd_model_idle_timeout_seconds = 1800
 
 # [subagents]
-# TAPL asks for SubAgent preferences on first use. Until setup is complete,
+# TAPL asks for SubAgent preferences at the first workflow entry. Until setup is complete,
 # SubAgent delegation remains inactive even when enabled is true.
 # setup_complete = false
 
@@ -86,8 +88,8 @@
 # strategy = "aggressive"
 
 # The following examples show four model-neutral advisory task profiles in
-# priority order. The first applicable profile has priority, but profiles
-# remain guidance that the agent can override.
+# priority order. The most specific match wins. Order breaks ties. Profiles
+# guide selection and can be overridden with a reason.
 
 # [subagents.models]
 # Delegation allowlist. Each key is a runtime-supported model ID and each value
@@ -102,28 +104,28 @@
 
 # [[subagents.profiles]]
 # name = "high-risk-cross-cutting"
-# description = "High-risk, cross-cutting work where mistakes could affect security, data integrity, compatibility, or multiple system boundaries."
-# characteristics = "Broad changes across components; ambiguous failure modes; security, migration, concurrency, or irreversible-impact concerns."
+# description = "High-impact changes across boundaries."
+# characteristics = "Security, data integrity, migrations, concurrency or compatibility risk."
 # delegation_bias = "avoid"
 # candidates = []
 
 # [[subagents.profiles]]
 # name = "deep-reasoning"
-# description = "Complex analysis or implementation that benefits from sustained reasoning and careful trade-off evaluation."
-# characteristics = "Novel architecture, subtle debugging, multi-step inference, competing constraints, or uncertain solution paths."
+# description = "Complex analysis or design."
+# characteristics = "Subtle failures, competing constraints or uncertain approaches."
 # delegation_bias = "neutral"
 # candidates = []
 
 # [[subagents.profiles]]
 # name = "general-implementation"
-# description = "Typical implementation work with a clear outcome and moderate scope."
-# characteristics = "Feature changes, refactoring, integration work, and tests spanning a small number of related components."
+# description = "Implementation with a clear outcome."
+# characteristics = "Related features, refactors, integration or tests."
 # delegation_bias = "inherit"
 # candidates = []
 
 # [[subagents.profiles]]
 # name = "bounded-routine"
-# description = "Small, well-scoped routine work with clear inputs, outputs, and verification."
-# characteristics = "Local edits, mechanical updates, focused tests, and predictable implementation with limited context."
+# description = "Independent work with clear verification."
+# characteristics = "Local edits, mechanical changes or focused checks with little shared context."
 # delegation_bias = "prefer"
 # candidates = []

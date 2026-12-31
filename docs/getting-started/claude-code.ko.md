@@ -22,7 +22,9 @@ MCP·hook 파일, 사용자/저장소 범위, 사용자 지정 홈, 실행 파�
 
 ## Hook과 세션 소유권
 
-`SessionStart`·`UserPromptSubmit`은 컨텍스트를 전달하고, `PreToolUse`는 파일 변경을 검사하며, `PostToolUse`는 조사 결과 기록을 안내하고, `Stop`은 남은 작업을 확인합니다. Claude에는 이벤트별 `additionalContext`와 거부 응답을 전달합니다. TAPL은 도구 호출을 자동 허용하거나 Claude 권한 규칙을 변경하지 않습니다. Enforce hook은 워크플로 검사이며 보안 sandbox가 아닙니다.
+`SessionStart`·`UserPromptSubmit`은 컨텍스트를 전달하고, `PreToolUse`는 도구 사용을 확인하고 파일 변경을 검사하며, `PostToolUse`는 조사 결과 기록을 안내하고, `Stop`은 남은 작업을 확인합니다. Claude에는 이벤트별 `additionalContext`와 거부 응답을 전달합니다. TAPL은 도구 호출을 자동 허용하거나 Claude 권한 규칙을 변경하지 않습니다. Enforce hook은 워크플로 검사이며 보안 sandbox가 아닙니다.
+
+[도구 없이 끝난 답변](../concepts/workflow.ko.md#direct-answers)은 호스트가 제출과 종료 시 일치하는 세션·턴 ID를 전달한 경우에만 원문 없는 처리 기록으로 남깁니다. 턴 ID가 없으면 지연된 응답이 작업을 삭제하지 않도록 RUN을 유지합니다.
 
 **모든** MCP 호출에 hook 컨텍스트의 정확한 TAPL `session_id`를 전달합니다. Claude 소유자는 `claude-code:<native-session-id>`이며 원본 ID·생략·다른 클라이언트 ID는 거부합니다. Codex의 기존 ID와 격리된 legacy 동작은 유지합니다. 공통 DB에 두 클라이언트의 별도 RUN이 있어도 승인·큐·완료 소유권은 이전되지 않습니다. 파일은 공유하므로 동시 편집은 조율하거나 worktree를 사용하세요.
 

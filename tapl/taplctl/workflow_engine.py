@@ -115,8 +115,19 @@ class StopTarget(Enum):
     CURRENT = auto()
 
 
+def root_lifecycle_event(payload: dict[str, Any], event: str) -> bool:
+    """Only a matching first root event may create, retire or archive a RUN."""
+    return (
+        "agent_id" not in payload
+        and payload.get("hook_event_name", event) == event
+        and payload.get("stop_hook_active", False) is False
+    )
+
+
 def stop_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> StopTarget:
     """Resolve the event under the writer lock, never from a current RUN ID alone."""
+    if not root_lifecycle_event(payload, "Stop"):
+        return StopTarget.STALE
     run = db.active_run(conn)
     return _turn_target(conn, payload, run, require_turn=False)
 
@@ -124,7 +135,7 @@ def stop_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> StopTarget
 def interrupt_target(conn: sqlite3.Connection, payload: dict[str, Any]) -> str | None:
     """Deletion needs a positive root turn match, including for legacy clients."""
     if (not payload.get("session_id") or payload["session_id"] != db.connection_session_id(conn)
-            or payload.get("agent_id") or payload.get("hook_event_name", "Interrupt") != "Interrupt"
+            or not root_lifecycle_event(payload, "Interrupt")
             or not isinstance(payload.get("turn_id"), str) or not payload["turn_id"].strip()):
         return None
     run = db.active_run(conn)
@@ -139,7 +150,9 @@ def _turn_target(
     if not run or ("run_id" in payload and payload["run_id"] != run["id"]):
         return StopTarget.STALE
     latest = conn.execute(
-        "SELECT run_id, payload_json FROM events WHERE session_id=? AND event_type='UserPromptSubmit' "
+        # A handled direct answer remains a detached turn boundary for delayed events.
+        "SELECT run_id, payload_json FROM events WHERE session_id=? "
+        "AND event_type IN ('UserPromptSubmit','direct_answer_handled') "
         "AND mode IN ('observe','enforce') ORDER BY id DESC LIMIT 1", (db.connection_session_id(conn),),
     ).fetchone()
     if not latest:

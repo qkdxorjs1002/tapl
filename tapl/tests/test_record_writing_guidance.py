@@ -27,18 +27,13 @@ def test_actual_mcp_policy_and_tool_schemas_include_readable_record_guidance(tmp
             policy = entry["workflow_policy"]
             assert "including tool arguments and custom-field descriptions" in policy
             assert "preserve Korean word spacing" in policy
-            assert "never by joining words or minifying prose" in policy
-            assert "instead of copying compressed wording" in policy
+            assert "natural grammar" in policy
             assert "direct quotations verbatim" in policy
-            assert "개발 앱 설정을 준비한 뒤 Task 1개를 실행하고 결과를 확인한다." in policy
-            assert "APP_CONFIG_YML 경로를 확인하고 검증 결과를 기록한다." in policy
-            # These providers must reach the actual model-facing policy.
-            for guidance in (
-                prompt.structured_record_guidance(),
-                prompt.markdown_record_guidance(),
-                prompt.plan_format_guidance(authoring_detail="precise"),
-            ):
-                assert guidance in policy
+            assert "Use typed fields" in policy
+            assert policy.count(prompt.record_writing_guidance(authoring_detail="precise")) == 1
+            assert prompt.plan_format_guidance(authoring_detail="precise") in policy
+            # Field-level schemas carry examples and formatting details outside the common policy.
+            assert "APP_CONFIG_YML" not in policy
             assert "${record_writing_guidance}" not in policy
 
             listed = await client.list_tools()

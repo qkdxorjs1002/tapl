@@ -22,7 +22,9 @@ function buildFixtureAssets(buildVersion = version) {
   cpSync(path.join(extension, 'vite.config.ts'), path.join(staging, 'vite.config.ts'));
   symlinkSync(path.join(extension, 'node_modules'), path.join(staging, 'node_modules'), 'dir');
   writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ ...require('../../package.json'), version: buildVersion }));
-  const build = spawnSync(process.execPath, [path.join(extension, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: staging, encoding: 'utf8' });
+  const build = spawnSync(process.execPath, [path.join(extension, 'node_modules/vite/bin/vite.js'), 'build'], {
+    cwd: staging, encoding: 'utf8', env: { ...process.env, VITE_TAPL_CTL_VERSION: buildVersion }
+  });
   assert.equal(build.status, 0, build.stdout + build.stderr);
   return path.join(staging, 'webview-dist');
 }
@@ -283,6 +285,41 @@ test('2.24.0 introduces the archive tab, delegated model and Viewer link in orde
     assert.deepEqual(await readHistory(page), { intro: 'completed', releaseSeenThrough: '2.24.0' });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
+});
+
+test('10.0.0 tour previews the six default profiles without editing settings', async () => {
+  const url = await serve(buildFixtureAssets('10.0.0'));
+  for (const locale of ['en-US', 'ko-KR']) {
+    const { page, errors, commands } = await open({ url, locale, history: { intro: 'completed', releaseSeenThrough: '3.0.0' } });
+    try {
+      const ko = locale === 'ko-KR';
+      await card(page).getByRole('button', { name: ko ? '새 기능 보기' : 'See what’s new' }).click();
+      const done = await step(page, 'behavior-profiles', ko ? '마치기' : 'Done', 'behavior-defaults');
+      await expect(dialog(page)).toContainText(ko ? '10개 중 6개' : '6 of 10');
+      await expect(page.locator('#tour-behavior-profiles-help')).not.toContainText(ko ? '10개 전체 선택' : 'All ten');
+      const boxes = page.locator('#tour-behavior-profiles input[type=checkbox]');
+      await expect(boxes).toHaveCount(10);
+      assert.deepEqual(await boxes.evaluateAll(nodes => nodes.filter(box => box.checked).map(box => box.value)),
+        ['intent-continuity', 'clarification', 'verification', 'recovery', 'monitoring', 'ouroboros']);
+      await done.click();
+      await expect(dialog(page)).toHaveCount(0);
+      await page.locator('[data-wb-focus="nav:settings"]').click();
+      // The rail expands on hover and overlays the first column until the pointer leaves.
+      await page.mouse.move(1400, 30);
+      await expect(page.locator('[data-sidebar-expanded]')).toHaveAttribute('data-sidebar-expanded', 'false');
+      await expect(page.locator('[id="setting-behavior.profiles-help"]')).toContainText(ko ? '모두 해제' : 'Clear all');
+      await expect(page.locator('[id="setting-behavior.delivery-help"]')).toContainText(ko ? '원인을 진단' : 'blocked work or diagnosis');
+      await expect(page.locator('input[name="behavior.profiles"]:checked')).toHaveCount(6);
+      const follow = page.locator('[id="setting-behavior.exclude"]');
+      await expect(follow).toBeChecked();
+      await page.locator('[id="setting-behavior.profiles-completion"]').check();
+      await expect(follow).not.toBeChecked();
+      await expect(follow).toBeDisabled();
+      await expect(page.locator('[id="setting-behavior.exclude-help"]')).toContainText(ko ? '현재 선택으로 고정' : 'pins your selection');
+      assert.equal(commands.some(command => ['saveSettings', 'resetSettings'].includes(command)), false);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
 });
 
 test('an empty workspace highlights sample runs, tasks, records, memories and references', async () => {

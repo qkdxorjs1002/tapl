@@ -63,7 +63,7 @@ VS Code와 `tapl-mcp`의 실제 실행 계정이 이 셸과 같은지 확인하�
 | --- | --- |
 | Viewer에서 워크스페이스를 요청함 | `.tapl/tapl-{UUID}.db`가 있는 폴더를 선택하거나 `taplctl init --workspace-root /path/to/workspace`로 의도한 폴더를 초기화합니다. 로그인 서비스는 저장소 밖에서 시작할 수 있습니다. |
 | 8000 포트 사용 중 | `taplctl viewer status`로 실행 중인 Viewer를 찾습니다. 다른 프로그램이 8000번 포트를 사용 중이면 `taplctl viewer --port 9000`으로 시작합니다. |
-| Agent 안내에 Viewer 링크가 없음 | `taplctl viewer status`를 확인하고 `taplctl viewer`를 실행해 시작 오류를 확인합니다. Viewer는 시작을 조정하는 데 루프백 UDP 18080번 포트를 사용합니다. 다른 프로그램이 사용하고 있다면 해당 포트를 비웁니다. |
+| Agent 안내에 Viewer 링크가 없음 | 링크는 필요한 경우에만 안내합니다. `taplctl viewer status`를 확인하고 `taplctl viewer`를 실행해 시작 오류를 확인합니다. Viewer는 시작을 조정하는 데 루프백 UDP 18080번 포트를 사용합니다. 다른 프로그램이 사용하고 있다면 해당 포트를 비웁니다. |
 | Viewer 페이지는 열리지만 데이터 조회 실패 | 워크스페이스의 읽기·탐색 권한과 SQLite WAL/SHM 보조 파일을 확인합니다. 보호된 WAL 디렉터리에도 없는 보조 파일을 생성할 권한이 필요할 수 있습니다. [DB 접근](viewer.ko.md#db-접근과-보호된-서비스)을 보세요. |
 | Viewer가 스키마 불일치를 안내함 | 구버전 DB는 Viewer 서비스 밖에서 쓰기 권한으로 마이그레이션하고, 신버전 DB는 TAPL을 업그레이드합니다. [DB 접근](viewer.ko.md#db-접근과-보호된-서비스)을 보세요. |
 | 프록시·터널에서 `Origin is not allowed.` 표시 | 공개 HTTP(S) origin을 `--allowed-origin` 또는 `viewer.allowed_origins`로 정확히 허용하고 서비스를 재시작합니다. origin에는 경로가 없습니다. [Viewer](viewer.ko.md#역방향-프록시와-터널)를 보세요. |
@@ -79,16 +79,19 @@ VS Code와 `tapl-mcp`의 실제 실행 계정이 이 셸과 같은지 확인하�
 | --- | --- |
 | 의미 검색이 BM25로 대체됨 | `taplctl doctor`와 `taplctl reindex --dry-run --json`을 실행합니다. 의존성이 없으면 [설치 프로그램](../getting-started/installation.ko.md)을 다시 실행하세요. 모델 다운로드 연결과 캐시 권한을 확인한 뒤 `taplctl reindex`로 대기 중인 기록을 처리하세요. [검색](search.ko.md)을 참고하세요. |
 | Windows에서 `searchd`를 쓸 수 없음 | 선택 의존성을 갖춘 로컬 의미 검색 provider나 BM25를 사용합니다. 데몬은 Unix 소켓이 필요합니다. |
+| CLI는 10.x인데 에이전트가 3.x를 실행하거나 `tapl-mcp`를 찾지 못함 | 연결한 작업 폴더에서 `taplctl doctor`를 실행한 후 호스트를 다시 시작하고 훅 신뢰를 확인하세요. 경로를 직접 지정했다면 [활성 설치 경로](../getting-started/integrations.ko.md#독립-설치의-실행-파일-경로)를 확인하세요. |
 | MCP에서 현재 작업이 보이지 않음 | 모든 호출에 같은 hook `session_id`를 전달합니다. Codex에서 생략하면 격리된 legacy 범위를 선택합니다. Claude Code는 정확한 `claude-code:` hook 소유자가 필요하며 읽기에서도 생략을 거부합니다. MCP 전송 연결 자체는 대화 식별자가 아닙니다. |
+| 간단한 답변이 Viewer에 나타나지 않음 | [도구 없이 끝난 답변](../concepts/workflow.ko.md#direct-answers)은 처리 이벤트만 남을 수 있습니다. 빈 RUN이 남는다면 제출과 Stop 훅에 같은 턴 ID가 전달되는지 확인하세요. |
+| 작업 프로필에 모델 후보가 없음 | [허용 목록](subagents.ko.md)에서 선택할 수 있습니다. 설정 완료·위임 활성화·호스트의 모델 지원 여부와 Codex의 `tapl-subagents` 스킬 로드를 확인하세요. |
 | 작업 시작·dispatch가 거부됨 | `tapl_get_next` 권고와 `tapl_validate_state` 오류를 확인합니다. 계획, 실행 승인, 완료된 의존 작업, 병렬 작업의 겹치지 않는 소유 경로를 확인합니다. |
 | 병렬 작업 완료에서 실행이 거부됨 | 활성 dispatch manifest가 반환한 정확한 `execution_id`를 사용합니다. 중단 후에는 원래 배치를 복구하거나 취소한 뒤 재시도합니다. |
-| 종료 시 `review_required` 반환 | 활성 RUN의 메모리 검토를 완료한 뒤 별도로 아카이브합니다. 두 호출에 같은 `expected_run_id`를 사용합니다. [연상 메모리](memory.ko.md)를 참고하세요. |
+| 종료 시 `review_required` 반환 | 저장 요청이나 중단된 검토가 남았는지 확인합니다. 원래 `expected_run_id`로 재시도합니다. 후보 없는 일반 완료는 자동 생략합니다. [연상 기억](memory.ko.md)을 참고하세요. |
 | 완료 또는 보관 시 `stale_run` 반환 | `tapl_get_run`으로 원래 RUN을 조회합니다. 재시도해도 원래 ID를 유지하세요. 이전 MCP 클라이언트는 두 호출에 필수 `expected_run_id`를 추가한 뒤 다시 연결하세요. [MCP 참조](../reference/mcp.ko.md)를 참고하세요. |
 | 메모리 수정에서 revision 충돌 | 현재 메모리를 읽고 바뀐 내용을 검토한 뒤 명시적 사용자 요청 범위에서 현재 `expected_revision`을 사용합니다. |
 
 수명주기 오류를 DB 삭제나 다른 세션 식별자 사용으로 우회하지 마세요. 작업에 구체적 차단 사유와 다음 행동을 유지합니다. 유효한 전이는 [워크플로](../concepts/workflow.ko.md)와 [MCP 참조](../reference/mcp.ko.md)를 참고하세요.
 
-TASK 완료 후에도 `requirement_coverage` 경고가 남으면 `tapl_get_status(full=true)` 또는 보관한 PLAN에서 ID·버전·역할·요구한 방식과 실제 근거를 비교하세요. 바뀐 기준은 새 근거가 필요합니다. 빠진 검증은 해당 기준에 연결한 후속 작업에서 보완합니다. `review_input`이 보이면 최근 지시와 계획을 대조해 변경·문의·범위 유지 중 해당하는 결과를 기록하세요. 검증 작업이 차단되면 유효한 결과가 있는 기준을 확인하고 의존성을 해결한 뒤 작업을 재개하세요. 진행을 위해 차단된 작업을 건너뛰면 미완료 항목을 놓칠 수 있습니다. [MCP 레퍼런스](../reference/mcp.ko.md)를 참고하세요.
+TASK 완료 후에도 `requirement_coverage` 경고가 남으면 `tapl_get_status(full=true)` 또는 보관한 PLAN에서 ID·버전·역할·요구한 방식과 실제 근거를 비교하세요. 바뀐 기준은 새 근거가 필요합니다. 빠진 검증은 해당 기준에 연결한 후속 작업에서 보완합니다. 실제 범위 변경만 계획에 반영하세요. 범위가 같은 질문은 계획 갱신이 필요 없습니다. 검증 작업이 차단되면 유효한 결과가 있는 기준을 확인하고 의존성을 해결한 뒤 작업을 재개하세요. 진행을 위해 차단된 작업을 건너뛰면 미완료 항목을 놓칠 수 있습니다. [MCP 레퍼런스](../reference/mcp.ko.md)를 참고하세요.
 
 ## 해결되지 않은 문제 보고
 

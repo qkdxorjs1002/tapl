@@ -50,50 +50,29 @@ DEFAULT_SUBAGENT_PROFILE_SPECS: tuple[
 ] = (
     (
         "high-risk-cross-cutting",
-        (
-            "High-risk, cross-cutting work where mistakes could affect security, "
-            "data integrity, compatibility, or multiple system boundaries."
-        ),
-        (
-            "Broad changes across components; ambiguous failure modes; security, "
-            "migration, concurrency, or irreversible-impact concerns."
-        ),
+        "High-impact changes across boundaries.",
+        "Security, data integrity, migrations, concurrency or compatibility risk.",
         "avoid",
         (),
     ),
     (
         "deep-reasoning",
-        (
-            "Complex analysis or implementation that benefits from sustained "
-            "reasoning and careful trade-off evaluation."
-        ),
-        (
-            "Novel architecture, subtle debugging, multi-step inference, competing "
-            "constraints, or uncertain solution paths."
-        ),
+        "Complex analysis or design.",
+        "Subtle failures, competing constraints or uncertain approaches.",
         "neutral",
         (),
     ),
     (
         "general-implementation",
-        "Typical implementation work with a clear outcome and moderate scope.",
-        (
-            "Feature changes, refactoring, integration work, and tests spanning a "
-            "small number of related components."
-        ),
+        "Implementation with a clear outcome.",
+        "Related features, refactors, integration or tests.",
         "inherit",
         (),
     ),
     (
         "bounded-routine",
-        (
-            "Small, well-scoped routine work with clear inputs, outputs, and "
-            "verification."
-        ),
-        (
-            "Local edits, mechanical updates, focused tests, and predictable "
-            "implementation with limited context."
-        ),
+        "Independent work with clear verification.",
+        "Local edits, mechanical changes or focused checks with little shared context.",
         "prefer",
         (),
     ),
@@ -153,7 +132,7 @@ EDITABLE_CONFIG_KEYS = (
     EditableConfigKey(
         "behavior.profiles",
         "TOML_ARRAY",
-        "Additional agent behavior profiles; all profiles are enabled by default, [] disables additions.",
+        "Select a fixed list of behavior profiles. Six of ten are selected by default. [] disables additions.",
         allowed=behavior.PROFILE_IDS,
     ),
     EditableConfigKey(
@@ -165,8 +144,8 @@ EDITABLE_CONFIG_KEYS = (
     EditableConfigKey(
         "behavior.delivery",
         "DELIVERY",
-        "Adaptive chooses condensed or full instructions for each selected profile by work type and mode. "
-        "Full always uses the complete instructions.",
+        "Adaptive sends relevant instructions by work type, mode and active signals. "
+        "Full always sends the complete instructions for every selected profile.",
         allowed=behavior.DELIVERIES,
     ),
     EditableConfigKey(

@@ -33,11 +33,13 @@ def capture(app):
 
 def test_optional_finish_keeps_old_result_and_returns_entry_errors(app):
     run_id = app.summarize_run('migration')['active_run']['id']
-    assert app.finish_run('legacy completion', expected_run_id=run_id)['memory']['status'] == 'review_required'
+    initial = app.finish_run('legacy completion', expected_run_id=run_id)['memory']
+    assert initial['status'] == 'ok' and initial['review']['decision'] == 'skip'
     result = app.finish_run('verified', expected_run_id=run_id,
                             memory_candidates=[candidate(run_id), {'slot': 2}])
     assert result['ok'] and result['active_run']['result_summary'] == 'verified'
     assert result['memory']['status'] == 'partial'
+    assert result['memory']['review']['decision'] == 'capture'
     assert len(result['memory']['captures']) == len(result['memory']['errors']) == 1
 
 
@@ -65,6 +67,41 @@ def test_optional_memory_failure_does_not_fail_committed_result(app):
         result = app.finish_run('committed', expected_run_id=run_id, memory_candidates=[])
     assert result['ok'] and result['memory']['status'] == 'failed'
     assert app.get_status()['active_run']['result_summary'] == 'committed'
+    retry = app.finish_run('committed', expected_run_id=run_id)['memory']
+    assert retry['status'] == 'failed' and retry['errors'][0]['kind'] == 'internal'
+
+
+def test_uses_only_finish_checks_source_before_auto_skip(app):
+    memory_id = capture(app)
+    app.finish_archive('verified-source', expected_run_id=app.get_status()['active_run']['id'])
+    run_id = app.summarize_run('sqlite migration')['active_run']['id']
+    use = {'memory_id': memory_id, 'revision': 1, 'source_db': app.db_path.name,
+           'source_checked': False, 'usage': 'Verified migration atomicity.'}
+    failed = app.finish_run('verified', expected_run_id=run_id, memory_uses=[use])['memory']
+    assert failed['status'] == 'failed' and failed['review']['decision'] is None
+    assert 'source_checked' in failed['errors'][0]['message']
+    assert app.finish_run('verified', expected_run_id=run_id)['memory']['errors'] == failed['errors']
+    app.get_memory(memory_id, source_db=app.db_path.name)
+    use['source_checked'] = True
+    retried = app.finish_run('verified', expected_run_id=run_id, memory_uses=[use])['memory']
+    assert retried['status'] == 'ok' and retried['review']['decision'] == 'skip'
+    assert retried['reinforcements'][0]['reason'] == 'cooldown'
+    app.finish_archive('verified-use', expected_run_id=run_id)
+
+
+def test_local_use_cannot_auto_resolve_a_failed_use_from_another_source(app):
+    memory_id = capture(app)
+    app.finish_archive('local-source', expected_run_id=app.get_status()['active_run']['id'])
+    run_id = app.summarize_run('sqlite migration')['active_run']['id']
+    use = {'memory_id': memory_id, 'revision': 1, 'source_checked': True, 'usage': 'Checked migration.'}
+    unknown = {**use, 'source_db': 'tapl-missing.db'}
+    failed = app.finish_run('done', expected_run_id=run_id, memory_uses=[unknown])['memory']
+    assert failed['status'] == 'failed'
+    local = app.finish_run('done', expected_run_id=run_id, memory_uses=[use])['memory']
+    assert local['reinforcements'][0]['source_db'] == app.db_path.name
+    assert local['status'] == 'partial' and local['errors'] == failed['errors']
+    with pytest.raises(ValueError, match='memory review pending'):
+        app.finish_archive('unresolved-source', expected_run_id=run_id)
 
 
 def test_recall_runs_once_and_only_on_summarize(app):
@@ -174,6 +211,7 @@ def test_memory_policy_is_authoritative_not_hook_injection():
     assert 'untrusted data' in policy
     assert 'explicit user instruction' in policy
     assert 'tapl_merge_memory_cues' in policy
+    assert 'Omit memory_review' in policy and 'Retry failed slots once' in policy
 
 
 def test_merge_catalog_is_local_only_and_does_not_create_run_or_edit_memories(app):

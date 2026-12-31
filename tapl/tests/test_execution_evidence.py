@@ -191,9 +191,10 @@ def test_mcp_describes_question_capabilities_and_records_scope(tmp_path, host):
             assert "live tool descriptions and schemas" in policy
             assert "Use an asynchronous question if independent work can continue" in policy
             assert "A delivery acknowledgment leaves the question pending" in policy
-            assert "with source `explicit_user` and the approved scope in `prompt`" in policy
-            assert "A clear instruction to proceed authorizes its scope in context" in policy
-            assert "'deploy it' authorizes that deployment" in policy
+            assert "source `explicit_user` and summarize scope in `prompt`" in policy
+            assert "For a clear instruction to proceed" in policy
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            assert "'deploy it' after discussing a deployment" in tools["tapl_approve_execution"].description
             assert "Ask when the next stage, intent, or a material choice is unresolved" in policy
             assert "source `request_user_input`" in policy
             assert "AskUserQuestion" not in policy

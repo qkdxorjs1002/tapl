@@ -6,16 +6,12 @@ Install TAPL, connect Codex or Claude Code, and keep asking for work in your own
 
 ## 1. Install TAPL
 
-On macOS with Homebrew, choose one formula for your client:
+We recommend the [10.x stable release](installation.md#release-lines) for both clients. On macOS, install it with Homebrew.
 
 ```sh
 brew tap qkdxorjs1002/tap
-# Codex:
 brew trust --formula qkdxorjs1002/tap/taplctl
 brew install taplctl
-# Or, Claude Code:
-brew trust --formula qkdxorjs1002/tap/taplctl-pre
-brew install taplctl-pre
 ```
 
 For Linux, Windows, semantic search, and channel selection, use [installation](installation.md). To delegate setup, copy the [agent installation prompt](integrations.md#ask-your-agent-to-install-tapl).
@@ -52,7 +48,7 @@ For example:
 
 Your coding agent reads the current TAPL policy and session state, classifies the request, checks relevant history, and plans work where required. An explicit request to fix or test authorizes that scope. Material unresolved scope or tradeoffs can still require clarification.
 
-You will see a RUN classification such as **Implementation · Standard · Planned**, plus concise planning, execution, and verification notices. The actual classification depends on the work: security/permission changes require Strict rigor; a Fast non-durable answer may need no PLAN or TASK records.
+The agent reports meaningful progress and decisions. See the Viewer for the classification and records. Fast and Standard read-only answers, investigations and analyses can finish without plans or tasks. Security and permission changes require Strict. A [new tool-free answer](../concepts/workflow.md#direct-answers) can finish without a RUN in the Viewer.
 
 For planned work, the agent records the plan and tasks, executes approved work, verifies the result, records findings that affect decisions, and settles the run. At completion it reviews useful memory lessons, records the result, and archives once remaining work and memory errors are resolved. A planning-only request stays active until you choose execution or closure.
 

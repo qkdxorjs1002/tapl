@@ -17,7 +17,7 @@ Connection guide: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-st
 Read the guides, detect my OS and shell, and check prerequisites and any existing installation.
 Before connecting, confirm my client and preferred scope unless already specified:
 client: Codex or Claude Code; scope: user (all my projects) or repo (only the target repository).
-Use the official installation method and the documented channel for that client unless I specify another release.
+Use the official stable 10.x release for either client unless I specify another version.
 Run taplctl install user or taplctl install repo for my chosen scope; add --client claude-code for Claude Code and omit --client for Codex. Use the platform-specific executable path when needed.
 Preserve existing TAPL settings, hook mode, workflow databases, and unrelated client settings.
 Verify the result with taplctl --version and taplctl doctor.
@@ -69,13 +69,13 @@ Use `--taplctl-command` if discovery selects a different installation. These exa
 ```sh
 # Codex, with the taplctl formula:
 taplctl install user --taplctl-command "$(brew --prefix taplctl)/libexec/bin/taplctl"
-# Claude Code, with the taplctl-pre formula:
-taplctl install user --client claude-code --taplctl-command "$(brew --prefix taplctl-pre)/libexec/bin/taplctl"
+# Claude Code, with the taplctl formula
+taplctl install user --client claude-code --taplctl-command "$(brew --prefix taplctl)/libexec/bin/taplctl"
 ```
 
 ### Standalone executable paths
 
-Linux's public launcher can be a symlink. Use its resolved executable to find companion commands. Choose the client, and replace `install user` with `install repo` for repository scope:
+TAPL 10.x uses the active standalone environment for `tapl-mcp` and `tapl-hook`. The public `taplctl` launcher can be in a different folder. To specify an installation explicitly on Linux, point to the resolved executable below. Replace `install user` with `install repo` for repository scope.
 
 ```sh
 # Codex:
@@ -84,7 +84,7 @@ taplctl install user --taplctl-command "$(realpath "$(command -v taplctl)")"
 taplctl install user --client claude-code --taplctl-command "$(realpath "$(command -v taplctl)")"
 ```
 
-For Windows, read the active virtual environment from installation metadata in PowerShell:
+To specify a Windows installation explicitly, read the active virtual environment in PowerShell.
 
 ```powershell
 $taplRoot = if ($env:TAPL_INSTALL_ROOT) { $env:TAPL_INSTALL_ROOT } else { Join-Path $env:LOCALAPPDATA "tapl" }
@@ -119,7 +119,9 @@ After a Codex compaction, TAPL records the `PostCompact` event and uses `Session
 
 To [clean up empty RUNs](../concepts/workflow.md#interrupt-cleanup) when you interrupt a Codex turn, check that `Interrupt` appears in `/hooks` after updating. Review and trust the new hook. `Interrupt` needs the same session and turn ID as the matching `UserPromptSubmit`.
 
-TAPL adds selected behavior instructions through the complete MCP policy and a short prompt-hook reminder. `behavior.profiles` defaults to all ten features, including Ouroboros; choose a subset or `[]` through [configuration](../guides/configuration.md#behavior-instruction-profiles). Existing single-profile settings remain readable. Host permissions and TAPL approval rules remain in force.
+The complete MCP policy carries the [selected behavior profiles](../guides/configuration.md#behavior-instruction-profiles). With the six defaults and adaptive delivery, three are active on ordinary requests. The hook provides a short reminder. Host permissions and TAPL approval rules still apply.
+
+The managed `PreToolUse` hook now covers all tools, including reads. This helps distinguish [tool-free replies](../concepts/workflow.md#direct-answers) from work. Only operations classified as durable edits receive the write check. After upgrading, restart the client and review any changed hook trust prompts.
 
 In Codex, the durable-work check applies to matched tool calls such as `apply_patch` and shell commands classified as writes, including `exec_command` exposed to the hook as `Bash`. In Code Mode, enforcement depends on the underlying tool path and the hooks the host delivers. [Codex hook coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage)
 
@@ -136,6 +138,8 @@ Use `--dry-run` to preview. See [configuration](../guides/configuration.md) for 
 ## Automatic refresh
 
 When the [shared daemon](../reference/mcp.md#shared-daemon) first opens an Agent workspace for a client and on hook entry, TAPL checks version and shipped-template fingerprints for the current client's previously installed scopes. It preserves hook mode, leaves omitted settings unset, and migrates known obsolete managed keys. Codex refresh also removes an obsolete TAPL MCP `cwd` override so the server can use the session working folder.
+
+The 10.x standalone updater uses the new runtime to refresh existing MCP and hook launchers in the connected user scope and current directory. For a first upgrade from 3.7.0, run `taplctl doctor` in the connected workspace before restarting the client. This also refreshes eligible connections for both clients from that installation. Other installation roots and custom launcher paths are left alone. See [upgrade steps](installation.md#update).
 
 Each client has separate opt-in markers under user `~/.tapl` or repository `.tapl`:
 

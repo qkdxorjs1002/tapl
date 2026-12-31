@@ -4,7 +4,7 @@ import { useI18n } from '../i18n';
 import type { SettingsDocument, SettingsField, SettingsResult, WebviewCommand } from '../types';
 import { PageHeading } from './components';
 import { Icon } from './Icon';
-import { behaviorProfileText, selectionActionsText } from './behaviorProfiles';
+import { behaviorProfileText, selectionActionsText, viewerFieldText } from './behaviorProfiles';
 import { useDialogMotion } from './workbenchMotion';
 import './settings.css';
 
@@ -12,16 +12,21 @@ type Values = Record<string, unknown>;
 type UpgradeDocument = SettingsDocument & { supports_inherit?: boolean; upgrade?: { id: string } };
 const profilesKey = 'behavior.profiles';
 const excludeKey = 'behavior.exclude';
+const profileList = (value: unknown): string[] => Array.isArray(value) ? value : [];
 
 function settingsEdits(doc: UpgradeDocument, draft: Values, inherit: string[], follow: boolean): Values {
   const edits = changedSettings(doc, draft);
   if (!doc.supports_inherit) return edits;
   const reset = new Set(inherit);
-  if (profilesKey in edits || follow === doc.overrides.includes(profilesKey)) {
-    const selected = draft[profilesKey] as string[];
+  if (!reset.has(profilesKey) && (profilesKey in edits || follow === doc.overrides.includes(profilesKey))) {
+    const selected = profileList(draft[profilesKey]);
     if (follow) {
       delete edits[profilesKey];
-      const excluded = (doc.defaults[profilesKey] as string[]).filter(id => !selected.includes(id));
+      // An older exclusion can still matter if a later release restores that default.
+      const defaults = profileList(doc.defaults[profilesKey]);
+      const previous = profileList(doc.values[excludeKey]);
+      const allowed = doc.fields.find(field => field.key === profilesKey)?.allowed ?? defaults;
+      const excluded = allowed.filter(id => !selected.includes(id) && (defaults.includes(id) || previous.includes(id)));
       if (excluded.length) edits[excludeKey] = excluded;
       else if (doc.overrides.includes(profilesKey) || doc.overrides.includes(excludeKey)) reset.add(profilesKey);
     } else {
@@ -87,6 +92,11 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
   const [inherit, setInherit] = useState<string[]>([]);
   const [follow, setFollow] = useState(true);
   const [draft, setDraft] = useState<Values>({});
+  const defaults = profileList(document?.defaults[profilesKey]);
+  const selected = profileList(draft[profilesKey]);
+  const optional = document?.fields.find(field => field.key === profilesKey)?.allowed?.filter(id => !defaults.includes(id)) ?? [];
+  const optionalNames = optional.map(id => behaviorProfileText(locale, id)?.label ?? id).join(', ');
+  const usesOptional = optional.some(id => selected.includes(id));
   const [editorErrors, setEditorErrors] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState<'get' | 'save' | 'reset'>();
   const [error, setError] = useState<{ key?: TranslationKey; message?: string; stale?: boolean }>();
@@ -175,7 +185,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     setInherit(keys => reset && overridden ? [...new Set([...keys, key])] : keys.filter(k => k !== key));
     if (key === profilesKey) {
       if (reset) setFollow(true);
-      else if (Array.isArray(value) && !value.length) setFollow(false);
+      else if (Array.isArray(value) && (!value.length || value.some(id => !defaults.includes(id)))) setFollow(false);
     }
   };
   const useDefault = (key: string) => {
@@ -206,8 +216,11 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     {document?.upgrade?.id === 'ouroboros' && <section className="wb-upgrade">
       <h3>{locale === 'ko' ? '우로보로스 계획 점검' : 'Ouroboros plan review'}</h3>
       <p>{locale === 'ko'
-        ? '이전 설정에서는 계획 누락과 후속 영향을 점검하는 우로보로스가 꺼져 있습니다. 최신 기본값을 따르면 앞으로 추가되는 기본 프로필도 적용됩니다.'
-        : 'Your previous selection omits the new review for gaps and follow-on effects. Following defaults also includes future default profiles.'}</p>
+        ? `기존 9개에는 우로보로스가 없습니다. 최신 기본값을 따르면 우로보로스를 포함한 ${defaults.length}개로 바뀌며 이후 기본값 변경도 반영됩니다. 우로보로스만 추가하면 10개로 고정하고, 기존 설정을 유지하면 9개로 고정합니다.`
+        : `Your previous nine profiles omit Ouroboros. Following defaults switches to ${defaults.length} profiles including Ouroboros and tracks future changes. Adding Ouroboros pins all ten. Keeping your selection pins the original nine.`}</p>
+      {optional.length > 0 && <p>{locale === 'ko'
+        ? `최신 기본값에서 빠지는 프로필은 ${optionalNames}입니다.`
+        : `Following defaults turns off these profiles — ${optionalNames}.`}</p>}
       <fieldset disabled={!!pending || dirty || error?.stale}>
         <button className="btn btn-primary btn-sm" type="button" onClick={() => issue('save', { $upgrade: 'follow' })}>
           {locale === 'ko' ? '최신 기본값 따르기' : 'Follow latest defaults'}
@@ -230,10 +243,10 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
             <h2 id={`settings-section-${section}`} data-tapl-tour={section === 'viewer' ? 'display-settings' : undefined}>{sectionLabel(section)}</h2>
           </SettingsSummary>
           {fields.map((field) => {
-            const copy = settingsFieldText(locale, field.key, field.description), id = `setting-${field.key}`;
+            const copy = viewerFieldText(locale, field.key, field.description, optional.length > 0), id = `setting-${field.key}`;
             const defaultValue = String(document.defaults[field.key] ?? '');
             const selection = field.key === profilesKey && document.supports_inherit;
-            const noProfilesSelected = selection && !(draft[profilesKey] as string[]).length;
+            const noProfilesSelected = selection && !selected.length;
             const overridden = document.overrides.includes(field.key) || (selection && document.overrides.includes(excludeKey));
             const canReset = !same(draft[field.key], document.defaults[field.key]) ||
               (document.supports_inherit && !inherit.includes(field.key) && (overridden || (selection && !follow)));
@@ -246,6 +259,9 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
               <div className="wb-settings-field-copy">
                 {!grouped && <label htmlFor={id} id={`${id}-label`}>{copy.label}</label>}
                 <code>{field.key}</code><p id={`${id}-help`}>{copy.help}</p>
+                {field.key === profilesKey && field.allowed && Array.isArray(document.defaults[profilesKey]) && <p>{locale === 'ko'
+                  ? `설치된 taplctl의 기본 선택은 전체 ${field.allowed.length}개 중 ${defaults.length}개입니다.`
+                  : `The installed taplctl selects ${defaults.length} of ${field.allowed.length} profiles by default.`}</p>}
                 <div className="wb-settings-field-meta"><span className="wb-settings-badge">{t(overridden && !inherit.includes(field.key) ? 'settingsOverride' : 'settingsDefault')}</span>
                   {canReset && <button type="button" className="wb-settings-default" onClick={() => useDefault(field.key)}>{t('settingsUseDefault')}</button>}
                 </div>
@@ -253,7 +269,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
               <div className="wb-settings-control">
                 {selection && <div className="wb-settings-field-copy wb-settings-follow">
                   <input id="setting-behavior.exclude" type="checkbox" checked={follow}
-                    aria-describedby="setting-behavior.exclude-help" disabled={noProfilesSelected}
+                    aria-describedby="setting-behavior.exclude-help" disabled={noProfilesSelected || usesOptional}
                     onChange={event => {
                       setFollow(event.target.checked);
                       setInherit(keys => keys.filter(key => key !== profilesKey));
@@ -269,6 +285,12 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
                     {locale === 'ko'
                       ? '끄면 업데이트 후에도 지금 선택한 프로필만 사용합니다.'
                       : 'When off, TAPL keeps only the profiles you selected, even after an update.'}
+                    {optional.length > 0 && <><br />{locale === 'ko'
+                      ? `기본값에 없는 프로필(${optionalNames})을 선택하면 자동 적용이 꺼지고 현재 선택으로 고정됩니다.`
+                      : `Selecting a profile outside the defaults (${optionalNames}) turns this setting off and pins your selection.`}</>}
+                    {usesOptional && <><br />{locale === 'ko'
+                      ? '자동 적용을 켜려면 기본값에 없는 프로필을 모두 해제하세요.'
+                      : 'Deselect those profiles to follow defaults again.'}</>}
                     {noProfilesSelected && <><br />{locale === 'ko'
                       ? '이 설정을 변경하려면 아래에서 프로필을 하나 이상 선택하세요.'
                       : 'Select at least one profile below to change this setting.'}</>}
@@ -400,7 +422,7 @@ function swapped<T>(items: T[], a: number, b: number): T[] {
 }
 
 function ProfilesEditor({ value, claude, onChange }: { value: Profile[]; claude: boolean; onChange: (value: Profile[]) => void }): JSX.Element {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Keep native disclosure state with the profile through renames, moves and deletions.
   const [keys, setKeys] = useState(() => value.map((_, index) => index));
   const nextId = useRef(value.length);
@@ -442,6 +464,9 @@ function ProfilesEditor({ value, claude, onChange }: { value: Profile[]; claude:
           <NestedLabel title={t('settingsBias')}><select className="select select-bordered" value={profile.delegation_bias} onChange={(event) => patch(index, { delegation_bias: event.currentTarget.value })}>{(['inherit', 'prefer', 'neutral', 'avoid'] as const).map((bias) => <option key={bias} value={bias}>{t(({ inherit: 'settingsInherited', prefer: 'settingsPrefer', neutral: 'settingsNeutral', avoid: 'settingsAvoid' } as const)[bias])}</option>)}</select></NestedLabel>
           <details open>
             <SettingsSummary className="wb-settings-nested-title" invalid={invalidCandidates}>{t('settingsCandidates')}</SettingsSummary>
+            {!candidates.length && <p className="wb-settings-nested-help">{locale === 'ko'
+              ? '후보가 비어 있으면 위임 시 현재 도구가 지원하는 허용 모델 중에서 선택합니다. 사용할 수 있는 모델이 없으면 메인 에이전트가 처리합니다.'
+              : 'With no preferred candidates, delegation uses an allowed model supported by the current tool. The main agent handles the work if none is available.'}</p>}
             {candidates.map((candidate, i) => <div className="wb-settings-candidate" key={i}>
               <span className="wb-settings-order">{i + 1}</span>
               <NestedLabel title={t('settingsCandidateModel')}><input className="input input-bordered" value={candidate.model} onChange={(event) => patch(index, { candidates: candidates.map((entry, j) => j === i ? { ...entry, model: event.currentTarget.value } : entry) })} /></NestedLabel>

@@ -144,19 +144,13 @@ Uses identify the memory and revision, `source_checked=true`, and concrete
 `usage`; merely seeing a hint does not strengthen it. Supply the original `expected_run_id`
 for both finish and archive, even when omitting memory arguments.
 
-Review memory when finishing every enabled run. Candidates imply `capture`;
-when there is no durable lesson, send `memory_review={"decision":"skip",
-"reason":"No reusable lesson beyond the recorded result."}`. A skip requires a
-nonempty reason of at most 240 characters. Omitting both candidates and a decision
-leaves `review_required`; completing the work does not mean capture succeeded.
+When there is no reusable lesson, omit both `memory_candidates` and `memory_review`. TAPL checks any `memory_uses`. With no pending error or prior capture decision, it records `decision="skip"` and `status="ok"` automatically. There is no reason to write for that case.
+
+Candidates imply `capture`. Explicit `capture` without a saved candidate keeps `review_required`. Omitting arguments never clears failed operations. To acknowledge unresolved errors, pass `memory_review={"decision":"skip","reason":"Source record unavailable after retry."}` with an accurate, nonempty reason of up to 240 characters.
 
 The user-visible result commits before memory processing, so a memory failure
 does not undo the work result. Read the complete compact receipt, including
-`recall` and `memory`, rather than extracting only `active_run`. Run
-`tapl_finish_run` → inspect its memory result and recommendations →
-`tapl_finish_archive` sequentially. Reuse the receipt; query status/next only if
-needed details are missing, the response failed or was truncated, context was
-lost, or workflow state may have changed elsewhere. Status and next-action responses expose
+`recall` and `memory`. Inspect the result from `tapl_finish_run` before `tapl_finish_archive`. A connected `Stop` hook can archive a finished, unsplit lightweight RUN. Reuse the receipt. Refresh only for missing details, a failed or truncated response, lost context or a possible external state change. Status and next-action responses expose
 `memory_review` with `status`, `decision`, `capture_count`, and `pending_errors`.
 Decisions and unresolved failures persist in existing run events across retries
 and process restarts. Correct a failed candidate and retry its same run/slot

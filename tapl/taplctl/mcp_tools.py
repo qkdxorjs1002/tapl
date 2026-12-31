@@ -15,7 +15,7 @@ from . import __version__, db, history, prompt as tapl_prompt, run_references, s
 from .application import WorkflowApplication
 from .clients import client_scope, resolve_client, validate_session_key
 from .mcp_models import (
-    DESTRUCTIVE, READ_ONLY, WRITE, ApprovalSource, CustomFields, ExpectedRunId,
+    DESTRUCTIVE, READ_ONLY, WRITE, ApprovalSource, CustomFields, DispatchSelection, ExpectedRunId,
     MemoryCandidate, MemoryReview, MemoryUse, PlanId, ReaderSessionId, ReferenceUse,
     PlanSource, Requirement, RequirementChange, RequirementCheck, RequirementId,
     SessionId, SourceDb, SplitRunRequest, TaskId, ViewerBundle, WorkflowMode, WorkType,
@@ -581,7 +581,7 @@ def _register_runs(
         recall_query: Annotated[str | None, Field(description="Optional focused terms/identifiers for one recall per RUN; uses the first eight lexical tokens. Omitted or empty uses the request summary with the same limit.", max_length=500)] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Classify the RUN. Pass known_policy_revision when the complete matching policy, guidance and config remain available. If viewer_url is returned, append it verbatim as a localized Markdown link."""
+        """Classify the RUN. Pass known_policy_revision when the complete matching policy, guidance and config remain available. Use the returned record_mode. Share viewer_url when helpful."""
 
         receipt = await call_application_write(
             application,
@@ -651,7 +651,7 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         title: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "title"))] = None,
         summary: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "summary"))] = None,
         objective: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "objective"))] = None,
-        requirements: Annotated[list[Requirement] | None, Field(max_length=200, description="Plan-scoped acceptance criteria. Full snapshot unless change is supplied.")] = None,
+        requirements: Annotated[list[Requirement] | None, Field(max_length=200, description="Plan-scoped acceptance criteria (e.g. id=REQ-001). Full snapshot unless change is supplied.")] = None,
         change: RequirementChange | None = None,
         inherit_from: PlanSource | None = None,
         requirements_trace: Annotated[str | None, Field(description=tapl_prompt.field_help("plan", "requirements_trace"))] = None,
@@ -668,10 +668,11 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
     ) -> dict[str, Any]:
         """Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved. A Draft can set custom_fields["Behavior Signals"] to a list of comparison, diagnosis or correction labels.
 
-        Give each acceptance criterion an id, text and optional method. Add test requests
+        Use status="Finalized" before execution approval. Give each criterion an id such as
+        REQ-001, text and optional method. Add test requests
         with change(kind=add) and verification_only. Use revise for corrections, replace or
-        cancel with explicit exclude ids for withdrawals, inquiry for questions and confirm
-        for reviewed input with no scope change. Keep active work. For new test requests add a
+        cancel with explicit exclude ids for withdrawals. Questions and unchanged scope need
+        no plan write (legacy inquiry/confirm remain optional). For new test requests add a
         verification_only criterion, then renew scope approval and restart any active task.
         Extend a Pending check with tapl_create_task and all relevant requirement_ids, keeping
         independent tests before tasks with unavailable dependencies.
@@ -720,7 +721,11 @@ def _register_planning(register_tool: RegisterTool, application: WorkflowApplica
         custom_fields: CustomFields = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies. Set custom_fields["Behavior Signals"] to applicable labels for execution, e.g. ["monitoring","external"] for release waits. Options are comparison, diagnosis, correction, monitoring (waits) and external (actions or costs)."""
+        """Create or revise one Pending task in a stored plan. Combine related edits and checks. Split by ownership, dependency or risk. Link requirement_ids and use requirement_role=verify for extra tests.
+        Only for delegation or overrides, record Task Profile {name, match_reason}, Task Characteristics
+        and Execution Decision {executor, delegation_reason, override, model, reasoning_effort, model_reason}
+        in custom_fields. Optional Behavior Signals are comparison, diagnosis, correction, monitoring (active
+        waits) and external (actions or costs). Finish independent checks before external dependencies."""
 
         return await call_application_write(
             application,
@@ -763,10 +768,10 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
         task_ids: Annotated[list[TaskId], Field(description="At least two compatible Pending subagent task ids.", min_length=2)],
         batch_id: Annotated[str | None, Field(description="Optional stable batch id for idempotent retry.")] = None,
         failure_policy: Annotated[str, Field(description="Non-empty batch failure policy.", min_length=1)] = db.DEFAULT_FAILURE_POLICY,
-        execution_metadata: Annotated[dict[str, dict[str, Any]] | None, Field(description="Required for a new batch. Supply an allowed model and effort for every task. Complete model/reasoning pairs record legacy SubAgent Model before callers spawn; advisory profile, characteristics, delegation/model rationale, and override fields are merged into canonical task custom fields before the manifest returns.")] = None,
+        execution_metadata: Annotated[dict[str, DispatchSelection] | None, Field(description="Required for a new batch. Map each exact task_id to {model, reasoning_effort} directly from config.subagents.models and live host support. Records SubAgent Model and merges supplied profile, characteristics, rationale and overrides before callers spawn.")] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
-        """Atomically dispatch tasks from the same plan and parallel_group, recording compatible legacy plus advisory selection context before returning its spawn manifest. Never batch tasks from different plans."""
+        """Atomically dispatch tasks from the same plan and parallel_group. Include execution_metadata keyed by task_id. Verify the manifest before spawning. Never batch tasks from different plans."""
 
         return await call_application_write(
             application,
@@ -775,7 +780,9 @@ def _register_execution(register_tool: RegisterTool, application: WorkflowApplic
             **compact_payload(
                 batch_id=batch_id,
                 failure_policy=failure_policy,
-                execution_metadata=execution_metadata,
+                execution_metadata={
+                    key: selection.model_dump(exclude_unset=True) for key, selection in execution_metadata.items()
+                } if execution_metadata is not None else None,
             ),
             operation="task_dispatch",
         )
@@ -963,11 +970,14 @@ def _register_finish(register_tool: RegisterTool, application: WorkflowApplicati
         expected_run_id: ExpectedRunId,
         memory_candidates: Annotated[list[MemoryCandidate] | None, Field(description="At most two lessons meeting all three checks: recurring cues, reduced future search, verified source; implies capture.", max_length=2)] = None,
         memory_uses: Annotated[list[MemoryUse] | None, Field(description="Only memories actually used after checking their original source.", max_length=50)] = None,
-        memory_review: Annotated[MemoryReview | None, Field(description="Explicit capture or skip review; skip requires a concise reason. Omission without candidates leaves review_required.")] = None,
+        memory_review: Annotated[MemoryReview | None, Field(description="Omit when no candidates remain. An ordinary finish skips automatically. An explicit skip needs a reason, including after failed attempts.")] = None,
         session_id: SessionId = None,
     ) -> dict[str, Any]:
         """Record the final result before archiving only when incomplete_tasks=0. Blocked tasks prevent finishing.
 
+        Omit memory_review when there is nothing to capture. Only capture reusable, verified lessons.
+        Use tapl_list_memory_cues to reuse existing labels. Failed slots keep the result and need one
+        corrected retry or explicit skip with a reason. A pending capture is never silently skipped.
         For planning-only scope, call this only after the user explicitly chooses to finish or archive the run.
         """
 

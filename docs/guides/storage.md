@@ -61,7 +61,7 @@ Peer memory updates and deletion are rejected. Include `source_db` in finish-tim
 
 ## Compacting hook events
 
-The workflow DB retains approval, compaction, root prompt and archive evidence. The JSON for `UserPromptSubmit` keeps only a SHA-256 digest of the turn ID when provided. `SessionStart` retains only the supplied `source`. `PostCompact` and `Stop` use empty JSON objects. Diagnostic messages and archive summaries can be stored separately.
+The workflow DB retains approval, compaction, root prompt and archive evidence. `UserPromptSubmit` can contain a SHA-256 digest of the turn ID and a temporary `direct_reply` flag. Any observed tool use for that turn withdraws eligibility. A [confirmed direct reply](../concepts/workflow.md#direct-answers) replaces the prompt with `direct_answer_handled`, detached from the temporary RUN. The event retains its completion time, session and mode, with empty message and JSON payload `{}`. TAPL saves neither message text nor the turn digest in that event. `SessionStart` retains only the supplied `source`. `PostCompact` and ordinary `Stop` use empty JSON objects. Diagnostic messages and ordinary archive summaries are separate.
 
 `PreToolUse`, `PostToolUse`, `PermissionRequest` and unassigned Stop events go to `~/.tapl/observations.sqlite3`. This private log keeps the latest 2,048 events overall and excludes tool inputs and outputs. Viewer and MCP recent events merge records for the same DB path, session and selected RUN. An unavailable log does not affect approval decisions. Existing events stay in their original databases.
 

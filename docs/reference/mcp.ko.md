@@ -34,21 +34,21 @@ Agent 연결에서는 읽기를 포함해 **모든 호출에 현재 호스트 ho
 
 PLAN ID는 `PLAN-001` 또는 legacy `SPEC-001`, TASK ID는 `TASK-001` 형태로 세 자리 이상의 숫자를 사용합니다. 작업의 `spec_id`는 해당 주제의 기존 계획을 가리킵니다. 구조화된 계획·작업 필드를 전달하면 애플리케이션이 병합하고 Markdown으로 렌더링합니다. 생략한 계획 필드는 유지합니다.
 
-`custom_fields`는 검색 가능한 영속 메타데이터용 JSON 객체입니다. 키와 값 타입을 보존합니다. 기존 키는 병합하며 최상위 값 `null`은 해당 키를 삭제합니다. 유효 상세도가 `precise`이면(직접 지정하거나 Strict 모드의 `auto`로 결정되면) 모든 실행 작업에 아래 표준 객체를 사용합니다. `normal`·`minimal`의 일반 root 작업은 형식적인 판단 메타데이터를 생략할 수 있지만, 모델 선택·프로필 예외의 선택 근거와 표준 필드에 없는 지속적 사실은 기록합니다.
+`custom_fields`에는 검색할 가치가 있는 지속적인 메타데이터를 JSON으로 저장합니다. 키와 값의 타입을 보존합니다. 기존 키는 병합하며 최상위 `null`은 해당 키를 삭제합니다. 모든 작성 상세도에서 일반적인 루트 작업은 선택 메타데이터를 생략할 수 있습니다. 위임·모델 선택·재정의가 있을 때는 아래 예제처럼 관련 필드를 기록합니다.
 
 ```json
 {
-  "Task Profile": {"name": "none", "match_reason": "적용할 권고 프로필이 없습니다."},
+  "Task Profile": {"name": "bounded-routine", "match_reason": "독립적이고 되돌릴 수 있는 변경입니다."},
   "Task Characteristics": {
-    "independence": "문서 파일 하나를 소유합니다.",
+    "independence": "담당 파일 한 개입니다.",
     "context": "현재 CLI 도움말입니다.",
-    "risk": "되돌릴 수 있는 낮은 위험의 텍스트 변경입니다.",
-    "coordination_cost": "작습니다.",
-    "parallel_value": "동시 편집의 이점이 없습니다."
+    "risk": "낮습니다.",
+    "coordination_cost": "적습니다.",
+    "parallel_value": "다른 에이전트가 별도 파일을 검증할 수 있습니다."
   },
   "Execution Decision": {
-    "executor": "main",
-    "delegation_reason": "범위가 작은 편집은 주 에이전트가 수행합니다.",
+    "executor": "subagent",
+    "delegation_reason": "두 파일의 담당 범위가 겹치지 않습니다.",
     "override": false
   }
 }
@@ -68,13 +68,15 @@ PLAN ID는 `PLAN-001` 또는 legacy `SPEC-001`, TASK ID는 `TASK-001` 형태로 
 | `tapl_get_context` | 없음 | `event="Manual"`로 수명주기 지침을 선택합니다. |
 | `tapl_configure_subagents` | `user_confirmed`, `enabled`, `strategy`, `models`, `available_models` | `preference=""`, `profiles`. 확인받은 설정을 적용 설정 경로에 저장하며 에이전트가 [영문 선호 요약](../guides/subagents.ko.md#최초-설정)을 전달합니다. `strategy`: `conservative`, `balanced`, `aggressive`. |
 
-MCP 초기화는 짧은 진입 안내를 제공합니다. 단순하지 않거나 불확실한 작업을 시작하기 전에 `tapl_get_next`를 **한 번** 호출해 전체 `workflow_policy`, `subagent_guidance`, `config`를 유지합니다. SessionStart bootstrap과 hook 진입은 같은 호출을 공유합니다. 일반 진입에서는 모델 목록 인자를 생략합니다. `state_summary`에는 RUN 식별·분류, 결과 기록 여부, 작업·대기·배치 수, 실행 승인이 들어 있습니다. 부족한 상세나 조회 권고가 있을 때만 `tapl_get_status`를 사용합니다.
+MCP 초기화는 짧은 진입 안내를 제공합니다. 도구가 필요 없는 [새 질문](../concepts/workflow.ko.md#direct-answers)은 바로 답할 수 있습니다. 로컬 조회나 도우미 위임을 포함한 그 외 작업 전에는 `tapl_get_next`를 **한 번** 호출해 전체 `workflow_policy`, `subagent_guidance`, `config`를 유지합니다. SessionStart bootstrap과 hook 진입은 같은 호출을 공유합니다. 일반 진입에서는 모델 목록 인자를 생략합니다. `state_summary`에는 RUN 식별·분류, 결과 기록 여부, 작업·대기·배치 수, 실행 승인이 들어 있습니다. 부족한 상세나 조회 권고가 있을 때만 `tapl_get_status`를 사용합니다.
 
 에이전트의 상태·이력 조회와 설정 읽기·저장은 `compact=true`가 기본입니다. Viewer는 기존 상세 응답을 유지합니다. `tapl_get_status`는 스키마 버전만 남기고 `tapl_get_run`과 함께 참조를 단계별 `reference_counts`로 집계합니다. 현재 RUN과 같은 단일 목록, 중복 요구사항, 표준 필드로 정확히 복원되는 생성 본문을 생략합니다. `tapl_get_status(full=true, compact=false)`로 설정·모델 진단·전체 참조와 렌더링한 본문을 확인할 수 있습니다. `tapl_validate_state`, `tapl_get_context`, `tapl_search_history`도 `compact=false`일 때 설정을 포함합니다. 쓰기 응답의 작업별 건수에서 빠진 상태는 0건입니다.
 
 `config`에는 현재 실행에 필요한 설정만 포함합니다. 출처 경로·존재 여부, 해당 클라이언트 식별, `workflow.authoring_detail`, `behavior.profiles`, `recall.enabled`, 현재 SubAgent 설정 완료·활성화 상태를 제공합니다. 설정이 완료되고 위임이 활성화됐으면 승인된 선호·전략·모델/effort 허용 목록·프로필과 해당 Claude 선택 의미도 포함합니다. 비활성·설정 대기 상태에는 그 상태에 필요한 플래그·식별·지침만 반환합니다. 저장된 `available_models` 목록, 검색·Viewer 설정은 생략합니다. 실제 선택값과 선호는 구조화된 설정에 한 번만 두고 정책·지침은 공통 규칙과 절차를 제공합니다. 설정 상세도 선택 인자는 없습니다. 전체 관리 설정은 [사용자 설정](#사용자-설정), `taplctl config get`, `taplctl doctor`로 확인하세요.
 
-`config.behavior`의 `profiles`는 적용하는 기능, `delivery`는 `adaptive` 또는 `full`, `expanded`는 전문을 보낸 기능, `versions`는 적용한 기능별 버전, `revision`은 hook과 공유하는 행동 지침 식별값입니다. `custom`이 있으면 개인 파일(`personal`)은 `active` 또는 `invalid`, 저장소 파일(`repository`)은 `approved`, `unapproved` 또는 `invalid`로 표시합니다. 사용자 지침 원문은 `workflow_policy`에만 들어갑니다. 같은 RUN과 모드에서 작업 유형이나 현재 상황에 따라 내장 지침이 바뀌면 쓰기 응답의 `behavior_update`가 달라진 모듈만 보냅니다. 전체 정책을 보존하고 `config.behavior.revision`이 `previous_revision`과 일치할 때만 `modules`의 해당 본문과 `expanded`, `revision`을 교체하세요. 변경된 문장을 모두 읽고 적용한 뒤 이전 `policy_revision`을 폐기합니다. 문맥이 불완전하거나 식별값이 다르거나 `policy_refresh_required`가 참이면 `known_policy_revision` 없이 다시 조회하세요. [설정과 지침 승인](../guides/configuration.ko.md#개인-및-저장소-지침)을 참고하세요.
+`config.behavior.profiles`에는 일시적으로 비활성인 항목을 포함한 선택 목록이 들어갑니다. `delivery`는 `adaptive` 또는 `full`, `expanded`는 전문을 전달한 모듈, `versions`는 선택한 기능의 버전, `revision`은 조합한 행동 지시의 식별값입니다. 선택 필드 `custom`은 개인 파일(`active` 또는 `invalid`)과 저장소 파일(`approved`, `unapproved` 또는 `invalid`) 상태를 표시합니다. 사용자 지침 원문은 `workflow_policy`에만 들어갑니다. [설정과 지침 승인](../guides/configuration.ko.md#개인-및-저장소-지침)을 참고하세요.
+
+`behavior_update`를 적용하려면 전체 정책을 유지하고 `config.behavior.revision == previous_revision`인지 확인합니다. `removed`의 모듈을 제거하고 `modules`의 본문을 프로필 순서에 맞춰 그대로 삽입하거나 교체합니다. `pair_rules`가 있으면 교체하고 빈 문자열이면 조합 규칙을 지웁니다. 다른 지시는 보존하고 `expanded`와 `revision`을 갱신합니다. 변경을 모두 읽고 이전 `policy_revision`은 폐기합니다. 문맥이 불완전하거나 리비전이 다르거나 `policy_refresh_required`가 참이면 `known_policy_revision` 없이 다시 조회합니다.
 
 `policy_revision`은 실제 전달한 정책·위임 지침·실행 설정과 `authoring_policy`의 정확한 내용을 나타냅니다. RUN 모드를 포함해 이 묶음이 바뀌면 revision이 달라지지만 전달된 출처 경로·존재 여부와 클라이언트 식별이 같고 무관한 검색·Viewer 설정이나 저장된 모델 목록만 바뀌면 유지합니다. 해당 revision의 전체 묶음이 현재 문맥에 남아 있을 때만 `known_policy_revision`을 전달합니다. 쓰기 응답에서 새 revision만 받았다고 전체 정책을 조회한 것은 아닙니다. 일치하면 바뀌지 않은 정책 필드를 생략하지만 상태·권고와 요청된 모델 목록 비교는 새로 반환합니다. 완전한 비교에서 모델 변경이 확인되면 선호 검토에 필요한 현재 묶음과 차이를 함께 다시 전달합니다. 모르는 revision이나 내용 변경 시 전체 실행 정책 묶음을 반환합니다. Codex `PostCompact` 이벤트가 기록되면 해당 세션의 이전 revision이 무효화됩니다. 새 세션, 문맥 압축 후, 내용 보존이 불확실할 때는 revision을 생략합니다. 상태 캐시나 승인 근거가 아닙니다.
 
@@ -172,7 +174,7 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 ## RUN·계획·발견 사항·승인
 
-브라우저 Viewer가 준비되면 성공한 `tapl_summarize_run` 응답에 RUN 분류 안내용 `viewer_url`이 포함됩니다. 반환된 주소 그대로 [로컬 Viewer 링크](../guides/viewer.ko.md#워크스페이스-열기)에 사용합니다. Viewer를 사용할 수 없는 경우에도 RUN은 기록할 수 있습니다.
+브라우저 Viewer가 준비되면 `tapl_summarize_run`이 `viewer_url`을 반환합니다. 필요할 때 [로컬 링크](../guides/viewer.ko.md)를 그대로 안내합니다. Viewer가 없어도 작업을 기록할 수 있습니다.
 
 | 도구 | 필수 인자 | 선택 인자와 동작 |
 | --- | --- | --- |
@@ -186,7 +188,7 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 | `tapl_finish_archive` | `expected_run_id`, `slug` (1–120자) | `summary=""` (최대 2000자). 작업·배치 정리와 완료 검토 후 호출합니다. |
 | `tapl_discard_run` | `run_id`, `confirmed`, `confirmation_run_id`, `session_id` | 선택적 `source_db` (정확한 원본 파일명, 생략 시 로컬). 모두 필수이며 아래 확인된 폐기 참고. |
 
-`work_type`: `answer`, `investigation`, `analysis`, `planning`, `implementation`, `mixed`. `workflow_mode`: `fast`, `standard`, `strict`. TAPL이 `record_mode`를 계산합니다. Fast의 비영속 답변·조사·분석·계획만 lightweight가 될 수 있으며 영속 작업과 Standard/Strict 작업은 계획·작업을 사용합니다. 다른 주제는 보통 RUN을 나누지 않고 하나의 RUN 안에서 별도 PLAN을 만듭니다.
+`work_type`은 `answer`, `investigation`, `analysis`, `planning`, `implementation`, `mixed` 중 하나이며 `workflow_mode`는 `fast`, `standard`, `strict` 중 하나입니다. TAPL은 Fast와 Standard의 읽기 전용 답변·조사·분석, Fast의 계획 요청에 `record_mode`를 Lightweight로 지정합니다. 나머지는 계획을 사용합니다. 계획을 저장하면 Planned로 전환합니다. 독립 주제에는 한 RUN 안에서 별도 PLAN을 지정합니다.
 
 `tapl_split_run`의 키는 1–100자이며 영문·숫자로 시작하고 이후 영문·숫자·`.`·`_`·`-`를 허용합니다. 뒤의 키를 의존 대상으로 지정할 수 없습니다. 하나의 결과에 대한 요구 사항은 같은 주제 계획에 유지합니다.
 
@@ -211,16 +213,16 @@ Agent의 성공한 조회는 현재 소유 RUN의 마인드맵을 위해 기존 
 
 병렬 작업은 `execution_mode="parallel"`, `executor_kind="subagent"`, 같은 계획과 비어 있지 않은 `parallel_group`, 완료된 의존 작업, 겹치지 않는 독점 `owned_paths`, 실행 승인이 필요합니다. Root가 원자적으로 dispatch하고 기록된 `SubAgent Model`을 확인한 뒤 실제 에이전트를 생성합니다. `execution_metadata`는 작업 ID별 런타임 선택 객체이며 각 작업에 허용된 `model`/`reasoning_effort` 쌍과 선택 근거를 포함합니다. Claude Code의 미지정 effort는 `reasoning_effort=""`, 확인받은 호스트 제어 선택은 `model="inherit"`로 기록하고 해당 native Agent 인자는 생략합니다. TAPL 상태 쓰기는 root만 담당하며 각 작업은 manifest의 정확한 **`execution_id`**로 정리합니다. 중단·생성 실패 시 기존 배치를 복구하거나 취소한 뒤 재시도합니다. 안정된 `batch_id`는 같은 RUN·작업 집합의 멱등 재시도에 사용하며 다른 배치를 재사용하는 수단이 아닙니다.
 
-시작 또는 dispatch에 성공한 뒤 실행과 검증에 들어갈 때 Agent가 단계별로 사용자 언어로 TASK 알림을 한 번씩 표시합니다. 같은 시작 또는 dispatch를 재시도해도 알림은 반복하지 않습니다.
+`execution_metadata` 안에 `"TASK-001": {"model": "<허용한 ID>", "reasoning_effort": "<허용한 추론 수준>"}` 형태로 작업마다 한 항목을 넣습니다. 현재 지원되는 실제 값을 사용합니다. 에이전트는 고정된 단계별 알림 없이 주요 진행 상황과 차단 사유를 안내합니다.
 
 ### 요구사항별 검증과 후속 요청
 
 기존 클라이언트는 새 필드를 생략해도 됩니다. 목록마다 한 번에 최대 200개를 보낼 수 있습니다.
 
 - `tapl_apply_plan`의 `requirements`에는 PLAN 안에서 고유한 `id` (예: `REQ-1`), `text`, `required=true`, `verification_only=false`, `method=""`를 사용합니다. 방식을 지정하면 실제 검증 방식과 정확히 일치해야 합니다. TAPL이 이 목록으로 `requirements_trace`를 만듭니다. 기존 텍스트도 지원합니다. `REQ-1: 패널 열기`처럼 줄마다 고유한 ID를 붙이면 추적할 수 있습니다. 자유 서술만으로 통과를 추정하지 않습니다.
-- `change` 없이 목록을 보내면 전체 기준으로 대조합니다. 빠진 ID는 유지하고 `omitted` 경고를 표시합니다. 스티어링은 변경분과 `change={run_id,id,kind,summary,exclude?}`를 함께 보냅니다. 같은 턴에서도 지시마다 고유한 변경 ID를 사용합니다. 같은 내용을 재전송해도 중복 적용하지 않습니다. 추가는 `add`, 정정은 `revise`, 대체·취소는 `replace` 또는 `cancel`과 함께 `exclude`에 대상 ID, `summary`에 사유를 적습니다. 문의는 `inquiry`, 최근 지시를 대조한 결과 범위가 그대로라면 `confirm`을 씁니다. 두 경우 모두 변경과 라우팅 필드만 보냅니다. 실행 승인은 별도로 기록합니다. `inherit_from={source_db,run_id,item_id}`로 보관된 PLAN의 기준을 새 PLAN에 가져올 수 있습니다. 원본과 비교한 뒤 진행하세요. 승인과 근거는 원래 RUN에 남습니다.
+- `change` 없이 목록을 보내면 전체 기준으로 대조합니다. 빠진 ID는 유지하고 `omitted` 경고를 표시합니다. 스티어링은 변경분과 `change={run_id,id,kind,summary,exclude?}`를 함께 보냅니다. 같은 턴에서도 지시마다 고유한 변경 ID를 사용합니다. 같은 내용을 재전송해도 중복 적용하지 않습니다. 추가는 `add`, 정정은 `revise`, 대체·취소는 `replace` 또는 `cancel`과 함께 `exclude`에 대상 ID, `summary`에 사유를 적습니다. 범위가 같으면 기록을 갱신할 필요가 없습니다. 기존 `inquiry`와 `confirm`은 선택적인 이력으로 유지됩니다. 두 경우 모두 변경과 라우팅 필드만 보냅니다. 실행 승인은 별도로 기록합니다. `inherit_from={source_db,run_id,item_id}`로 보관된 PLAN의 기준을 새 PLAN에 가져올 수 있습니다. 원본과 비교한 뒤 진행하세요. 승인과 근거는 원래 RUN에 남습니다.
 - `tapl_create_task`의 `requirement_ids`는 `spec_id`에 속한 현재 버전과 연결합니다. `requirement_role`은 `implement`, `verify`, `both` (기본값) 중에서 선택합니다. `planned_verification`에 최초 `verification`을 보존합니다. 완료·차단 시 `checks`에 ID마다 `id`, `status`, `evidence`와 선택 항목인 `method`, `environment`를 기록합니다. 상태는 `implemented`, `partial`, `passed`, `failed`, `not_run`입니다. 차단 직전 현재 승인으로 실행 중이던 작업의 개별 근거도 평가합니다. 시작하지 않은 작업이나 승인이 만료된 실행의 차단 기록, 실행 자격 정보가 없는 기존 차단 기록은 통과 근거로 쓸 수 없습니다. `eligible`은 평가 대상 여부를 나타내며 ID·버전·역할·방식도 일치해야 합니다. 검증 전용 작업은 구현 근거로 쓰지 않습니다. `verification_only` 기준은 검증 통과만 필요합니다. 구현이나 기준 버전이 바뀌면 다시 검증합니다.
-- `state_summary.coverage`에 남은 기준과 경고를 각각 최대 4개 표시합니다. 최근 입력이 있으면 작업 생성 전에도 `review_input` 경고와 `guidance`가 표시됩니다. 메모 수정이나 기존 변경의 재전송으로는 해제되지 않습니다. 범위 변경이나 대조 결과를 기록하세요. 요약의 `pending_verification_tasks`에는 대기 중인 검증 작업이 최대 4개 표시됩니다. 적합한 작업은 기존 ID를 유지한 채 `tapl_create_task`로 갱신하세요. 상세 정보는 `tapl_get_status(full=true)` 또는 `tapl_get_item`에서 확인합니다. `tapl_finish_run`과 `tapl_finish_archive`는 집계가 있으면 원래 RUN의 결과를 반환합니다. 누락은 모든 모드에서 경고로 표시하며 보관 후에도 `tapl_get_archive`에서 조회할 수 있습니다.
+- `state_summary.coverage`에 남은 기준과 경고를 각각 최대 4개 표시합니다. 후속 질문만으로는 계획 변경, 재승인, 상태 조회가 필요하지 않습니다. 요약의 `pending_verification_tasks`에는 대기 중인 검증 작업이 최대 4개 표시됩니다. 적합한 작업은 기존 ID를 유지한 채 `tapl_create_task`로 갱신하세요. 상세 정보는 `tapl_get_status(full=true)` 또는 `tapl_get_item`에서 확인합니다. `tapl_finish_run`과 `tapl_finish_archive`는 집계가 있으면 원래 RUN의 결과를 반환합니다. 누락은 모든 모드에서 경고로 표시하며 보관 후에도 `tapl_get_archive`에서 조회할 수 있습니다.
 
 ## 순차 수명주기 예제
 
@@ -250,19 +252,19 @@ await call("tapl_apply_plan", {
   validation: "명령 도움말, 번역, 링크, git diff --check를 확인합니다.",
   approval_needs: "저장소 편집 전 명시적 사용자 승인이 필요합니다."
 });
-// precise를 직접 선택한 이 예제에서는 실행 작업마다 앞의 표준 custom_fields를 포함합니다.
+// precise에서도 일반적인 루트 작업은 선택 메타데이터를 생략할 수 있습니다.
 await call("tapl_create_task", {
   task_id: "TASK-001", title: "예제 갱신", spec_id: "PLAN-001",
   requirement_ids: ["REQ-001"], requirement_role: "implement",
   goal: "현재 CLI 인자를 사용합니다.", action: "양언어 예제를 편집합니다.",
-  verification: "두 예제를 명령 도움말과 비교합니다.", custom_fields: metadata
+  verification: "두 예제를 명령 도움말과 비교합니다."
 });
 await call("tapl_create_task", {
   task_id: "TASK-002", title: "문서 검증", spec_id: "PLAN-001",
   requirement_ids: ["REQ-001"], requirement_role: "verify",
   goal: "공개 안내의 일관성을 확인합니다.", action: "링크와 양언어 대응을 확인합니다.",
   verification: "링크 검사와 git diff --check를 실행합니다.",
-  depends_on: ["TASK-001"], custom_fields: metadata
+  depends_on: ["TASK-001"]
 });
 // 실제 실행 지시나 확인을 받은 뒤에만:
 await call("tapl_approve_execution", {
@@ -283,8 +285,7 @@ await call("tapl_complete_task", {
   result: "문서 검증을 통과했습니다."
 });
 await call("tapl_finish_run", {
-  result: "예제를 수정하고 검증했습니다.", expected_run_id: run.active_run.id,
-  memory_review: { decision: "skip", reason: "원본 문서 외에 반복적으로 재사용할 교훈이 없습니다." }
+  result: "예제를 수정하고 검증했습니다.", expected_run_id: run.active_run.id
 });
 // 반환된 메모리 검토를 확인하고 남은 실패를 먼저 해결합니다.
 await call("tapl_finish_archive", {
@@ -293,7 +294,7 @@ await call("tapl_finish_archive", {
 });
 ```
 
-`metadata`는 앞의 표준 객체, `host`는 도구의 구조화된 결과를 파싱해 반환하는 MCP 클라이언트 어댑터를 뜻합니다. 설명용 이름이며 TAPL이 export하는 API가 아닙니다. 쓰기 후에는 정기적인 상태·진입 폴링 없이 응답 권고를 사용합니다. 검증 상세가 필요하면 `tapl_validate_state`를 호출합니다. 계획 전용 작업은 사용자가 종료·아카이브를 명시적으로 선택할 때까지 활성 상태로 둡니다.
+`host`는 도구의 구조화된 결과를 파싱해 반환하는 MCP 클라이언트 어댑터를 뜻합니다. 설명용 이름이며 TAPL이 export하는 API가 아닙니다. 쓰기 후에는 정기적인 상태·진입 폴링 없이 응답 권고를 사용합니다. 검증 상세가 필요하면 `tapl_validate_state`를 호출합니다. 계획 전용 작업은 사용자가 종료·아카이브를 명시적으로 선택할 때까지 활성 상태로 둡니다.
 
 ## 완료와 메모리 인자
 
@@ -301,9 +302,9 @@ await call("tapl_finish_archive", {
 
 - `memory_candidates`: 최대 두 객체. `slot` (1 또는 2), `cue` (서로 다른 3–5개), `note` (1–240자), `source_run_id`, 선택적 양의 `source_item_id`, 선택적 `replaces_memory_id`를 가집니다. 반복 단서가 있고 향후 탐색을 줄이는 검증된 교훈만 캡처합니다. 후보가 있으면 capture로 간주합니다.
 - `memory_uses`: 최대 50개. `memory_id`, 선택적 `source_db`, 양의 `revision`, Boolean `source_checked`, `usage` (1–500자)를 가집니다. 원본을 확인한 뒤 실제 사용한 경우만 넣습니다.
-- `memory_review`: `{ "decision": "capture" | "skip", "reason": "..." }`. skip에는 1–240자의 사유가 필요합니다. 후보와 검토를 모두 생략하면 검토 대상 RUN은 `review_required`로 남습니다.
+- `memory_review`는 선택 사항입니다. 후보·미해결 오류·기존 저장 결정이 없으면 생략합니다. TAPL이 사용 기록을 확인한 뒤 `skip`을 자동 기록합니다. 명시적으로 `capture`를 선택하고 저장된 후보가 없으면 `review_required`가 유지됩니다. 명시적인 `skip`에는 1–240자의 사유가 필요합니다.
 
-캡처가 실패해도 작업 결과는 보존합니다. 응답을 확인해 실패한 slot만 입력을 고쳐 한 번 재시도하고, 해결하지 못한 실패는 사유와 함께 명시적으로 skip한 뒤 아카이브합니다. [연상 메모리](../guides/memory.ko.md)를 참고하세요.
+캡처가 실패해도 작업 결과는 보존합니다. 응답을 확인해 실패한 slot만 입력을 고쳐 한 번 재시도하고, 해결하지 못한 실패는 사유와 함께 명시적으로 skip한 뒤 아카이브합니다. [연상 메모리](../guides/memory.ko.md)를 참고하세요. 완료한 비분할 Lightweight RUN은 연결된 Stop 훅이 보관할 수 있습니다. 그 외에는 `tapl_finish_archive`를 호출합니다.
 
 <a id="confirmed-discard"></a>
 

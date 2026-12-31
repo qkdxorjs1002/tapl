@@ -81,7 +81,7 @@ DB는 선택한 작업 영역에 속하며 `find_repo_root`는 Git 상위를 탐
 
 MCP 초기화는 짧은 bootstrap을 전달합니다. `tapl_get_next`는 일반 진입 한 번으로 권위 있는 정책·위임 지침·실행 설정과 최신 `state_summary`·권고를 제공합니다. 승인된 선택값은 구조화된 설정에 한 번만 전달하며 저장된 모델 목록과 검색·Viewer 관리 설정은 전체 설정 인터페이스에서 확인합니다. 단일 정책 revision은 실제 전달한 정책 묶음으로 계산하므로 전달된 출처와 클라이언트 식별이 같을 때 무관한 관리 설정 변경은 재전송을 요구하지 않습니다. 호출자가 전체 내용을 보존할 때만 일치하는 `known_policy_revision`으로 정책을 생략할 수 있습니다. 상태를 캐시하거나 승인을 대체하지 않습니다. 모델 목록 완전성 확인은 명시적 설정 작업입니다. 축약 item 응답도 복원할 수 없는 내용을 보존하며 축약 검증도 차단 오류를 모두 유지합니다. 정확한 인자와 내용 보존 규칙은 [MCP 진입 계약](../reference/mcp.ko.md#진입조회설정)에 있습니다.
 
-Hook은 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`을 처리합니다. UserPromptSubmit은 세션 소유 RUN을 보장합니다. PreToolUse는 영속 작업의 계획·작업·승인을 검사합니다. PostToolUse는 외부 조사 후 판단에 필요한 발견 기록을 안내합니다. Stop은 미완료 작업·배치·검증·아카이브 가능 여부를 확인합니다. `observe`은 안내하고 `enforce`는 관련 경계를 차단할 수 있습니다. Hook은 이벤트를 기록하고 참조한 지침만 렌더링하며 설정을 캐시하지 않습니다. Stop 이벤트 때문에 진입 조회를 반복할 필요는 없습니다.
+Hook은 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`을 처리합니다. UserPromptSubmit은 세션 소유 RUN을 보장합니다. PreToolUse는 모든 도구 호출을 관찰해 바로 답한 것으로 처리할 자격을 해제하고, 영구 변경에는 계획·작업·승인을 검사합니다. PostToolUse는 외부 조사 후 판단에 필요한 발견 기록을 안내합니다. Stop은 미완료 작업·배치·검증·아카이브 가능 여부를 확인합니다. `observe`은 안내하고 `enforce`는 관련 경계를 차단할 수 있습니다. Hook은 이벤트를 기록하고 참조한 지침만 렌더링하며 설정을 캐시하지 않습니다. Stop 이벤트 때문에 진입 조회를 반복할 필요는 없습니다. [도구 없이 답한 턴](../concepts/workflow.ko.md#direct-answers)을 확인하면 하나의 쓰기 트랜잭션에서 임시 RUN을 정리하고 요청을 원문 없는 이벤트로 교체합니다.
 
 Codex의 [중지 처리](../concepts/workflow.ko.md#interrupt-cleanup)는 `Interrupt` 수신 시 기존 로컬 DB만 엽니다. 주 세션의 최신 턴 확인, 빈 RUN 검사, 삭제와 이벤트 기록을 하나의 쓰기 트랜잭션으로 처리합니다. 훅 제한은 3초입니다.
 

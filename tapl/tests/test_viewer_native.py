@@ -82,7 +82,7 @@ def test_native_viewer_validation_uses_selected_authoring_detail(tmp_path) -> No
         )
         status = runner(path, ["status", "--json"])
         issues = {item["code"] for item in status["plan_task_execute"]["issues"]}
-        assert ("task_granularity_too_coarse" in issues) == (detail == "precise")
+        assert "task_granularity_too_coarse" not in issues
         assert status["config"]["workflow"]["authoring_detail"] == detail
 
 

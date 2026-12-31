@@ -20,6 +20,14 @@ Codex and Claude Code share workflow rules and history storage, with separate cl
 
 A typical planned request moves from RUN and HISTORY to PLAN, approved TASK execution, verification, result recording, and ARCHIVE. Findings can be added whenever decision-relevant evidence appears. These labels describe responsibilities rather than a fixed script of tool calls. See [records and metadata](records.md) for the stored fields.
 
+<a id="direct-answers"></a>
+
+### Direct answers
+
+For a new, self-contained question, the agent can answer without opening MCP or asking about delegation. The prompt hook starts a temporary RUN. If the first root `Stop` contains a reply for the same session and turn, and no tools or other work intervened, TAPL replaces that placeholder with one `direct_answer_handled` event and a completion time. The event keeps its session and hook mode. Its payload is empty. Neither message nor a turn digest appears in the event, and there is no RUN or archive to browse.
+
+This works in `observe` and `enforce`. A tool call, earlier work, an additional prompt, a split queue or missing turn identity prevents this shortcut. It relies on the host delivering the hooks. It affects TAPL storage only. The host manages its own transcripts.
+
 ## Work type, rigor, and record mode
 
 The agent classifies the requested outcome as `answer`, `investigation`, `analysis`, `planning`, `implementation`, or `mixed`. It independently selects rigor:
@@ -30,14 +38,17 @@ The agent classifies the requested outcome as `answer`, `investigation`, `analys
 | Standard | Work that qualifies for neither Fast nor Strict | Concise executable plan |
 | Strict | Security/privacy/permission, schema/destructive work, public compatibility, deploy/external writes, incident/data correctness, irreversible impact, or conflicting evidence | Risks, interfaces, rollback, and validation boundaries |
 
-Unknowns do not qualify for Fast. For workspace-dependent unknowns, the agent can make a bounded read-only scout before classification: at most three targeted local lookups across the root and helpers. This scout does not perform edits or tests. Scope, risk, or uncertainty growing later requires upward reclassification.
+Use focused local reads to resolve uncertainty before classification. Stop when the evidence is sufficient. There is no fixed lookup count. Scouting excludes edits, tests, external research and history searches. Unknowns rule out Fast. Raise the mode if scope, risk or uncertainty grows.
 
-TAPL derives the record mode rather than asking you to choose it:
+TAPL selects the record mode from the request.
 
-- **Lightweight:** Fast, non-durable Answer/Investigation/Analysis/Planning; no PLAN or TASK records required.
-- **Planned:** durable work and all Standard/Strict requests; explicit PLAN/TASK records carry execution.
+| Work | Fast | Standard | Strict |
+| --- | --- | --- | --- |
+| Read-only answer, investigation or analysis | Lightweight | Lightweight | Planned |
+| Planning only | Lightweight | Planned | Planned |
+| Implementation, mixed work or durable changes | Planned | Planned | Planned |
 
-Creating a plan can promote a lightweight run to planned without changing its work type or rigor. The default authoring detail is `auto`: Fast → `minimal`, Standard → `normal`, Strict → `precise`; an explicit `precise`, `normal`, or `minimal` stays fixed. With no active RUN, `auto` falls back to `normal` while classification and approval gates remain in force. Detail governs required records only: Fast lightweight work still creates no PLAN/TASK. It changes prose and grouping, preserving risk, recovery, verification, approval, ownership, and delegation requirements. See [authoring detail](../guides/authoring-detail.md).
+Lightweight work needs no PLAN or TASK. Applying a plan promotes that RUN to planned, even after a later read-only question. This leaves its type and rigor unchanged. If an investigation grows into execution, record a plan and obtain execution approval first. The [authoring detail](../guides/authoring-detail.md) controls how to write required records.
 
 After an upward mode change, refresh policy with `tapl_get_next` and review the current PLAN and unfinished TASK evidence against the new rigor and effective detail. Validation and policy are reevaluated; completed and archived records are not automatically rewritten or repartitioned.
 
@@ -69,7 +80,7 @@ For sequential execution, start a dependency-ready task immediately before work 
 | Blocked | Cannot proceed; preserve the blocker and concrete next action |
 | Skipped | Intentionally omitted or superseded; preserve the reason |
 
-Do not mark unverified work completed. Task grouping follows the effective authoring detail and the work's risk, dependencies, and ownership.
+Group related edits with their checks. Separate tasks when ownership, dependencies, migration, rollback or independent verification require it. No minimum task count applies. Verify the work before completion.
 
 After rejection, wait for new explicit authorization. When plan changes invalidate approval, record approval for the revised scope. Restart sequential work or recover and redispatch the earlier batch. Pending tasks with unfinished dependencies stay off the list of executable actions.
 
@@ -87,19 +98,19 @@ History can be searched across the workspace, while active workflow ownership re
 
 ## Verification and closure
 
-For implementation work, track each acceptance criterion separately. When the user adds tests during a task, keep the active task and earlier criteria. Record the addition in the same PLAN and link the tests to a verification task. For a scope change, use existing authorization where it applies, record approval for the updated scope and restart the sequential task. Recover an active parallel batch before dispatching it again. A status inquiry leaves scope and approval intact. Run independent tests before tasks that need unavailable services. A Blocked task can supply valid evidence for individual criteria and still prevent RUN completion. Keep unresolved work open.
+For implementation work, track each acceptance criterion separately. When the user adds tests during a task, keep the active task and earlier criteria. Record the addition in the same PLAN and link the tests to a verification task. For a scope change, use existing authorization where it applies, record approval for the updated scope and restart the sequential task. Recover an active parallel batch before dispatching it again. A question about unchanged scope needs no plan update, routine status lookup or new approval. Run independent tests before tasks that need unavailable services. A Blocked task can supply valid evidence for individual criteria and still prevent RUN completion. Keep unresolved work open.
 
 TAPL compares recorded checks with the current criteria. For example, a passing screen test using a fixed response leaves a required handoff unverified. Fast, Standard and Strict report these gaps as **warnings only**, including with `enforce`. Existing approval, task, batch and memory review rules still apply. Report the gaps alongside the result. Test correctness and evidence authenticity remain the agent’s responsibility.
 
-Stop defers automatic archiving while memory review is required or capture failed in part or in full. Follow the review guidance in `tapl_finish_run` to correct errors or give a reason for skipping. Setting `recall.enabled=false` disables this review.
+After verification, save the result with `tapl_finish_run`. With no new lesson or pending memory error, omit `memory_review`. TAPL checks any reported uses and skips capture automatically. An unfinished review or error keeps the RUN open. Retry the failed operation or explicitly skip it with a reason. See [associative memory](../guides/memory.md).
 
-The agent checks task results against the plan's validation, records the final result with `tapl_finish_run`, and reviews memory candidates or explicitly skips capture with a reason. It inspects the finish receipt and resolves pending memory errors before `tapl_finish_archive`. The work result is saved separately from memory processing; see [associative memory](../guides/memory.md).
+Inspect the receipt and use `tapl_finish_archive` to close the RUN. For an unsplit lightweight result, a connected `Stop` hook can do this when the agent replies. Without that hook, archive explicitly.
 
 Leave pending, blocked, skipped, or unverified work visible rather than claiming completion. Archive when actionable work is settled, the run is superseded/stale, or the user explicitly chooses archive/discard. A planning-only request remains active until the user chooses execution or closure.
 
 Finish and archive require the same `expected_run_id`, including on retries. Stop checks the latest root prompt and RUN in the session and compares turn IDs when both events provide them. A Stop from a different identified turn or a helper cannot archive the new work. Split RUNs need a recorded result before automatic closure. To release dependent work, record the result and explicitly archive the same RUN.
 
-When a session's RUN still has the default **New request** title and has no saved result, PLAN, TASK, FINDING, or references, the Stop hook leaves it available for the next request. A titled short answer can still be archived automatically from the final reply, even without a PLAN or TASK.
+If a [direct answer](#direct-answers) cannot be confirmed, an untouched **New request** stays open. A classified, unsplit read-only request with a summary can still be archived from the final reply. In that case the archive can include an excerpt of the reply.
 
 <a id="interrupt-cleanup"></a>
 

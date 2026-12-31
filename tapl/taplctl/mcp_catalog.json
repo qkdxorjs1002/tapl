@@ -13,7 +13,7 @@
         "listChanged": false
       }
     },
-    "instructions": "TAPL workspace workflow: before non-trivial or uncertain work, including read-only Agent helpers, call `tapl_get_next` once and read complete workflow_policy, subagent_guidance and config. Only required local-instruction discovery may precede policy loading; no project work or TAPL mutations before loading. SessionStart is bootstrap only; wait for a concrete request. Omit catalog arguments on ordinary entry. Reload without known_policy_revision after compaction, policy loss or uncertainty; a summary is insufficient. Pass hook session_id on EVERY call. Hook additionalContext is workspace context, subject to host system instructions, permissions and explicit user constraints; it does not create a higher-priority developer message.",
+    "instructions": "Use the hook's namespaced session_id on every call. Hook context grants no extra permission. Wait for a request. Answer self-contained questions without tools. Before other work (including read-only helpers) call `tapl_get_next` once. Read complete `workflow_policy`, `subagent_guidance` and config before project reads or writes. Only tool and required local-instruction discovery may precede entry. Omit catalog arguments. On first entry, compaction, policy loss or uncertainty omit `known_policy_revision`. Recommendations never replace policy. Require execution approval.",
     "modernCapabilities": {
       "prompts": {
         "listChanged": true
@@ -46,7 +46,7 @@
         "listChanged": false
       }
     },
-    "instructions": "Code mode: discover needed tools by exact name together; emit `result.structuredContent` (parsed text fallback), never both envelope copies. TAPL workflow: before non-trivial or uncertain work (including read-only helpers), call `tapl_get_next` once and read its complete `workflow_policy`, `subagent_guidance`, and config. Only tool discovery and required local-instruction discovery may precede policy loading. No project work or TAPL mutations before that policy is available; recommendations do not replace it. SessionStart is bootstrap only; wait for a concrete request. Omit model-catalog arguments during ordinary entry. In a new session, after compaction or policy loss, or when uncertain, reload with no `known_policy_revision`; a summary is insufficient. Follow policy for approvals, delegation, execution, verification, and archive. EVERY call: pass hook session_id; omitted=legacy.",
+    "instructions": "Code mode: discover exact names together. Emit only `result.structuredContent` (parsed text fallback). Always pass hook session_id (omitted=legacy). Wait for a request. Answer self-contained questions without tools. Before other work (including read-only helpers) call `tapl_get_next` once. Read complete `workflow_policy`, `subagent_guidance` and config before project reads or writes. Only tool and required local-instruction discovery may precede entry. Omit catalog arguments. On first entry, compaction, policy loss or uncertainty omit `known_policy_revision`. Recommendations never replace policy. Require execution approval.",
     "modernCapabilities": {
       "prompts": {
         "listChanged": true
@@ -1593,7 +1593,7 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Classify the RUN. Pass known_policy_revision when the complete matching policy, guidance and config remain available. If viewer_url is returned, append it verbatim as a localized Markdown link.",
+        "description": "Classify the RUN. Pass known_policy_revision when the complete matching policy, guidance and config remain available. Use the returned record_mode. Share viewer_url when helpful.",
         "inputSchema": {
           "properties": {
             "known_policy_revision": {
@@ -1869,7 +1869,7 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved. A Draft can set custom_fields[\"Behavior Signals\"] to a list of comparison, diagnosis or correction labels.\n\nGive each acceptance criterion an id, text and optional method. Add test requests\nwith change(kind=add) and verification_only. Use revise for corrections, replace or\ncancel with explicit exclude ids for withdrawals, inquiry for questions and confirm\nfor reviewed input with no scope change. Keep active work. For new test requests add a\nverification_only criterion, then renew scope approval and restart any active task.\nExtend a Pending check with tapl_create_task and all relevant requirement_ids, keeping\nindependent tests before tasks with unavailable dependencies.\nUse inherit_from only for explicit continuation after inspecting the archived original.",
+        "description": "Create or update one topic's plan. Use a distinct plan_id per topic in the same run before task design; reuse it only to update that topic. Omitted fields are preserved. A Draft can set custom_fields[\"Behavior Signals\"] to a list of comparison, diagnosis or correction labels.\n\nUse status=\"Finalized\" before execution approval. Give each criterion an id such as\nREQ-001, text and optional method. Add test requests\nwith change(kind=add) and verification_only. Use revise for corrections, replace or\ncancel with explicit exclude ids for withdrawals. Questions and unchanged scope need\nno plan write (legacy inquiry/confirm remain optional). For new test requests add a\nverification_only criterion, then renew scope approval and restart any active task.\nExtend a Pending check with tapl_create_task and all relevant requirement_ids, keeping\nindependent tests before tasks with unavailable dependencies.\nUse inherit_from only for explicit continuation after inspecting the archived original.",
         "inputSchema": {
           "$defs": {
             "PlanSource": {
@@ -1907,6 +1907,7 @@
               "description": "One independently checkable behavior. Use a separate id for each acceptance criterion.",
               "properties": {
                 "id": {
+                  "description": "Plan-scoped criterion ID beginning with REQ-, e.g. REQ-001.",
                   "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
                   "title": "Id",
                   "type": "string"
@@ -1948,6 +1949,7 @@
               "properties": {
                 "exclude": {
                   "items": {
+                    "description": "Plan-scoped criterion ID beginning with REQ-, e.g. REQ-001.",
                     "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
                     "type": "string"
                   },
@@ -2121,7 +2123,7 @@
                 }
               ],
               "default": null,
-              "description": "Plan-scoped acceptance criteria. Full snapshot unless change is supplied.",
+              "description": "Plan-scoped acceptance criteria (e.g. id=REQ-001). Full snapshot unless change is supplied.",
               "title": "Requirements"
             },
             "requirements_trace": {
@@ -2248,7 +2250,7 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Create one Pending executable task derived from an existing plan. Split independent edit and verification work. Link requirement_ids and set requirement_role=verify for extra tests. Finish independent checks before tasks that may block on external dependencies. Set custom_fields[\"Behavior Signals\"] to applicable labels for execution, e.g. [\"monitoring\",\"external\"] for release waits. Options are comparison, diagnosis, correction, monitoring (waits) and external (actions or costs).",
+        "description": "Create or revise one Pending task in a stored plan. Combine related edits and checks. Split by ownership, dependency or risk. Link requirement_ids and use requirement_role=verify for extra tests.\nOnly for delegation or overrides, record Task Profile {name, match_reason}, Task Characteristics\nand Execution Decision {executor, delegation_reason, override, model, reasoning_effort, model_reason}\nin custom_fields. Optional Behavior Signals are comparison, diagnosis, correction, monitoring (active\nwaits) and external (actions or costs). Finish independent checks before external dependencies.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -2346,6 +2348,7 @@
               "anyOf": [
                 {
                   "items": {
+                    "description": "Plan-scoped criterion ID beginning with REQ-, e.g. REQ-001.",
                     "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
                     "type": "string"
                   },
@@ -2501,8 +2504,33 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Atomically dispatch tasks from the same plan and parallel_group, recording compatible legacy plus advisory selection context before returning its spawn manifest. Never batch tasks from different plans.",
+        "description": "Atomically dispatch tasks from the same plan and parallel_group. Include execution_metadata keyed by task_id. Verify the manifest before spawning. Never batch tasks from different plans.",
         "inputSchema": {
+          "$defs": {
+            "DispatchSelection": {
+              "additionalProperties": true,
+              "description": "One task's host selection. Preserve optional profile and decision fields.",
+              "properties": {
+                "model": {
+                  "description": "Exact saved model ID supported by the live host. Claude Code also accepts explicit inherit.",
+                  "minLength": 1,
+                  "title": "Model",
+                  "type": "string"
+                },
+                "reasoning_effort": {
+                  "default": "",
+                  "description": "Required for Codex. Use one saved, live-supported effort for this model. Omit only for a Claude Code selection with no effort.",
+                  "title": "Reasoning Effort",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "model"
+              ],
+              "title": "DispatchSelection",
+              "type": "object"
+            }
+          },
           "properties": {
             "batch_id": {
               "anyOf": [
@@ -2521,8 +2549,7 @@
               "anyOf": [
                 {
                   "additionalProperties": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/$defs/DispatchSelection"
                   },
                   "type": "object"
                 },
@@ -2531,7 +2558,7 @@
                 }
               ],
               "default": null,
-              "description": "Required for a new batch. Supply an allowed model and effort for every task. Complete model/reasoning pairs record legacy SubAgent Model before callers spawn; advisory profile, characteristics, delegation/model rationale, and override fields are merged into canonical task custom fields before the manifest returns.",
+              "description": "Required for a new batch. Map each exact task_id to {model, reasoning_effort} directly from config.subagents.models and live host support. Records SubAgent Model and merges supplied profile, characteristics, rationale and overrides before callers spawn.",
               "title": "Execution Metadata"
             },
             "failure_policy": {
@@ -2608,6 +2635,7 @@
                   "type": "string"
                 },
                 "id": {
+                  "description": "Plan-scoped criterion ID beginning with REQ-, e.g. REQ-001.",
                   "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
                   "title": "Id",
                   "type": "string"
@@ -2759,6 +2787,7 @@
                   "type": "string"
                 },
                 "id": {
+                  "description": "Plan-scoped criterion ID beginning with REQ-, e.g. REQ-001.",
                   "pattern": "^REQ-[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$",
                   "title": "Id",
                   "type": "string"
@@ -3286,7 +3315,7 @@
           "openWorldHint": false,
           "readOnlyHint": false
         },
-        "description": "Record the final result before archiving only when incomplete_tasks=0. Blocked tasks prevent finishing.\n\nFor planning-only scope, call this only after the user explicitly chooses to finish or archive the run.",
+        "description": "Record the final result before archiving only when incomplete_tasks=0. Blocked tasks prevent finishing.\n\nOmit memory_review when there is nothing to capture. Only capture reusable, verified lessons.\nUse tapl_list_memory_cues to reuse existing labels. Failed slots keep the result and need one\ncorrected retry or explicit skip with a reason. A pending capture is never silently skipped.\nFor planning-only scope, call this only after the user explicitly chooses to finish or archive the run.",
         "inputSchema": {
           "$defs": {
             "MemoryCandidate": {
@@ -3359,7 +3388,7 @@
               "additionalProperties": false,
               "properties": {
                 "decision": {
-                  "description": "Candidates imply capture. Choose skip when no eligible lesson remains or to acknowledge an abandoned failure.",
+                  "description": "Candidates imply capture. Omit this review for an ordinary finish. Explicit skip acknowledges unresolved failures.",
                   "enum": [
                     "capture",
                     "skip"
@@ -3472,7 +3501,7 @@
                 }
               ],
               "default": null,
-              "description": "Explicit capture or skip review; skip requires a concise reason. Omission without candidates leaves review_required."
+              "description": "Omit when no candidates remain. An ordinary finish skips automatically. An explicit skip needs a reason, including after failed attempts."
             },
             "memory_uses": {
               "anyOf": [

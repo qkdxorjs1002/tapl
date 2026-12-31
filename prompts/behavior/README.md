@@ -1,7 +1,7 @@
 # Behavior feature sources
 
 These reviewed additions are selected independently through `behavior.profiles`.
-All ten features, including Ouroboros, are enabled by default. An explicit empty
+Six of the ten features are selected by default. An explicit empty
 list adds no behavior instructions and preserves the base TAPL policy. Runtime
 composition follows the catalog order below, regardless of selection order.
 [Configuration](../../docs/guides/configuration.md#behavior-instruction-profiles)
@@ -12,10 +12,10 @@ explains selection and migration; [source coverage](../../docs/development/behav
 
 Each source in `features/` has an exact packaged copy in `taplctl/_behavior`.
 Each feature has a full text (`<id>.md`) and a reviewed summary (`<id>.short.md`).
-Adaptive delivery selects one version per enabled feature according to workflow
-mode and work type. Full delivery selects every enabled feature's full text.
+Adaptive delivery selects one version per active feature. Recovery, monitoring
+and Ouroboros are conditional. Full delivery sends every selected feature in full.
 The [composer](../../tapl/taplctl/behavior.py) defines expansion conditions and
-module versions. It resolves conflicts only when both features are enabled.
+module versions. It resolves conflicts only when both features are active.
 [Feature mapping](feature-mapping.json) records source headings, historical mapping
 IDs, the responsibility boundary, and deliberate adaptations. The [common boundary](common.md)
 is emitted once for any nonempty selection. Resource parity checks prevent drift.

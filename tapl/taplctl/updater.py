@@ -304,6 +304,14 @@ def _refresh_codex_skill(wheel: Path, version: str) -> str | None:
     return None
 
 
+def active_installation() -> _Installation | None:
+    """Return the standalone installation owning this process, never another PATH entry."""
+    try:
+        return _load_installation(metadata_path=None, current_prefix=None, current_python=None)
+    except UpdateError:
+        return None
+
+
 def _metadata_path(
     metadata_path: str | os.PathLike[str] | None,
     current_prefix: str | os.PathLike[str] | None,

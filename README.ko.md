@@ -32,7 +32,8 @@ TAPL은 Codex와 Claude Code의 요청, 계획, 승인, 작업, 발견 사항과
 - **관련 경험을 떠올립니다.** 연상 기억이 과거 작업의 짧은 단서를 제공하고 원본 기록으로 연결합니다.
 - **진행 상황을 확인합니다.** 대화의 단계별 안내와 로컬 viewer로 계획과 작업 상태를 살펴봅니다.
 - **병렬 작업의 경계를 정합니다.** 작업 의존성과 파일 소유 범위를 확인해 위임을 조율합니다.
-- **에이전트 행동을 선택합니다.** 우로보로스 계획 점검을 포함한 [행동 프로필 10개](docs/guides/configuration.ko.md#행동-지시-프로필)를 조합하며, 기본값은 전체 선택입니다.
+- **단순 답변의 원문을 남기지 않습니다.** [도구 없이 끝난 새 답변](docs/concepts/workflow.ko.md#direct-answers)를 확인하면 TAPL에는 처리 여부와 시각만 남습니다.
+- **에이전트 행동을 선택합니다.** [행동 프로필 10개](docs/guides/configuration.ko.md#행동-지시-프로필) 중 기본으로 6개를 선택합니다. 복구·모니터링·계획 점검은 필요할 때만 전달합니다.
 
 <a id="associative-memory"></a>
 
@@ -133,6 +134,8 @@ Codex나 Claude Code에게 평소처럼 요청하세요.
 
 ## 빠른 시작
 
+두 클라이언트 모두 **10.x로 업데이트하는 것을 권장합니다.** [업데이트와 3.x 유지 방법](docs/getting-started/installation.ko.md#release-lines)을 참고하세요.
+
 <a id="agent-install"></a>
 
 ### Agent에게 설치 맡기기
@@ -146,7 +149,7 @@ TAPL을 설치하고 지금 사용하는 코딩 Agent(Codex 또는 Claude Code)�
 연결 가이드: https://github.com/qkdxorjs1002/tapl/blob/main/docs/getting-started/integrations.ko.md
 
 가이드를 읽고 현재 호스트와 내 운영체제·셸, 필수 환경, 기존 설치 여부를 확인해줘. 호스트를 확인할 수 없을 때만 어느 호스트에 연결할지 물어봐줘.
-내 OS에 맞는 공식 방법으로 설치해줘. 다른 채널을 지정하지 않았다면 Linux 독립형 설치에서는 두 클라이언트 모두 최신 안정판을 사용해줘. Homebrew와 Windows에서는 Codex는 안정판, Claude Code는 최신 게시 릴리스(각각 taplctl-pre, -Pre)를 사용해줘.
+다른 버전을 지정하지 않았다면 두 클라이언트 모두 내 OS에 맞는 공식 방법으로 최신 10.x 안정판을 설치해줘.
 연결 범위를 이미 지정하지 않았다면 user(이 호스트의 프로젝트 전체)와 repo(대상 저장소만) 중 내가 원하는 범위를 확인해줘.
 선택한 범위에 맞춰 taplctl install user 또는 taplctl install repo를 실행해줘. Claude Code는 --client claude-code를 추가하고 연결된 Claude Code 가이드를 따라줘. 명령의 기본 호스트는 Codex야. 필요하면 가이드의 운영체제별 실행 파일 경로를 사용해줘.
 기존 TAPL 설정, hook 모드, 워크플로 DB와 두 호스트의 다른 설정은 보존해줘.
@@ -158,22 +161,12 @@ taplctl --version과 taplctl doctor로 실행 환경을 확인하고, 새 세션
 
 ### 명령으로 직접 설치하기
 
-macOS에서는 Homebrew tap을 추가한 뒤 호스트에 맞는 formula를 **하나 선택**합니다.
+macOS에서는 두 클라이언트 모두 Homebrew 안정판을 설치합니다.
 
 ```sh
 brew tap qkdxorjs1002/tap
-```
-
-```sh
-# Codex: 안정 채널
 brew trust --formula qkdxorjs1002/tap/taplctl
 brew install taplctl
-```
-
-```sh
-# Claude Code: 최신 게시 채널
-brew trust --formula qkdxorjs1002/tap/taplctl-pre
-brew install taplctl-pre
 ```
 
 <a id="connection-scope"></a>
@@ -202,7 +195,7 @@ Agent 백엔드가 작업 영역을 열 때와 hook 진입 시 기존 사용자�
 다시 실행할 필요는 없습니다. 제거한 설치는 다시 활성화하지 않으며, repo 설정이 없으면
 사용자 설정 상속을 유지합니다. 변경된 연동 설정을 읽어야 할 때는 해당 호스트를 재시작합니다.
 
-작업 중에는 RUN 분류와 함께 계획·실행·검증 단계 진입을 짧은 PLAN/TASK 안내로 표시합니다.
+에이전트는 주요 결정과 차단 사유를 알려줍니다. 자세한 작업 흐름은 Viewer에서 확인할 수 있습니다.
 
 [Linux 설치](docs/getting-started/installation.ko.md)와 [Windows 설치](docs/getting-started/installation.ko.md)는 가이드를 참고하세요.
 설치 후 [운영체제별 Agent 연결 명령](docs/getting-started/integrations.ko.md)을 실행합니다.
@@ -217,17 +210,14 @@ Codex 또는 Claude Code 연결과 검증까지 Agent에게 맡길 수 있습니
 | 플랫폼·채널 | 설치 방법 | 안내 |
 | --- | --- | --- |
 | Homebrew · 안정판 | `taplctl` | [지원 플랫폼에서 전문·의미 검색 포함](docs/getting-started/installation.ko.md) |
-| Homebrew · 최신 게시 채널 | `taplctl-pre` | [채널 선택](docs/getting-started/installation.ko.md) |
+| Homebrew · 프리릴리스 포함 | `taplctl-pre` | [채널 선택](docs/getting-started/installation.ko.md) |
 | Linux · 안정판 기본 | 독립형 셸 설치 스크립트 | [설치 및 경로 설정](docs/getting-started/installation.ko.md#linux) |
 | Windows 10/11 · 안정판 기본 | PowerShell / CMD 스크립트 | [설치 및 경로 설정](docs/getting-started/installation.ko.md) |
 
 지원 환경에서는 설치 프로그램이 로컬 검색 의존성을 설치하고 선택 모델을 검증합니다. 검색 설정에 실패해도 전문 검색은 사용할 수 있습니다. 자세한 내용은
 [채널·시맨틱 옵션](docs/getting-started/installation.ko.md)을 참고하세요.
 
-Linux 독립형 설치에서는 두 클라이언트 모두 최신 안정판이 기본입니다.
-Windows에서 Claude Code를 사용하려면 `-Pre`를 지정하세요.
-Python 3.11 이상이 필요합니다. Homebrew의 세 formula는 서로 충돌하므로 하나만 설치하세요.
-자세한 의존성, 업데이트, 설정은 [설치·운영 가이드](docs/README.ko.md)에서 확인할 수 있습니다.
+Python 3.11 이상이 필요합니다. Homebrew formula는 하나만 설치하세요. [설치·업데이트](docs/getting-started/installation.ko.md)와 [문제 해결](docs/guides/troubleshooting.ko.md)을 참고하세요.
 
 ## Viewer 열기
 
@@ -254,7 +244,7 @@ CLI에서 Viewer를 시작했다면 `Ctrl+C`로 종료할 수 있습니다.
 진짜 빈 RUN은 아카이브 없이 삭제합니다. 취소하면 변경하지 않습니다.
 처리 범위와 실행 중 작업에 미치는 영향은 [RUN 폐기 안내](docs/guides/viewer.ko.md)를 참고하세요.
 
-Viewer가 준비되면 Agent의 RUN 안내에서도 링크를 열 수 있습니다.
+필요하면 에이전트가 제공한 로컬 Viewer 링크를 열 수 있습니다.
 작업 공간 없이 시작하면 Viewer에서 초기화된 저장소 폴더를 선택할 수 있습니다.
 서비스 자동 시작과 리버스 프록시는 [Viewer 운영 안내](docs/guides/viewer.ko.md)를 참고하세요.
 

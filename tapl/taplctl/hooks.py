@@ -11,7 +11,7 @@ from typing import Any
 from . import config as tapl_config, context as tapl_context, db, prompt as tapl_prompt, validation
 from . import observations, requirements, workflow_engine, workflow_rules
 from .clients import client_scope, current_client, resolve_client, session_key, validate_session_key
-from .event_payloads import hook_event_payload
+from .event_payloads import hook_event_payload, turn_digest
 
 
 DURABLE_TOOLS = {"apply_patch", "Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -131,18 +131,24 @@ def _handle_event(
     archive: sqlite3.Row | None = None
     policy_update: dict[str, Any] = {}
     claude = current_client() == "claude-code"
-    helper = bool(payload.get("agent_id"))
-    repeated_stop = claude and payload.get("stop_hook_active") is True
+    helper = "agent_id" in payload
 
     prompt_event = None
-    if event == "UserPromptSubmit" and not helper:
-        db.ensure_active_run(conn, request_summary=db.DEFAULT_REQUEST_SUMMARY)
-        # Bind the incoming prompt before computing review_input and its behavior revision.
+    if event == "UserPromptSubmit" and workflow_engine.root_lifecycle_event(payload, event):
+        fresh = db.active_run(conn) is None
+        run = db.ensure_active_run(conn, request_summary=db.DEFAULT_REQUEST_SUMMARY)
+        binding = hook_event_payload(event, payload)
+        if (fresh and not run["split_group_id"] and payload.get("session_id")
+                and isinstance(payload.get("turn_id"), str) and payload["turn_id"].strip()):
+            binding["direct_reply"] = True
+        # Bind the incoming turn before rendering any workflow guidance.
         # The event and final reminder share the lifecycle's writer transaction.
         prompt_event = db.record_event(
             conn, event_type=event, tool_name=tool_name, mode=mode,
-            payload=hook_event_payload(event, payload), commit=False,
+            payload=binding, commit=False,
         )
+    elif event in observations.TOOL_EVENTS:
+        db.exclude_direct_reply(conn, turn_digest(payload))
 
     compact_start = event == "SessionStart" and payload.get("source") == "compact"
     if not claude and (event == "PostCompact" or compact_start):
@@ -170,9 +176,19 @@ def _handle_event(
         message = combine_messages(message, tapl_context.external_findings_guidance())
 
     target = workflow_engine.StopTarget.STALE
-    if event == "Stop" and not helper and not repeated_stop:
+    if event == "Stop":
         target = workflow_engine.stop_target(conn, payload)
-    ignore_event = (helper and event == "UserPromptSubmit") or (
+        if (target == workflow_engine.StopTarget.CURRENT and payload.get("session_id")
+                and isinstance(payload.get("last_assistant_message"), str)
+                and payload["last_assistant_message"].strip()
+                and db.record_direct_reply(conn, turn_digest(payload))):
+            return {
+                "ok": True, "block": False, "event": event, "mode": mode,
+                "session_id": db.connection_session_id(conn), "direct_answer_handled": True,
+                "message": "", "authoring_policy": tapl_config.authoring_policy(authoring_detail, None),
+                **({"client": "claude-code", "agent_role": "root"} if claude else {}),
+            }
+    ignore_event = (event == "UserPromptSubmit" and prompt_event is None) or (
         event == "Stop" and target == workflow_engine.StopTarget.STALE
     )
     if event == "Stop" and not ignore_event:

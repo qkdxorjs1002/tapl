@@ -214,7 +214,8 @@ class TaplRuntimeTests(unittest.TestCase):
             "before callers spawn",
             dispatch_tool.input_schema["properties"]["execution_metadata"]["description"],
         )
-        self.assertIn("before returning its spawn manifest", dispatch_tool.description)
+        self.assertIn("execution_metadata keyed by task_id", dispatch_tool.description)
+        self.assertIn("Verify the manifest before spawning", dispatch_tool.description)
         summarize_schema = by_name["tapl_summarize_run"].input_schema
         self.assertEqual(
             set(summarize_schema["required"]),
@@ -387,9 +388,9 @@ class TaplRuntimeTests(unittest.TestCase):
             self.assertEqual(receipt["operation"], "run_summarize")
             self.assertEqual(receipt["active_run"]["work_type"], "analysis")
             self.assertEqual(receipt["active_run"]["workflow_mode"], "standard")
-            self.assertEqual(receipt["active_run"]["record_mode"], "planned")
+            self.assertEqual(receipt["active_run"]["record_mode"], "lightweight")
             self.assertNotIn("request_summary", receipt["active_run"])
-            self.assertIn("tapl_apply_plan", [action["tool"] for action in receipt["recommendations"]])
+            self.assertIn("tapl_finish_run", [action["tool"] for action in receipt["recommendations"]])
 
     def test_mcp_tools_complete_a_sequential_workflow_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -800,8 +801,8 @@ class TaplRuntimeTests(unittest.TestCase):
             "SessionStart is bootstrap only",
             "including read-only helpers",
             "call `tapl_get_next` once",
-            "Ordinary entry: omit model-catalog arguments",
-            "Use `tapl_get_status` only for missing run/task/approval/batch/resume details needed next",
+            "Omit model-catalog arguments on ordinary entry",
+            "Use `tapl_get_status` only for missing details",
             "without routine `tapl_get_next` after writes or read-only status checks",
             "never a state cache or proof of approval",
             "until the full policy is available",
@@ -847,146 +848,56 @@ class TaplRuntimeTests(unittest.TestCase):
             subagents=tapl_config.SubagentsConfig(setup_complete=True), authoring_detail="precise",
         )
 
-        # Includes readable record examples, memory and snapshot export.
-        # This full policy loads once; repeated transport instructions stay <900.
-        self.assertLess(len(instructions), 14_950)
-        for guidance in (
-            "Default to one RUN",
-            "For independent topics use separate plan_ids (PLAN-001, PLAN-002, ...)",
-            "Write all topic plans before tasks",
-            "never overwrite another topic's plan",
-            "Keep steps, constraints, examples and acceptance criteria for one outcome together",
-            "Use `tapl_split_run` only for explicitly requested separate run lifecycles",
-            "earlier-key dependencies only for stated order",
-            "plan the active child, finish/archive, then plan the next ready child",
-            "Set spec_id to that PLAN",
+        # Check the gates and the prompts at the point of use. The full catalog,
+        # detailed selection fields and host-specific handoff belong elsewhere.
+        self.assertLess(len(instructions), 9_500)
+        for rule in (
+            "Default to one RUN", "one PLAN to preserve parallel execution",
+            "distinct plan_ids", "Store all plans before tasks", "only for explicitly separate lifecycles",
+            "Finish and archive each child", "spec_id pointing to the stored PLAN",
+            "Preserve user work and unrelated staged changes", "only when explicitly requested",
+            "Keep databases and exports out of product commits", "Only the user may run `taplctl behavior approve`",
+            "Durable edits", "require approval first", "Omit routine root selection metadata",
+            "Root alone classifies", "highest topic mode", "focused read-only local checks",
+            "Strict for security", "Fast requires known low risk", "Otherwise Standard",
+            "Pass work_type and workflow_mode", "Fast or Standard Answer/Investigation/Analysis",
+            "`tapl_apply_plan` promotes only record_mode", "explicit user confirmation",
+            "available host question tool", "Design agreement covers only that choice",
+            "preserve unfinished criteria", "renew approval", "restart the affected task or recover its batch",
+            "Keep related changes and checks in one verifiable task", "exclusive owned_paths",
+            "exact manifest execution_id", "recover or cancel the batch before retrying",
+            "Verify each `SubAgent Model` record before concurrent spawn", "completed, enabled setup",
+            "live, allowed selections", "current subagent_guidance", "Only complete verified tasks",
+            "`tapl_search_history`", "`tapl_use_references`", "checked original",
+            "decision-relevant findings with source and impact", "keep it active for design or plan revisions",
+            "scoped, redacted evidence", "same original `expected_run_id`", "never retry against its successor",
+            "taplctl export-archive --run-id <id> --output <private-new-file>",
+            "Leave workflow data commits to the user",
         ):
-            self.assertIn(guidance, instructions)
-        for strategy in tapl_config.SUBAGENT_STRATEGIES:
-            with self.subTest(strategy=strategy):
-                self.assertLess(
-                    len(
-                        tapl_prompt.mcp_server_instructions(
-                            subagents=tapl_config.SubagentsConfig(strategy=strategy, setup_complete=True)
-                        )
-                    ),
-                    14_400,
-                )
-        required_policy = (
-            "Do not modify source, tests, docs, configs, migrations, generated files",
-            "before execution approval",
-            "TAPL run, plan, task, finding, approval, and archive records may be created or updated before execution approval",
-            "Commit, push, rebase, reset, or discard changes only when explicitly requested",
-            "Keep database files and exports out of product commits",
-            "Never overwrite user changes",
-            "current-state snapshots, not logs",
-            "Use `custom_fields` for durable searchable metadata",
-            "canonical JSON objects: `Task Profile`",
-            "`Task Characteristics`",
-            "`Execution Decision`",
-            "`사용자 참고사항`/`User Notes` only for durable user facts absent from standard fields",
-            "`종류`/`category`, `내용`/`content`, `영향`/`impact`",
-            "Put shared facts on plan and task-specific facts on task",
-            "preserve keys/types; omit duplicates or transient progress",
-            "Root alone classifies outcome: Answer/Investigation/Analysis/Planning/Implementation/Mixed",
-            "at most three targeted read-only local lookups",
-            "Skip for self-contained requests or sufficient context",
-            "Choose mode from surface/coupling/uncertainty/risk/validation",
-            "- Strict:",
-            "Fast only if ALL dimensions are known low",
-            "Unknowns never qualify.\n- Standard otherwise",
-            "differing topic work types use Mixed with the highest topic mode",
-            "Pass work_type/workflow_mode",
-            "record_mode=`lightweight` only for Fast non-durable Answer/Investigation/Analysis/Planning",
-            "`tapl_apply_plan` promotes only record_mode",
-            "Planning must happen before implementation",
-            "Obtain explicit user confirmation for material design choices before finalizing.",
-            "During analysis and planning, use an available host question tool",
-            "Ask when the next stage, intent, or a material choice is unresolved",
-            "A design answer authorizes only the choice asked",
-            "batch up to three short questions",
-            "Scout: no edits/tests, external research/TAPL history, or plan/tasks",
-            "record at most two reasons where needed",
-            "Split every independent edit, migration, and verification step.",
-            "Execute planned tasks one at a time in task order",
-            "exclusive owned_paths",
-            "exact manifest execution_id",
-            "recover or cancel the batch before retrying",
-            "Dispatch writes legacy `SubAgent Model`",
-            "before return; root verifies before spawn",
-            "Example: `<model-id> (<effort>)`",
-            "omit when no SubAgent runs",
-            "current completed/enabled setup",
-            "confirmed preferences and the live delegation tool",
-            "current structured config and subagent_guidance",
-            "Ordinary entry requires no catalog comparison",
-            "execution approval",
-            "only active work is In Progress",
-            "Reclassify upward only when scope, risk, or uncertainty grows",
-            "`tapl_search_history` for relevant decisions",
-            "search again during execution as needed",
-            "For actual reuse in this exact session",
-            "use `tapl_use_references` with expected_run_id, references and session_id",
-            "Earlier RUN reads need no re-fetch",
-            "Memory requires its returned note and checked original",
-            "Never claim search/list exposure",
-            "decision-relevant findings with source and impact",
-            "never store raw dumps, long candidate lists, or stale findings",
-            "Archive when no actionable work remains",
-            "For design or plan revisions, report the current plan and keep it active",
-            "If the requested next step is materially ambiguous, ask with an available host question tool",
-            "When the user asks to run, test, inspect, or show output",
-            "lead with the observed result",
-            "include the relevant raw output or a faithful excerpt",
-            "never substitute generic success/completion wording",
-            "Keep excerpts scoped and redact secrets",
-            "Record the final result with `tapl_finish_run` before archiving",
-        )
-        for policy in required_policy:
-            self.assertIn(policy, instructions)
-        self.assertIn("Both require the same `expected_run_id` from the original RUN", instructions)
-        self.assertIn("Never target the successor with a retry", instructions)
-        self.assertIn("taplctl export-archive --run-id <id> --output <private-new-file>", instructions)
-        self.assertIn("Leave Git staging and commits of workflow data to the user", instructions)
-        self.assertNotIn("DB-only commit", instructions)
-        self.assertIn("Preserve unrelated staged changes", instructions)
-        self.assertNotIn("very_detailed", instructions)
-        self.assertNotIn("very_granular", instructions)
-        self.assertNotIn("improve aggregate root/SubAgent token use", instructions)
-        self.assertNotIn("one compact plan and task", instructions)
-        self.assertNotIn("1–3 coherent tasks", instructions)
+            self.assertIn(rule, instructions)
+        for obsolete in ("Split every independent edit", "one compact plan and task", "1–3 coherent tasks",
+                         "at most three targeted", "Omitted review/candidates leaves review_required"):
+            self.assertNotIn(obsolete, instructions)
 
     def test_classification_scout_precedes_workflow_mode_selection(self) -> None:
         guidance = tapl_prompt.workflow_mode_guidance()
         next_action = tapl_prompt.summarize_request_next_action()
 
-        self.assertLess(
-            guidance.index("Root alone classifies outcome"),
-            guidance.index("at most three targeted read-only local lookups"),
-        )
-        self.assertLess(
-            guidance.index("at most three targeted read-only local lookups"),
-            guidance.index("Choose mode from surface/coupling/uncertainty/risk/validation"),
-        )
+        self.assertLess(guidance.index("Root alone classifies"), guidance.index("focused read-only local checks"))
+        self.assertLess(guidance.index("focused read-only local checks"), guidance.index("Use Strict"))
         for contract in (
-            "workspace-dependent unknowns",
-            "lookups total across root and all helpers",
-            "Skip for self-contained requests or sufficient context",
-            "Scout: no edits/tests, external research/TAPL history, or plan/tasks",
-            "- Strict:",
-            "Fast only if ALL dimensions are known low",
-            "Unknowns never qualify.\n- Standard otherwise",
-            "Reclassify upward if scope, risk, or uncertainty grows",
+            "workspace-dependent unknowns", "Stop at sufficient evidence",
+            "Skip scouting for self-contained requests or sufficient context",
+            "No edits, tests, external research, history or plans during scouting",
+            "Strict for security", "Fast requires known low risk", "Otherwise Standard",
+            "Reclassify upward if scope, risk or uncertainty grows",
         ):
             self.assertIn(contract, guidance)
-
-        self.assertIn("each outcome's work_type from the requested result", next_action)
-        self.assertIn("at most three targeted read-only local lookups", next_action)
-        self.assertIn("lookups total across root and all helpers", next_action)
         self.assertIn("before selecting workflow_mode", next_action)
         self.assertIn("`tapl_summarize_run` for the whole request", next_action)
-        self.assertIn("separate PLAN per independent topic in the same run", next_action)
-        self.assertIn("`tapl_split_run` only when separate run lifecycles are requested", next_action)
+        for text in (guidance, next_action):
+            self.assertNotIn("at most three", text)
+            self.assertNotIn("remaining budget", text)
         self.assertNotIn("Classify once from the request and readily available context", guidance)
         self.assertNotIn("Do not search, query history, or create plan/tasks solely to classify", guidance)
 
@@ -1006,8 +917,8 @@ class TaplRuntimeTests(unittest.TestCase):
     def test_planning_only_does_not_require_another_decision_after_explicit_limit(self) -> None:
         # Startup policy and Stop retain the current plan during design work.
         for guidance in (tapl_prompt.mcp_server_instructions(), tapl_prompt.stop_guidance()):
-            self.assertIn("For design or plan revisions, report the current plan and keep it active", guidance)
-            self.assertIn("materially ambiguous", guidance)
+            self.assertIn("design or plan revisions", guidance.lower())
+            self.assertIn("keep it active", guidance)
         self.assertIn("report the plan and keep the run active", tapl_prompt.workflow_stage_progression_guidance())
 
     def test_preclassification_scout_routes_known_and_unclear_scope(self) -> None:
@@ -1018,33 +929,21 @@ class TaplRuntimeTests(unittest.TestCase):
         ):
             with self.subTest(guidance=guidance):
                 self.assertIn("self-contained", guidance)
-                self.assertIn("one bounded confirmation of a known target on root", guidance)
-                self.assertIn("prefer one eligible read-only helper", guidance)
+                self.assertIn("simple checks on root", guidance)
+                self.assertIn("eligible read-only helper", guidance)
                 self.assertIn("current subagent_guidance", guidance)
-                self.assertIn("lookups total across root and all helpers", guidance)
+                self.assertIn("workspace-dependent unknowns", guidance)
         self.assertIn("Root alone classifies", tapl_prompt.workflow_mode_guidance())
-        next_action = tapl_prompt.summarize_request_next_action()
-        self.assertIn("unclear target/dependencies/validation boundaries", next_action)
-        self.assertIn("without a full root prescout", next_action)
-        self.assertIn("makes the final classification", next_action)
 
-    def test_preclassification_scout_preserves_budget_after_helper_failure(self) -> None:
+    def test_preclassification_scout_bounds_authority_without_a_lookup_quota(self) -> None:
         contract = tapl_prompt.subagent_exploration_guidance()
         for safeguard in (
-            "at most one helper; no nested helpers, replacement or respawn",
-            "Shared scout budget: root allocates at most three",
-            "pass only remaining allocated quota",
-            "Count targeted searches/reads, not tool calls",
-            "Stop at sufficient evidence or exhausted quota",
-            "Failure/incomplete results never reset the budget",
-            "unreported usage consumes the helper's allocated quota",
-            "follow up only on contradictions or unresolved essential questions within remaining budget",
-            "incomplete evidence excludes Fast",
+            "No nested helpers", "focused local reads only", "Stop at sufficient evidence",
+            "Report unresolved risks", "Incomplete evidence excludes Fast",
         ):
-            with self.subTest(safeguard=safeguard):
-                self.assertIn(safeguard, contract)
-        # The scout's cap must not become a blanket limit on later research.
-        self.assertIn("Afterwards read-only research follows existing source/history rules", contract)
+            self.assertIn(safeguard, contract)
+        for quota in ("at most three", "lookup budget", "remaining budget", "allocated quota"):
+            self.assertNotIn(quota, contract)
 
     def test_mcp_result_notice_guidance_stays_in_server_instructions(self) -> None:
         instructions = tapl_prompt.mcp_server_instructions()
@@ -1070,63 +969,15 @@ class TaplRuntimeTests(unittest.TestCase):
             )
         )
 
-        required_result_guidance = (
-            "Emit one PLAN notice when planning begins",
-            "Emit a TASK execution or verification notice once on entering that stage, after successful",
-            "`tapl_start_task` or `tapl_dispatch_tasks`",
-            "Skip repeats on retries",
-            "Never echo tool data or report each call",
-            "On TAPL stage changes, emit at most one localized notice",
-            "`<emoji> **<tapl-kind>** · <current activity>`",
-            "`🧪 **TASK** · 전체 테스트 실행 중`",
-            "Use the TAPL workflow kind",
-            "**RUN**, **PLAN**, **TASK**, **HISTORY**, **FINDING**, **APPROVAL**, or **ARCHIVE**",
-            "Normal notices use one progressive clause of at most 60 characters",
-            "After `tapl_summarize_run`, report only returned work_type",
-            "` · [Viewer 바로가기](viewer_url)`",
-            "work_type, workflow_mode and derived record_mode",
-            "Repeat only on classification change",
-            "Keep record details in TAPL",
-            "Never echo tool data",
-            "Icons are 🔎 inspect, 📝 plan, 🛠️ execute, 🧪 verify",
-            "combine consecutive calls",
-            "Errors/blockers/approvals/input requests may include reason and next action",
-            "localized notice",
-            "Final reports use prose",
-        )
-        self.assertLess(len(tapl_prompt.mcp_tool_result_display_guidance()), 1_100)
-        for guidance in required_result_guidance:
-            self.assertIn(guidance, instructions)
-            self.assertNotIn(guidance, injected_context)
-            self.assertNotIn(guidance, tool_result)
-        self.assertNotIn("TAPL-headed", instructions)
-        self.assertNotIn("`### TAPL`", instructions)
-        self.assertNotIn("`| TAPL | |`", instructions)
-        self.assertNotIn("one Markdown table", instructions)
-        self.assertNotIn("three-row block", instructions)
-        self.assertNotIn("a `| |` separator", instructions)
-        self.assertNotIn("`|---|---|`", instructions)
-        self.assertNotIn("Use one ordered table", instructions)
-        self.assertNotIn("🔎 FINDING", instructions)
-        self.assertNotIn("never put summaries", instructions)
-        self.assertNotIn("• TAPL", instructions)
-        self.assertNotIn("record/status headings", instructions)
-        self.assertNotIn("For each result, output a separate table", instructions)
-        self.assertNotIn("`|TAPL| 상태 |`", instructions)
-        self.assertNotIn("per-call receipt rows", instructions)
-        self.assertNotIn("TASK-003·004", instructions)
-        self.assertNotIn("Immediately after each `tapl_*` MCP tool call", instructions)
-        self.assertNotIn("After each batch", instructions)
-        self.assertNotIn("current activity or user-relevant outcome", instructions)
-        self.assertNotIn("✅ completed", instructions)
-        self.assertNotIn("tests passed", instructions)
-        self.assertNotIn("then continue", instructions)
-        self.assertNotIn("`<emoji> **TAPL**", instructions)
-        self.assertNotIn("Use **PLAN** for planning and **TASK**", instructions)
-        self.assertNotIn("kinds are open-ended", instructions)
-        self.assertNotIn("Never use generic", instructions)
+        guidance = tapl_prompt.mcp_tool_result_display_guidance()
+        self.assertIn(guidance, instructions)
+        self.assertNotIn(guidance, injected_context)
+        self.assertNotIn(guidance, tool_result)
+        self.assertIn("Avoid duplicate notices", guidance)
+        for obsolete in ("<emoji>", "60 characters", "Emit one PLAN notice", "Viewer 바로가기", "**TASK**"):
+            self.assertNotIn(obsolete, instructions)
 
-    def test_adaptive_validation_rejects_coarse_single_task_and_accepts_split_work(self) -> None:
+    def test_adaptive_validation_accepts_coherent_single_task_and_split_work(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "workspace"
             (workspace / ".git").mkdir(parents=True)
@@ -1178,7 +1029,8 @@ class TaplRuntimeTests(unittest.TestCase):
 
         coarse_codes = {issue["code"] for issue in coarse_issues}
         split_codes = {issue["code"] for issue in split_issues}
-        self.assertIn("task_granularity_too_coarse", coarse_codes)
+        self.assertNotIn("task_granularity_too_coarse", coarse_codes)
+        self.assertIn("execution_approval_missing", coarse_codes)
         self.assertNotIn("plan_detail_too_sparse", split_codes)
         self.assertNotIn("task_granularity_too_coarse", split_codes)
 
@@ -1206,7 +1058,8 @@ class TaplRuntimeTests(unittest.TestCase):
         self.assertIn("Without the skill, use root unless delegation is independently requested", current)
         self.assertIn("current user restrictions", current)
         self.assertIn("Delegation never grants task execution approval", current)
-        self.assertIn("no usable candidates -> allowlist, then root", current)
+        self.assertIn("no usable candidates, fall back to `config.subagents.models`", current)
+        self.assertIn("use the root agent if none remain", current)
         for settings in (tapl_config.SubagentsConfig(), tapl_config.SubagentsConfig(enabled=False, setup_complete=True)):
             self.assertEqual(tapl_prompt.subagent_delegation_request_guidance(settings), "")
             self.assertNotIn("standing request", tapl_prompt.user_prompt_submit_guidance(subagents=settings))
@@ -1216,31 +1069,12 @@ class TaplRuntimeTests(unittest.TestCase):
         settings = tapl_config.SubagentsConfig(setup_complete=True)
         contract = tapl_prompt.subagent_exploration_guidance()
         required = (
-            "before or after planning, independently of executable batches",
-            "keeping substantial raw code/search output out of root context",
-            "outweighs coordination",
-            "trivial lookups stay on root",
-            "host delegation tool directly, without artificial task/batch/owned_paths",
-            "Never relabel stored/executable tasks as helpers to bypass lifecycle",
-            "self-contained question, read/search scope, constraints, stopping rule, response budget",
-            "`fork_turns=none` or shortest necessary context",
-            "never full history by default",
-            "compact answer, file:line/source evidence, immediate dependencies, validation boundaries, risks/unknowns and lookups used",
-            "remaining lookup budget and prohibited actions",
-            "source/config/tests first",
-            "exclude installed/vendored dependencies and generated/minified output unless specifically relevant",
-            "Preference is not automatic dispatch",
-            "If ineligible, root scouts under the same limits",
-            "no file/tool dumps",
-            "Root trusts evidence: avoid duplicate searches/full-file reloads",
-            "reread only specific edit sites or unresolved contradictions",
-            "no edits, tests, side-effect commands, external writes or TAPL mutations",
-            "Return scope expansion to root",
-            "root alone classifies, plans and writes TAPL state/findings",
-            "at most three targeted read-only local lookups total across root and all helpers, never three each",
-            "root also may not edit/write TAPL state, research externally, use TAPL history, create plan/tasks or test",
-            "Afterwards read-only research follows existing source/history rules",
-            "Executable delegates add task scope, manifest identity, owned paths and verification to the same compact handoff",
+            "read-only helpers before or after planning",
+            "context savings outweigh coordination", "Keep trivial checks on root",
+            "Never relabel tasks as research", "`fork_turns=none`",
+            "scope, constraints and a stopping rule", "source evidence, dependencies",
+            "No nested helpers, tests, edits, external writes or TAPL mutations",
+            "parent session_id", "manifest identity, owned paths and verification",
         )
         for phrase in required:
             with self.subTest(phrase=phrase):
@@ -1248,22 +1082,21 @@ class TaplRuntimeTests(unittest.TestCase):
         current = tapl_prompt.subagent_current_guidance(settings)
         self.assertEqual(current.count(contract), 1)
         self.assertIn("model/effort pairs in both the allowlist and the live delegation-tool catalog", current)
-        self.assertIn("no pair/tool is available, use root under TAPL", current)
+        self.assertIn("use the root agent if none remain", current)
         self.assertIn("standing request to delegate eligible work to subagents", current)
         startup = tapl_prompt.mcp_server_instructions(subagents=settings)
         self.assertNotIn(contract, startup)
-        self.assertIn("Read-only helpers may run before/after planning", startup)
-        self.assertIn("current setup/model gates and handoffs in `tapl_get_next`", startup)
-        self.assertIn("helpers cannot edit/test/write state or bypass executable-task lifecycle", startup)
+        self.assertIn("Follow current subagent_guidance", startup)
+        self.assertIn("Read-only helpers cannot edit, test or write TAPL state", startup)
 
         execution = tapl_prompt.task_execution_order_guidance()
         for phrase in (
-            "completed dependencies, and exclusive owned_paths",
-            "only after atomic `tapl_dispatch_tasks`",
-            "Root agent is sole TAPL state writer",
+            "completed dependencies and exclusive owned_paths",
+            "atomic `tapl_dispatch_tasks`",
+            "Root alone writes TAPL state",
             "exact manifest execution_id",
             "recover or cancel the batch before retrying",
-            "Use the compact handoff in `tapl_get_next`'s subagent_guidance",
+            "Verify each `SubAgent Model` record before concurrent spawn",
         ):
             self.assertIn(phrase, execution)
 
@@ -1348,7 +1181,7 @@ class TaplRuntimeTests(unittest.TestCase):
 
         self.assertIn("answer, investigation, analysis, planning, implementation, or mixed", work_type_help)
         self.assertIn("fast, standard, or strict", mode_help)
-        self.assertIn("complete the Fast non-durable work", next_action)
+        self.assertIn("lightweight RUN without plan/task records", next_action)
         self.assertIn("For work_type=planning", next_action)
         self.assertIn("keep the run active", next_action)
         self.assertIn("keep the run active unless the user requests closure", recorded_action)

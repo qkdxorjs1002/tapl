@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from taplctl import auto_reindex, cli, config, updater
+from taplctl import auto_reindex, cli, config, updater, upgrade_refresh
 
 
 def test_config_schedules_after_changed_edits_only(tmp_path, monkeypatch, capsys):
@@ -74,14 +74,17 @@ def test_upgrade_schedules_with_activated_runtime(tmp_path, monkeypatch, capsys,
         "venv": str(venv), "executable": str(tmp_path / "bin" / launcher_name),
     }
     update = Mock(return_value=activated)
+    refresh = Mock(return_value=None)
     schedule = Mock(return_value={"status": "scheduled"})
     monkeypatch.setattr(updater, "update_installation", update)
+    monkeypatch.setattr(upgrade_refresh, "refresh_after_activation", refresh)
     monkeypatch.setattr(auto_reindex, "schedule", schedule)
     config_path = tmp_path / "settings.toml"
     database = tmp_path / "local.db"
 
     assert cli.main(["--config", str(config_path), "--db", str(database), "upgrade"]) == 0
     update.assert_called_once_with()
+    refresh.assert_called_once_with(python)
     schedule.assert_called_once_with(config_path=config_path, database=database, python=python)
     assert capsys.readouterr().out == (
         "Upgraded taplctl: 1.0.0 → 1.1.0.\nSemantic index check scheduled.\n"

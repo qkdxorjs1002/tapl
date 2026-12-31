@@ -118,7 +118,7 @@ class PythonPackagingContractTests(unittest.TestCase):
         self.assertIn("tapl-mcp = taplctl.mcp_proxy:main", scripts)
         self.assertIn("tapl-hook = taplctl.hook_cli:main", scripts)
 
-    def test_fallback_config_enables_all_behavior_profiles_by_default(self) -> None:
+    def test_fallback_config_inherits_default_behavior_profiles(self) -> None:
         from taplctl import behavior, config, install
 
         with mock.patch.object(install, "template_text", return_value=None):
@@ -835,7 +835,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn('python -m unittest -v tapl.tests.test_installer_bootstrap',
                       fixture_steps['Test standalone Windows bootstrap']['run'])
         self.assertIn('pip install "./tapl[test]"', runtime_steps['Test Windows runtime regressions']['run'])
-        self.assertIn('pytest -q tapl/tests/test_windows_runtime.py',
+        self.assertIn('pytest -q tapl/tests/test_windows_runtime.py tapl/tests/test_upgrade_refresh.py',
                       runtime_steps['Test Windows runtime regressions']['run'])
         self.assertIn('tapl.tests.test_release_packaging.WindowsInstallerAssetTests',
                       runtime_steps['Test version-bound Windows release assets']['run'])

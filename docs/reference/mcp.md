@@ -32,21 +32,21 @@ Runtime status, entry, context, validation and applicable write receipts expose 
 
 PLAN IDs match `PLAN-001` or legacy `SPEC-001` with at least three digits; TASK IDs match `TASK-001` with at least three digits. A task's `spec_id` identifies its topic's existing plan. Send structured plan/task fields; the application merges them and renders Markdown. Omitted plan fields are preserved.
 
-`custom_fields` is a JSON object for durable searchable metadata. Preserve key names and value types. Existing keys merge; a top-level `null` value deletes that key. With effective `precise` authoring (explicit or `auto` in Strict mode), every executable task uses the canonical objects below. `normal` and `minimal` allow ordinary root work to omit advisory filler, while retaining selection metadata for model choices or profile overrides and durable facts absent from standard fields:
+`custom_fields` holds durable searchable metadata as JSON. Preserve keys and types. Existing keys merge. Top-level `null` deletes a key. At any authoring level, routine root tasks can omit selection metadata. For delegation, model selection or an override, include the relevant fields as in this example.
 
 ```json
 {
-  "Task Profile": {"name": "none", "match_reason": "No advisory profile applies."},
+  "Task Profile": {"name": "bounded-routine", "match_reason": "Independent, reversible change."},
   "Task Characteristics": {
-    "independence": "One owned documentation file.",
+    "independence": "One owned file.",
     "context": "Current CLI help.",
-    "risk": "Low; reversible text change.",
+    "risk": "Low.",
     "coordination_cost": "Small.",
-    "parallel_value": "No useful concurrent edit."
+    "parallel_value": "A second agent can verify a different file."
   },
   "Execution Decision": {
-    "executor": "main",
-    "delegation_reason": "A bounded edit stays on the main agent.",
+    "executor": "subagent",
+    "delegation_reason": "The two files have separate owners.",
     "override": false
   }
 }
@@ -66,13 +66,15 @@ When choosing a model, add `model`, `reasoning_effort`, and `model_reason` to `E
 | `tapl_get_context` | None | `event="Manual"` selects lifecycle guidance. |
 | `tapl_configure_subagents` | `user_confirmed`, `enabled`, `strategy`, `models`, `available_models` | `preference=""`, `profiles`. Saves confirmed settings to the effective config path; the agent supplies an [English preference summary](../guides/subagents.md#first-use-setup). `strategy`: `conservative`, `balanced`, `aggressive`. |
 
-MCP initialization delivers a short entry gate. Before non-trivial or uncertain work, call `tapl_get_next` **once** and retain its complete `workflow_policy`, `subagent_guidance`, and `config`. SessionStart bootstrap and hook entry share that call. Ordinary entry omits model catalog arguments. `state_summary` includes RUN identity/classification, record presence, task/queue/batch counts, and execution approval. Use `tapl_get_status` only for missing details or an inspection recommendation.
+MCP initialization delivers a short entry gate. A fresh [self-contained question](../concepts/workflow.md#direct-answers) can be answered without tools. Before other work, including local reads or helpers, call `tapl_get_next` **once** and retain its complete `workflow_policy`, `subagent_guidance`, and `config`. SessionStart bootstrap and hook entry share that call. Ordinary entry omits model catalog arguments. `state_summary` includes RUN identity/classification, record presence, task/queue/batch counts, and execution approval. Use `tapl_get_status` only for missing details or an inspection recommendation.
 
 Agent status, history, settings reads and settings saves below default to `compact=true`. Viewer defaults stay detailed. `tapl_get_status` retains the schema version. Both status and `tapl_get_run` report references by stage in `reference_counts` and omit a duplicate single-RUN inventory, duplicate criteria and exactly reproducible generated bodies. Use `tapl_get_status(full=true, compact=false)` for settings, model diagnostics, individual references and rendered bodies. Set `compact=false` on `tapl_validate_state`, `tapl_get_context` or `tapl_search_history` to include configuration. Omitted task status counts in write receipts are zero.
 
 `config` contains the settings needed for current execution: source path/existence, applicable client identity, `workflow.authoring_detail`, `behavior.profiles`, `recall.enabled`, and the active SubAgent setup/enable state. Completed, enabled delegation also includes the approved preference, strategy, model/effort allowlist, profiles and applicable Claude selection semantics. Disabled or pending delegation returns only the flags, identity and guidance needed for that state. The saved `available_models` catalog, search settings and Viewer settings are omitted. Actual selections and preferences appear once in structured settings; policy and guidance supply the common rules and procedures. There is no config-detail option. Use [user settings](#user-settings), `taplctl config get`, or `taplctl doctor` for full administrative settings.
 
-In `config.behavior`, `profiles` lists effective IDs, `delivery` is `adaptive` or `full`, `expanded` lists modules sent in full, `versions` maps selected IDs to their versions, and `revision` identifies the behavior text shared with the hook. Optional `custom` reports `personal` as `active` or `invalid` and `repository` as `approved`, `unapproved` or `invalid`. Custom instruction text appears only in `workflow_policy`. If the work type or active situation within a RUN changes built-in variants, the write receipt includes `behavior_update`. Only with the complete policy retained and a matching `config.behavior.revision` and `previous_revision`, replace the listed `modules` and update `expanded` and `revision`. Read all replacements before retiring the old `policy_revision`. If context is incomplete, revisions differ or `policy_refresh_required` is true, reload without `known_policy_revision`. See [configuration and trust](../guides/configuration.md#personal-and-workspace-instructions).
+`config.behavior.profiles` lists selected IDs, including temporarily inactive ones. `delivery` is `adaptive` or `full`. `expanded` lists modules delivered in full, `versions` lists selected versions, and `revision` identifies the composed behavior. Optional `custom` reports personal (`active` or `invalid`) and repository (`approved`, `unapproved` or `invalid`) status. Custom instructions appear only in `workflow_policy`. See [configuration and trust](../guides/configuration.md#personal-and-workspace-instructions).
+
+For `behavior_update`, retain the complete policy and verify `config.behavior.revision == previous_revision`. Drop the IDs in `removed`, insert or replace `modules` verbatim in profile order, and replace `pair_rules` if present. An empty string clears those rules. Update `expanded` and `revision`, preserving other instructions. Read all changes and retire the old `policy_revision`. If context is incomplete, revisions differ or `policy_refresh_required` is true, reload without `known_policy_revision`.
 
 A `policy_revision` covers the exact delivered policy, guidance, execution settings and `authoring_policy`. Changes to that bundle, including RUN mode, invalidate its revision; unrelated search, Viewer or saved-catalog-only changes do not while the delivered source path/existence and client identity stay the same. Send `known_policy_revision` only while the complete bundle for that revision remains in current context. A new revision returned in a write receipt alone does not mean its full policy was loaded. A matching revision omits unchanged policy fields but still returns fresh state/recommendations and requested catalog comparisons. A complete comparison that finds model changes resends the current bundle with the delta so preference review is self-contained. Unknown revisions or changed content return the full execution-policy bundle. A recorded Codex `PostCompact` event invalidates the previous revision for that session. Omit the revision in a new session, after compaction, or whenever retention is uncertain. It is neither a state cache nor approval evidence.
 
@@ -173,7 +175,7 @@ Check original evidence from `tapl_get_item` or `tapl_get_archive` before using 
 
 ## RUNs, plans, findings, and approval
 
-When the browser Viewer is ready, a successful `tapl_summarize_run` includes `viewer_url` for the classification notice. Use that URL unchanged for the [local Viewer link](../guides/viewer.md#open-a-workspace). A RUN can be recorded successfully even if the Viewer is unavailable.
+When the browser Viewer is ready, `tapl_summarize_run` returns `viewer_url`. Share the [local link](../guides/viewer.md#open-a-workspace) unchanged when helpful. Workflow recording works without the Viewer.
 
 | Tool | Required arguments | Optional arguments and behavior |
 | --- | --- | --- |
@@ -187,7 +189,7 @@ When the browser Viewer is ready, a successful `tapl_summarize_run` includes `vi
 | `tapl_finish_archive` | `expected_run_id`, `slug` (1–120 characters) | `summary=""` (at most 2000 characters). After task/batch settlement and completion review. |
 | `tapl_discard_run` | `run_id`, `confirmed`, `confirmation_run_id`, `session_id` | Optional `source_db` (exact source filename; omission selects local). All required; see confirmed discard below. |
 
-`work_type`: `answer`, `investigation`, `analysis`, `planning`, `implementation`, `mixed`. `workflow_mode`: `fast`, `standard`, `strict`. TAPL derives `record_mode`; only Fast non-durable answer/investigation/analysis/planning can be lightweight. Durable or Standard/Strict work uses plans/tasks. Different topics normally receive distinct PLANs in one RUN, not separate RUNs.
+`work_type` accepts `answer`, `investigation`, `analysis`, `planning`, `implementation` or `mixed`. `workflow_mode` accepts `fast`, `standard` or `strict`. TAPL derives `record_mode`. Fast and Standard read-only answers, investigations and analyses, plus Fast planning, are lightweight. Other work uses plans. Applying a plan promotes the RUN to planned. Give distinct topics separate PLANs in one RUN.
 
 `tapl_split_run` keys are 1–100 characters, start with an alphanumeric character, and then allow letters, digits, `.`, `_`, or `-`. Forward dependencies are not accepted. Keep all requirements for one outcome in the same topic plan.
 
@@ -212,16 +214,16 @@ Task content, search index, timing and dependencies commit together. Missing or 
 
 Parallel tasks require `execution_mode="parallel"`, `executor_kind="subagent"`, the same plan and nonempty `parallel_group`, completed dependencies, exclusive non-overlapping `owned_paths`, and execution approval. Root dispatches atomically, checks each stored `SubAgent Model`, then spawns actual agents. `execution_metadata` maps task IDs to runtime selection objects, including an allowed `model`/`reasoning_effort` pair for each task and the selection rationale. For Claude Code, record `reasoning_effort=""` when unspecified and `model="inherit"` for confirmed host-controlled selection; omit the corresponding native Agent parameters. Root alone writes TAPL state and settles each task with its exact manifest **`execution_id`**. On interruption/spawn failure, recover or cancel the batch before retrying. A stable `batch_id` supports idempotent retry for the same RUN/task set; it is not a way to reuse a different batch.
 
-After a successful start or dispatch, the agent emits one localized TASK notice when execution begins and another when verification begins. A retry of the same start or dispatch does not repeat the notice.
+For example, the shape for one task is `"TASK-001": {"model": "<allowed ID>", "reasoning_effort": "<allowed effort>"}` inside `execution_metadata`. Supply one entry per task and use real, currently supported values. The agent reports material progress and blockers without a fixed notice per call or stage.
 
 ### Requirement coverage and follow-up requests
 
 All new fields are optional for existing clients. Supply up to 200 entries per list.
 
 - `tapl_apply_plan` accepts `requirements` with unique PLAN-local `id` (for example `REQ-1`), `text`, `required=true`, `verification_only=false` and `method=""`. A nonempty method must match the actual check exactly. TAPL renders `requirements_trace` from these entries. Plain traces still work. Unique lines such as `REQ-1: Open the panel` can be tracked. Free prose has no inferred pass status.
-- A list without `change` is a snapshot. Missing IDs stay in scope with an `omitted` warning. For steering, send the delta with `change={run_id,id,kind,summary,exclude?}`. Use one unique change ID per instruction, even in one turn. An identical retry has no effect. Use `add` for extra criteria, `revise` for corrections, `replace` or `cancel` with explicit `exclude` IDs and a reason in `summary`. Use `inquiry` for questions and `confirm` when the reviewed instruction leaves scope unchanged. Send only the change and routing fields for either. Neither grants execution approval. `inherit_from={source_db,run_id,item_id}` imports definitions from an archived PLAN into a new PLAN. Compare against the original before continuing. Approvals and evidence stay with the original RUN.
+- A list without `change` is a snapshot. Missing IDs stay in scope with an `omitted` warning. For steering, send the delta with `change={run_id,id,kind,summary,exclude?}`. Use one unique change ID per instruction, even in one turn. An identical retry has no effect. Use `add` for extra criteria, `revise` for corrections, `replace` or `cancel` with explicit `exclude` IDs and a reason in `summary`. For unchanged scope, no write is necessary. Legacy `inquiry` and `confirm` remain optional history entries. Send only the change and routing fields for either. Neither grants execution approval. `inherit_from={source_db,run_id,item_id}` imports definitions from an archived PLAN into a new PLAN. Compare against the original before continuing. Approvals and evidence stay with the original RUN.
 - `tapl_create_task` binds `requirement_ids` to current versions in `spec_id`. Choose `requirement_role` from `implement`, `verify` or `both` (default). `planned_verification` retains the initial `verification`. On completion or blocking, `checks` records one entry per ID with `id`, `status`, `evidence` and optional `method` and `environment`. Use `implemented`, `partial`, `passed`, `failed` or `not_run`. TAPL also considers individual checks on a Blocked task if it was running under current approval immediately before the block. An unstarted task, expired approval or older Blocked record without that evidence cannot establish a pass. The check’s `eligible` flag indicates whether it can enter evaluation. ID, version, role and method still apply. Verification-only tasks cannot establish implementation. A `verification_only` criterion just needs a passing check. New implementation or a new criterion version requires fresh verification.
-- `state_summary.coverage` previews up to four remaining criteria and four warnings. For a newer prompt, `review_input` adds an advisory warning and `guidance` even before task creation. A metadata edit or replay of an old change does not clear it. Record the scope change or explicit review. The compact summary can suggest up to four `pending_verification_tasks`. Extend a matching Pending task with `tapl_create_task`, retaining all applicable IDs. Inspect `tapl_get_status(full=true)` or `tapl_get_item` for details. `tapl_finish_run` and `tapl_finish_archive` return coverage for the original RUN when available. Gaps are advisory in every mode. Archived details remain available through `tapl_get_archive`.
+- `state_summary.coverage` previews up to four remaining criteria and four warnings. A follow-up question alone requires no new plan entry, approval or status lookup. The compact summary can suggest up to four `pending_verification_tasks`. Extend a matching Pending task with `tapl_create_task`, retaining all applicable IDs. Inspect `tapl_get_status(full=true)` or `tapl_get_item` for details. `tapl_finish_run` and `tapl_finish_archive` return coverage for the original RUN when available. Gaps are advisory in every mode. Archived details remain available through `tapl_get_archive`.
 
 ## Sequential lifecycle example
 
@@ -251,19 +253,19 @@ await call("tapl_apply_plan", {
   validation: "Compare command help, translations, links and git diff --check.",
   approval_needs: "Explicit user authorization before repository edits."
 });
-// Explicit precise authoring: include the canonical custom_fields on each executable task.
+// Routine root work can omit selection metadata even in precise mode.
 await call("tapl_create_task", {
   task_id: "TASK-001", title: "Update the examples", spec_id: "PLAN-001",
   requirement_ids: ["REQ-001"], requirement_role: "implement",
   goal: "Use current CLI arguments.", action: "Edit both language examples.",
-  verification: "Compare both examples with command help.", custom_fields: metadata
+  verification: "Compare both examples with command help."
 });
 await call("tapl_create_task", {
   task_id: "TASK-002", title: "Verify documentation", spec_id: "PLAN-001",
   requirement_ids: ["REQ-001"], requirement_role: "verify",
   goal: "Confirm consistent public guidance.", action: "Check links and language parity.",
   verification: "Run link checks and git diff --check.",
-  depends_on: ["TASK-001"], custom_fields: metadata
+  depends_on: ["TASK-001"]
 });
 // Only after a real execution instruction or confirmation:
 await call("tapl_approve_execution", {
@@ -284,8 +286,7 @@ await call("tapl_complete_task", {
   result: "Documentation validation passed."
 });
 await call("tapl_finish_run", {
-  result: "Examples updated and verified.", expected_run_id: run.active_run.id,
-  memory_review: { decision: "skip", reason: "No recurring lesson beyond the source documentation." }
+  result: "Examples updated and verified.", expected_run_id: run.active_run.id
 });
 // Inspect the returned memory review; resolve outstanding failures first.
 await call("tapl_finish_archive", {
@@ -294,7 +295,7 @@ await call("tapl_finish_archive", {
 });
 ```
 
-`metadata` denotes the canonical object above; `host` denotes your MCP client adapter, which returns the parsed structured tool result. These names are explanatory, not exported TAPL APIs. After writes, use receipt recommendations without routine status/entry polling. Use `tapl_validate_state` when validation details are needed. Planning-only work remains active until the user explicitly chooses to finish/archive.
+`host` denotes your MCP client adapter, which returns the parsed structured tool result. These names are explanatory, not exported TAPL APIs. After writes, use receipt recommendations without routine status/entry polling. Use `tapl_validate_state` when validation details are needed. Planning-only work remains active until the user explicitly chooses to finish/archive.
 
 ## Completion and memory arguments
 
@@ -302,9 +303,9 @@ await call("tapl_finish_archive", {
 
 - `memory_candidates`: at most two objects. Each has `slot` (1 or 2), `cue` (3–5 distinct entries), `note` (1–240 characters), `source_run_id`, optional positive `source_item_id`, and optional `replaces_memory_id`. Capture only verified lessons with recurring cues that reduce future exploration. Candidates imply capture.
 - `memory_uses`: at most 50 objects with `memory_id`, optional `source_db`, positive `revision`, Boolean `source_checked`, and `usage` (1–500 characters). Include only actual use after original-source verification.
-- `memory_review`: `{ "decision": "capture" | "skip", "reason": "..." }`; skip requires a reason of 1–240 characters. Omitting both candidates and review leaves `review_required` when review applies.
+- `memory_review` is optional. With no candidates, unresolved errors or prior capture decision, omit it. After checking uses, TAPL records `skip` automatically. An explicit `capture` without a saved candidate keeps `review_required`. Explicit `skip` needs a reason of 1–240 characters.
 
-Capture failures preserve the work result. Inspect the receipt, retry failed slots once with corrected input, then explicitly skip unresolved failures with a reason before archiving. See [Associative memory](../guides/memory.md).
+Capture failures preserve the work result. Inspect the receipt, retry failed slots once with corrected input, then explicitly skip unresolved failures with a reason before archiving. See [Associative memory](../guides/memory.md). A connected Stop hook may handle archival for a finished, unsplit lightweight RUN. Otherwise call `tapl_finish_archive`.
 
 <a id="confirmed-discard"></a>
 

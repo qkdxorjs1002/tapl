@@ -105,7 +105,7 @@ def test_standalone_policy_and_delegation_use_normal_fallback():
     settings = config.SubagentsConfig(enabled=True, setup_complete=True)
     assert prompt.subagent_current_guidance(settings) == prompt.subagent_current_guidance(settings, authoring_detail="normal")
     assert prompt.subagent_delegation_guidance(settings) == prompt.subagent_delegation_guidance(settings, authoring_detail="normal")
-    assert "record executable-task decisions in canonical task fields" in prompt.subagent_current_guidance(settings, authoring_detail="precise")
+    assert prompt.subagent_current_guidance(settings) == prompt.subagent_current_guidance(settings, authoring_detail="precise")
     for detail in config.EFFECTIVE_AUTHORING_DETAILS:
         assert prompt.mcp_server_instructions(subagents=settings, authoring_detail=detail) == \
             prompt.mcp_server_instructions(authoring_detail=detail)
@@ -140,7 +140,7 @@ def test_validation_resolves_input_snapshot_for_checks_and_guidance(mode, effect
     result = validation.validate_workflow_state(state, include_guidance=True)
     assert result["authoring_policy"] == config.authoring_policy("auto", mode)
     assert result["guidance"] == validation.guidance(authoring_detail=effective)
-    assert ("task_granularity_too_coarse" in issue_codes(result)) == (effective == "precise")
+    assert "task_granularity_too_coarse" not in issue_codes(result)
     assert state == original
 
 

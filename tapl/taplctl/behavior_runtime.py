@@ -19,26 +19,27 @@ def run_context(state: dict[str, Any]) -> dict[str, Any]:
     """Use owner-scoped lifecycle facts, never keywords in user text, logs or historical tasks."""
     run = state.get("active_run") or {}
     context = {key: run.get(key) for key in ("id", "workflow_mode", "work_type")}
-    if not run or run.get("result_summary") or run.get("workflow_mode") == "fast":
+    if not run or run.get("result_summary"):
         return context
     signals: set[str] = set()
     active = [task for task in state.get("tasks", []) if task.get("status") == "In Progress"]
     drafts = [plan for plan in state.get("plans", []) if plan.get("status") == "Draft"]
     if drafts:
         signals.add("draft")
-    if state.get("coverage", {}).get("review_input"):
-        signals.add("correction")
     if not active and state.get("task_counts", {}).get("Blocked"):
         signals.add("blocked")
     for row in active + drafts:
         fields = row.get("custom_fields") or {}
         hints = fields.get("Behavior Signals") if isinstance(fields, dict) else None
         if isinstance(hints, list):
-            signals.update(hint for hint in hints if isinstance(hint, str) and hint in {
-                "monitoring", "external", "comparison", "diagnosis", "correction",
-            })
+            allowed = {"comparison", "diagnosis", "correction"}
+            if row.get("status") == "In Progress":
+                allowed.update(("monitoring", "external"))
+            signals.update(hint for hint in hints if isinstance(hint, str) and hint in allowed)
     if any(task.get("role") == "verify" for task in active):
         signals.add("verification")
+    if run.get("workflow_mode") == "fast":
+        signals.intersection_update(("monitoring", "diagnosis", "blocked"))
     if signals:
         context["signals"] = tuple(sorted(signals))
     return context
@@ -69,7 +70,7 @@ def detail_update(
 ) -> dict[str, Any] | None:
     """Send only changed built-in modules within one mode."""
     mode = after.get("workflow_mode")
-    if settings.behavior.delivery == "full" or mode == "fast":
+    if settings.behavior.delivery == "full":
         return None
     if all(before.get(key) == after.get(key) for key in ("work_type", "signals")):
         return None
@@ -89,15 +90,19 @@ def module_update(previous: behavior.Composition, current: behavior.Composition)
     if previous.revision == current.revision:
         return None
     original = dict(previous.modules)
+    active = dict(current.modules)
+    removed = [name for name in original if name not in active]
     return {
         "previous_revision": previous.revision, "revision": current.revision,
         "expanded": list(current.expanded),
-        "modules": {name: body for name, body in current.modules if original[name] != body},
+        "modules": {name: body for name, body in current.modules if original.get(name) != body},
+        **({"removed": removed} if removed else {}),
+        **({"pair_rules": current.pair_rules} if current.pair_rules != previous.pair_rules else {}),
         "guidance": (
-            "Read every changed module verbatim. If the complete policy is retained and "
-            "config.behavior.revision matches previous_revision, "
-            "replace only these behavior modules and update expanded and revision. Preserve all other rules "
-            "and preferences. Otherwise reload tapl_get_next without known_policy_revision. "
+            "Only with the complete policy retained and config.behavior.revision matching previous_revision, "
+            "drop removed modules, insert or replace modules verbatim in profiles order, replace pair rules "
+            "if supplied (empty clears), and update expanded and revision. Preserve all other rules and "
+            "preferences. Otherwise reload tapl_get_next without known_policy_revision. "
             "Do not reuse the old policy_revision."
         ),
     }
