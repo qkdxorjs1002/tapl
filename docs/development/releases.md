@@ -8,10 +8,12 @@ TAPL releases `taplctl` and the VS Code Viewer extension separately. The CLI inc
 
 | Product | Example tag | Published packages |
 | --- | --- | --- |
-| [taplctl](../../.github/workflows/release-ctl.yml) | `2.25.6`, `2.25.6-beta1` | Python wheel, runtimes, installers and Homebrew |
+| [taplctl](../../.github/workflows/release-ctl.yml) | `10.0.0`, `10.0.0-beta1` | Python wheel, runtimes, installers and Homebrew |
 | [VS Code Viewer](../../.github/workflows/release.yml) | `viewer-2.26.0`, `viewer-2.26.0-beta1` | VSIX on GitHub, plus Marketplace for stable Viewer tags |
 
 Choose the next version from each product's own published versions. Numeric ctl tags preserve existing installer URLs. `taplctl` applies the PEP 440 equivalent to Python package metadata and uses the original ctl tag for the bundled browser Viewer. Viewer tags use their SemVer suffix for the extension manifest and VSIX filename. Both support `alphaN`, `betaN` and `rcN` suffixes. Omit the leading `v` and build metadata. [Tag parser](../../.github/scripts/release_version.py)
+
+Maintain the current 10.x workflow on `main` and the original 3.x runtime on `maintenance/3.x`. Tag fixes from the matching branch. A 3.x tag publishes the same signed and validated assets for [version-specific installation](../getting-started/installation.md#release-lines). The workflow sets `--latest=false` on creation and edits, skips the Homebrew token check and leaves both formulas unchanged. Verify Latest still points to the current stable line after a maintenance release.
 
 Use a ctl tag for runtime, hooks, CLI, installer, Viewer server, and shared Viewer UI changes. VS Code loads that UI from the installed ctl. Use a Viewer tag for changes to the native VS Code host, extension manifest, or packaged extension resources. When both channels change, verify compatibility with the previous ctl, publish the ctl release first, then publish the extension separately.
 
@@ -49,7 +51,7 @@ The ctl workflow runs these independent checks and artifact producers concurrent
 - `build-packages` uses Python 3.12 and Node.js 22, injects the Python and browser Viewer versions, tests the shared Viewer code, and builds the application wheel.
 - Linux runtime jobs build arm64/x86_64 wheelhouses in a matrix. The macOS arm64/x86_64 matrix signs runtime wheelhouses and verifies real Homebrew install/reinstall before uploading signed artifacts.
 
-The Ubuntu `release` job waits for every check and producer to succeed. It downloads the exact versioned wheel and runtime archives, prepares installers/manifest, and validates asset bytes, versions, exact URLs, SHA-256 values, required runtime distributions, and rendered Windows installer contents. An isolated Linux x86_64 venv smoke verifies the installed version and native MCP tool inventory/status. The Homebrew token guard must also pass before GitHub Release publication. The three additional wheelhouses for Homebrew use dependencies verified against the lockfile. Release CI verifies the pinned model files and shares them with each check. Both models must pass indexing and search checks on Windows x64, Linux x64 and ARM64, and macOS ARM64 before publication.
+The Ubuntu `release` job waits for every check and producer to succeed. It downloads the exact versioned wheel and runtime archives, prepares installers/manifest, and validates asset bytes, versions, exact URLs, SHA-256 values, required runtime distributions, and rendered Windows installer contents. An isolated Linux x86_64 venv smoke verifies the installed version and native MCP tool inventory/status. Releases that update Homebrew also require the token check before GitHub publication. The three additional wheelhouses for Homebrew use dependencies verified against the lockfile. Release CI verifies the pinned model files and shares them with each check. Both models must pass indexing and search checks on Windows x64, Linux x64 and ARM64, and macOS ARM64 before publication.
 
 | Asset | Purpose |
 | --- | --- |
@@ -65,7 +67,7 @@ The Ubuntu `release` job waits for every check and producer to succeed. It downl
 
 `PYTHON_VERSION` and `TAG` above are naming placeholders, including their different prerelease syntax. The manifest does not list every runtime archive; release/Homebrew runtime URL/hash metadata is computed separately from the final asset bytes. A Windows wheelhouse is not among these tarball targets.
 
-The workflow creates or updates the tagged GitHub Release and uploads the validated assets (`--clobber` on an existing release). Prereleases are marked explicitly. Homebrew updates after the ctl GitHub Release succeeds. Re-running can replace same-tag assets, so review the concrete source and generated contents before publication.
+The workflow creates or updates the tagged GitHub Release and uploads the validated assets (`--clobber` on an existing release). Prereleases stay out of Latest. Outside the 3.x maintenance line, Homebrew updates after a successful ctl release. Re-running can replace same-tag assets, so review the concrete source and generated contents before publication.
 
 ### Hosted runner capacity failures
 
@@ -74,12 +76,12 @@ If a macOS job has no steps or assigned runner and its annotations report
 or arm64 capacity constraints, use **Re-run jobs → Re-run failed jobs** on the
 existing release run. Keep the tag unchanged and retain signing requirements.
 This retries the affected job and dependent publication jobs while reusing
-successful work. Confirm the final Release and Homebrew jobs succeed; a pushed
+successful work. Confirm the Release and applicable Homebrew jobs succeed. A pushed
 tag alone does not mean publication finished.
 
 ## Homebrew channels
 
-`HOMEBREW_TAP_TOKEN` is required with write access to `qkdxorjs1002/homebrew-tap` and is checked before GitHub publication. The downstream `homebrew` job depends on `release`, then checks out the tap, updates formulas, and commits/pushes changes. It uses the existing `Formula/taplctl.rb` as the template and updates `Formula/taplctl-pre.rb` plus `Aliases/taplctl@pre` on releases. Stable releases update `taplctl.rb` and the name migration metadata. The workflow removes `taplctl-semantic.rb` and maps its name to `taplctl` in `formula_renames.json`. The updater skips a version older than the formula's current version and validates generated Ruby syntax before committing/pushing the tap.
+For releases that update Homebrew, `HOMEBREW_TAP_TOKEN` is required with write access to `qkdxorjs1002/homebrew-tap` and is checked before GitHub publication. The downstream `homebrew` job depends on `release`, then checks out the tap, updates formulas, and commits/pushes changes. It uses the existing `Formula/taplctl.rb` as the template and updates `Formula/taplctl-pre.rb` plus `Aliases/taplctl@pre` on releases. Stable releases update `taplctl.rb` and the name migration metadata. The workflow removes `taplctl-semantic.rb` and maps its name to `taplctl` in `formula_renames.json`. The updater skips a version older than the formula's current version and validates generated Ruby syntax before committing/pushing the tap.
 
 The two formulas conflict because they provide the same commands. Runtime wheelhouse URLs and checksums select the matching macOS/Linux architecture. Viewer services use port 8000; the Homebrew formulas do not automatically start `searchd`. See [Viewer services](../guides/viewer.md#run-as-a-homebrew-service).
 

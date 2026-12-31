@@ -584,7 +584,10 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             self.assertNotIn('needs', jobs[name], f'{name} must start independently')
         for name, job in jobs.items():
             self.assertNotIn('continue-on-error', job)
-            self.assertNotIn('if', job, f'{name} must require successful dependencies')
+            if name == 'homebrew':
+                self.assertEqual(job['if'], "success() && !startsWith(needs.release.outputs.version, '3.')")
+            else:
+                self.assertNotIn('if', job, f'{name} must require successful dependencies')
             for step in job['steps']:
                 self.assertNotIn('continue-on-error', step)
                 self.assertNotIn('always()', step.get('if', ''))
@@ -660,7 +663,9 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertEqual(jobs['release']['outputs'], expected_outputs)
         homebrew = jobs['homebrew']
         self.assertEqual(homebrew['needs'], 'release')
-        self.assertNotIn('if', homebrew)
+        self.assertEqual(homebrew['if'], "success() && !startsWith(needs.release.outputs.version, '3.')")
+        token = next(step for step in jobs['release']['steps'] if step['name'] == 'Require Homebrew tap token')
+        self.assertEqual(token['if'], "success() && !startsWith(steps.version.outputs.version, '3.')")
         steps = {step['name']: step for step in homebrew['steps']}
         self.assertEqual(list(steps), ['Checkout source', 'Checkout Homebrew tap', 'Update taplctl Homebrew package'])
         self.assertEqual(steps['Checkout Homebrew tap']['with']['token'], '${{ secrets.HOMEBREW_TAP_TOKEN }}')
@@ -679,6 +684,39 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn('--pre-alias homebrew-tap/Aliases/taplctl@pre', update['run'])
         self.assertNotIn('id-token', jobs['release']['permissions'])
         self.assertEqual(yaml.safe_load(RELEASE_WORKFLOW.read_text())['permissions'], {'contents': 'read'})
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Requires Bash")
+    def test_maintenance_and_prerelease_publication_never_move_latest(self) -> None:
+        jobs = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+        publish = next(step for step in jobs["release"]["steps"] if step["name"] == "Publish GitHub Release")
+        # Run the actual create and edit paths. No access to a real release or credentials.
+        commands = """
+            gh() {
+              case "$1 $2" in
+                "release view") [[ "$EXISTS" == yes ]] ;;
+                "api --paginate") printf '[]' ;;
+                "release create"|"release edit") printf '%s\\n' "$@" ;;
+                "release upload") return 0 ;;
+                *) return 1 ;;
+              esac
+            }
+            jq() { cat >/dev/null; }
+        """
+        for major in (3, 10, 30):
+            for pre in (True, False):
+                tag = f"{major}.7.1" + ("-beta1" if pre else "")
+                for exists in ("yes", "no"):
+                    with self.subTest(tag=tag, exists=exists), tempfile.TemporaryDirectory() as temp:
+                        env = dict(PATH=os.environ["PATH"], EXISTS=exists, TAG_VERSION=tag, RELEASE_TAG=tag,
+                                   RELEASE_PRERELEASE=str(pre).lower(), GITHUB_REPOSITORY="example/tapl")
+                        result = subprocess.run(["bash", "-c", commands + publish["run"]], cwd=temp,
+                                                env=env, check=True, capture_output=True, text=True)
+                        args = result.stdout.splitlines()
+                        self.assertEqual(args[:3], ["release", "edit" if exists == "yes" else "create", tag])
+                        self.assertEqual("--latest=false" in args, major == 3 or pre)
+                        self.assertNotIn("--latest", args)
+                        self.assertEqual("--prerelease" in args, pre)
+                        self.assertEqual("--prerelease=false" in args, not pre and exists == "yes")
 
     def test_asset_validation_rejects_missing_extra_or_tampered_artifacts(self) -> None:
         jobs = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding='utf-8'))['jobs']

@@ -20,10 +20,12 @@ class HomebrewPrereleaseWorkflowTests(unittest.TestCase):
         next_step = cls.workflow.find("\n      - name:", start + len(marker))
         return cls.workflow[start : None if next_step == -1 else next_step]
 
-    def test_homebrew_credentials_and_checkout_run_for_all_release_channels(self) -> None:
+    def test_homebrew_credentials_and_checkout_run_for_current_stable_and_pre_channels(self) -> None:
         token_step = self._step("Require Homebrew tap token")
         checkout_step = self._step("Checkout Homebrew tap")
 
+        self.assertIn("if: success() && !startsWith(steps.version.outputs.version, '3.')", token_step)
+        self.assertIn("if: success() && !startsWith(needs.release.outputs.version, '3.')", self.workflow)
         self.assertNotIn("if: steps.version.outputs.prerelease", token_step)
         self.assertNotIn("if: steps.version.outputs.prerelease", checkout_step)
         self.assertIn("repository: qkdxorjs1002/homebrew-tap", checkout_step)

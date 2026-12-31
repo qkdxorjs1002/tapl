@@ -4,7 +4,19 @@
 
 플랫폼에 맞는 TAPL 실행 파일을 설치한 뒤 [Codex 또는 Claude Code에 연결](integrations.ko.md)합니다. 패키지 채널·클라이언트·사용자/저장소 연결 범위는 별개의 선택이며 두 클라이언트는 같은 실행 파일을 사용합니다. [Agent에게 설치와 연결을 맡길 수도 있습니다](integrations.ko.md#agent에게-tapl-설치-맡기기).
 
-Codex는 모든 플랫폼에서, Claude Code는 [Linux 독립형 설치](#linux)에서 기본 안정 채널을 사용하세요. Claude Code를 Homebrew로 설치할 때는 `taplctl-pre`, Windows에서 설치할 때는 `-Pre`로 최신 게시 릴리스를 선택하세요.
+Codex와 Claude Code 모두 **10.x로 업데이트하는 것을 권장합니다.** GitHub Latest와 독립형 설치 프로그램, Homebrew의 `taplctl` formula는 현재 안정 버전을 따릅니다. 기존 설치는 [업데이트](#업데이트)를 참고하세요.
+
+<a id="release-lines"></a>
+
+### 3.x 유지
+
+기존 작업 방식이 필요할 때만 [`maintenance/3.x`](https://github.com/qkdxorjs1002/tapl/tree/maintenance/3.x)를 사용하세요. [3.7.0](https://github.com/qkdxorjs1002/tapl/releases/tag/3.7.0)은 [Linux](#linux) 버전 고정 예제의 `TAG`에 `3.7.0`을 넣거나 [Windows 진입 스크립트](#windows)에 `-Version 3.7.0`을 붙여 설치합니다. Linux 설치 프로그램은 더 높은 버전을 유지하므로 10.x가 이미 있다면 `TAPL_INSTALL_ROOT`와 `TAPL_BIN_DIR`을 모두 별도 경로로 지정하세요.
+
+**버전 고정은 설치할 버전을 지정합니다.** 별도 지정이 없으면 `taplctl update`는 계속 Latest를 확인하며 `taplctl upgrade`는 3.7.0에서 10.x로 이동할 수 있습니다. 3.x를 유지하려면 매번 출시된 3.x 태그를 지정하세요. Windows에서는 `-Version`으로 진입 스크립트를 다시 실행합니다. Linux에서는 확인이나 업그레이드 한 번에만 사용할 manifest를 지정할 수도 있습니다.
+
+```sh
+TAPL_INSTALL_MANIFEST_URL="https://github.com/qkdxorjs1002/tapl/releases/download/3.7.0/taplctl-install-manifest.json" taplctl upgrade
+```
 
 ## 요구사항
 
@@ -35,12 +47,12 @@ brew tap qkdxorjs1002/tap
 brew trust --formula qkdxorjs1002/tap/taplctl
 brew install taplctl
 
-# 또는 프리릴리즈를 포함한 가장 최근 공개 릴리스
+# 선택 사항. 프리릴리스를 포함한 채널
 brew trust --formula qkdxorjs1002/tap/taplctl-pre
 brew install taplctl-pre
 ```
 
-`taplctl`은 안정 릴리스를 따릅니다. `taplctl-pre`는 가장 최근 공개된 릴리스를 선택하므로 안정 버전이나 프리릴리즈일 수 있습니다. `taplctl@pre`는 별칭입니다. Trust와 prefix 조회에는 위의 정식 formula 이름을 사용하세요.
+`taplctl`은 현재 안정 버전을 따릅니다. `taplctl-pre`는 프리릴리스도 받습니다. 3.x 유지보수 태그는 두 formula 모두 갱신하지 않습니다. `taplctl@pre`는 별칭입니다. 신뢰 설정과 prefix 조회에는 정식 formula 이름을 사용하세요.
 
 두 formula 모두 `taplctl`, `tapl-mcp`, `tapl-hook`을 제공하므로 함께 설치할 수 없습니다. 전환 전에는 `brew uninstall taplctl`처럼 현재 formula를 제거하세요. Formula는 설치 시 PyPI에서 패키지를 해석하지 않고 릴리스에 고정된 wheel 묶음을 사용합니다.
 
@@ -89,24 +101,18 @@ curl -fsSL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.sh |
 
 ## Windows
 
-`main`의 고정 진입 스크립트를 내려받고 클라이언트에 맞는 명령 하나를 선택합니다.
+두 클라이언트 모두 `main`에서 진입 스크립트를 내려받아 안정 버전을 설치합니다.
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.ps1 -OutFile install.ps1
-# Codex:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
-# 또는 Claude Code(가장 최근 공개 릴리스):
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Pre
 ```
 
 명령 프롬프트에서도 설치할 수 있습니다.
 
 ```bat
 curl.exe -fL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.cmd -o install.cmd
-REM Codex:
 install.cmd
-REM 또는 Claude Code(가장 최근 공개 릴리스):
-install.cmd -Pre
 ```
 
 관리자 권한 없이 사용자 범위로 설치합니다. 기본 루트는 `%LOCALAPPDATA%\tapl`, 실행 launcher는 `%LOCALAPPDATA%\tapl\bin\taplctl.cmd`입니다. 사용자 `PATH`를 반영하도록 터미널을 다시 연 뒤 [사용할 클라이언트를 연결](integrations.ko.md#독립-설치의-실행-파일-경로)하세요.
@@ -158,22 +164,27 @@ TAPL 전용 UUID는 `~/.tapl/installation_id`에 보관하며 실행 파일 제�
 
 Linux·Windows 독립 설치에서는 `taplctl update`로 신버전을 확인하고, 설치하려면 `taplctl upgrade`를 실행하세요.
 
+**3.7.0에서 10.x로 전환할 때는** 연결한 작업 폴더에서 아래 명령을 실행하세요. 기존 업데이터는 CLI와 관리 스킬을 갱신합니다. 클라이언트를 다시 시작하기 전에 새 CLI로 `taplctl doctor`를 실행해 MCP와 훅 경로도 새 가상환경으로 바꾸세요. 저장소별로 따로 연결했다면 각 저장소에서 마지막 명령을 실행합니다.
+
 ```sh
 taplctl update
 taplctl upgrade
+taplctl doctor
 ```
 
 `update`는 설치 상태와 색인을 변경하지 않습니다. `update --check`도 같은 동작을 합니다. 기존 스크립트에서 `taplctl update`로 새 버전을 설치했다면 해당 단계를 `taplctl upgrade`로 바꾸세요.
 
-두 명령 모두 안정 채널과 버전 고정 설치에서 최신 안정판을 확인합니다. Windows의 `-Pre` 채널에서는 프리릴리스를 포함해 가장 최근에 공개된 릴리스를 확인합니다. `TAPL_INSTALL_MANIFEST_URL`을 설정하면 해당 URL이 우선합니다. 채널을 변경하려면 Windows 진입 스크립트를 사용하세요.
+두 명령 모두 안정 채널과 버전 고정 설치에서 최신 안정판을 확인합니다. Windows의 `-Pre` 채널에서는 프리릴리스를 포함해 가장 최근에 공개된 릴리스를 확인합니다. `TAPL_INSTALL_MANIFEST_URL`을 설정하면 해당 URL이 우선합니다. 채널을 변경하려면 Windows 진입 스크립트를 사용하세요. Windows `-Pre`에서는 최근 게시된 3.x 유지보수 버전이 선택될 수도 있습니다. 10.x 안정판을 사용하려면 기본 채널을 유지하세요.
 
 `upgrade`는 버전을 다시 확인하고 현재보다 높은 버전만 설치합니다. Windows에서 `-Version`으로 설치했거나 Linux에서 공식 릴리스 URL로 버전을 고정했다면 업그레이드 성공 시 새로 설치한 버전에 다시 고정됩니다. 이후에도 `update`로 신버전을 확인할 수 있습니다.
 
 업그레이드 전에 설치 메타데이터와 manifest, wheel의 SHA-256을 검증합니다. Linux에서 명시적으로 제외한 경우를 빼고 과거에 기본 기능만 설치한 환경에서도 검색 설정을 다시 시도합니다. 검색 설정 실패 시 업그레이드 결과에 `warning`이 표시됩니다.
 
+Windows의 `taplctl upgrade`는 미리 빌드한 릴리스 wheel을 받아 새 가상환경에 의존성과 함께 설치하고 검증한 뒤 실행 경로를 바꿉니다. TAPL 자체를 소스에서 빌드하는 단계는 없습니다. 의존성 설치와 검색 준비가 wheel 다운로드보다 오래 걸릴 수 있습니다.
+
 Codex용 `tapl-subagents` 스킬은 TAPL과 함께 배포됩니다. `taplctl upgrade`가 새 버전을 활성화하면 이미 연결한 사용자 범위와 현재 저장소의 관리 스킬을 새 패키지에서 갱신합니다. 직접 수정한 파일은 보존합니다. 스킬 갱신에 실패하면 업그레이드 결과에 `warning`이 표시되고 다음 자동 갱신에서 다시 시도합니다.
 
-다른 저장소, Homebrew 설치, 스킬 갱신을 지원하지 않던 버전에서 처음 업그레이드하는 경우에는 새 버전의 MCP나 훅이 해당 작업 영역을 열 때 [자동 갱신](integrations.ko.md#자동-갱신)합니다. 별도의 스킬 설치 명령은 필요 없습니다.
+10.x 업데이터부터는 새 버전 활성화 후 해당 독립 설치에 연결된 Codex와 Claude Code의 사용자 범위와 현재 작업 폴더도 갱신합니다. 훅 모드를 유지하며 다른 저장소를 검색하지 않습니다. 연결 갱신 경고가 표시되면 해당 작업 폴더에서 `taplctl doctor`를 실행하세요. Homebrew와 그 밖의 연결된 작업 폴더는 새 MCP나 훅이 실행될 때 갱신됩니다. [자동 갱신](integrations.ko.md#자동-갱신)을 참고하세요.
 
 Homebrew는 설치한 formula를 갱신합니다.
 

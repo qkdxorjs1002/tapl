@@ -119,7 +119,7 @@ class ReleaseWorkflowPrereleaseContractTests(unittest.TestCase):
         self.assertIn("taplctl-mcp-runtime-${TAG_VERSION}-${target}.tar.gz", workflow)
         self.assertIn('"prerelease": "true" if self.prerelease else "false"', HELPER.read_text())
         self.assertNotIn("marketplace:", workflow)
-        self.assertIn("- name: Require Homebrew tap token\n        env:", workflow)
+        self.assertIn("- name: Require Homebrew tap token\n        if: success() && !startsWith(steps.version.outputs.version, '3.')", workflow)
         self.assertIn("- name: Checkout Homebrew tap\n        uses:", workflow)
         self.assertIn("- name: Update taplctl Homebrew package\n        env:", workflow)
         self.assertIn("--pre-formula homebrew-tap/Formula/taplctl-pre.rb", workflow)

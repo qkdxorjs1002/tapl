@@ -558,6 +558,7 @@ jobs:
           --github-output "${GITHUB_OUTPUT}"
 
       - name: Require Homebrew tap token
+        if: success() && !startsWith(steps.version.outputs.version, '3.')
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         shell: bash
@@ -856,8 +857,14 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Maintenance releases stay available by exact tag without moving Latest.
+          release_args=(--title "taplctl ${TAG_VERSION}")
+          if [[ "${TAG_VERSION}" == 3.* || "${RELEASE_PRERELEASE}" == "true" ]]; then
+            release_args+=(--latest=false)
+          fi
+
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            edit_args=(--title "taplctl ${TAG_VERSION}")
+            edit_args=("${release_args[@]}")
             if [[ "${RELEASE_PRERELEASE}" == "true" ]]; then
               edit_args+=(--prerelease)
             else
@@ -866,7 +873,7 @@ jobs:
             gh release edit "${RELEASE_TAG}" "${edit_args[@]}"
             gh release upload "${RELEASE_TAG}" release-dist/* --clobber
           else
-            create_args=(--title "taplctl ${TAG_VERSION}" --generate-notes)
+            create_args=("${release_args[@]}" --generate-notes)
             previous_tag="$(
               gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" |
                 jq -r --arg current "${TAG_VERSION%%-*}" '
@@ -894,6 +901,7 @@ jobs:
   homebrew:
     name: Update Homebrew tap
     needs: release
+    if: success() && !startsWith(needs.release.outputs.version, '3.')
     runs-on: ubuntu-latest
 
     steps:

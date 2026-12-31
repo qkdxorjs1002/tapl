@@ -8,10 +8,12 @@ TAPL은 `taplctl`과 VS Code Viewer 확장을 별도로 배포합니다. CLI에�
 
 | 제품 | 태그 예시 | 게시 대상 |
 | --- | --- | --- |
-| [taplctl](../../.github/workflows/release-ctl.yml) | `2.25.6`, `2.25.6-beta1` | Python wheel, 런타임, 설치기, Homebrew |
+| [taplctl](../../.github/workflows/release-ctl.yml) | `10.0.0`, `10.0.0-beta1` | Python wheel, 런타임, 설치기, Homebrew |
 | [VS Code Viewer](../../.github/workflows/release.yml) | `viewer-2.26.0`, `viewer-2.26.0-beta1` | GitHub VSIX, 안정판은 Marketplace에도 게시 |
 
 각 제품의 기존 배포 버전을 기준으로 다음 버전을 정합니다. ctl은 기존 숫자 태그로 설치 URL을 유지합니다. Python 패키지 메타데이터에는 PEP 440 버전을, 포함된 브라우저 Viewer에는 원래 ctl 태그를 주입합니다. Viewer 태그는 `viewer-` 뒤의 SemVer를 확장 manifest와 VSIX 파일명에 사용합니다. 두 채널은 `alphaN`, `betaN`, `rcN` 접미사를 지원합니다. 앞에 붙이는 `v`와 빌드 메타데이터는 생략합니다. [태그 파서](../../.github/scripts/release_version.py)
+
+`main`은 10.x 작업 방식, `maintenance/3.x`는 기존 3.x 런타임을 유지합니다. 수정한 계열의 브랜치에 태그를 만드세요. 3.x도 같은 서명·검증 절차를 거쳐 [버전 고정 설치](../getting-started/installation.ko.md#release-lines)용 자산을 게시합니다. 릴리스 생성과 수정에 `--latest=false`를 적용하고 Homebrew 토큰 확인과 두 formula 갱신을 건너뜁니다. 유지보수 릴리스 게시 후 Latest가 현재 안정 계열을 계속 가리키는지 확인하세요.
 
 런타임, 훅, CLI, 설치기, Viewer 서버, 공용 Viewer UI가 바뀌면 ctl 태그를 사용합니다. VS Code는 설치된 ctl의 UI를 불러옵니다. VS Code 호스트, 확장 manifest 또는 확장 패키지 자원이 바뀌면 Viewer 태그를 사용합니다. 두 채널 모두 변경되면 이전 ctl과의 호환성을 확인하고 ctl을 먼저 게시한 뒤 확장을 별도로 게시합니다.
 
@@ -49,7 +51,7 @@ ctl 워크플로는 다음 독립 검사와 자산 생성 작업을 병렬로 �
 - `build-packages`는 Python 3.12·Node.js 22를 사용해 Python과 브라우저 Viewer의 버전을 주입하고 공유 Viewer를 검증한 뒤 애플리케이션 wheel을 빌드합니다.
 - Linux 런타임 job은 arm64/x86_64 matrix로 wheelhouse를 빌드합니다. macOS arm64/x86_64 matrix는 런타임 wheelhouse에 서명하고 실제 Homebrew 설치·재설치를 검증한 뒤 서명 artifact를 올립니다.
 
-Ubuntu `release` job은 모든 검사와 생성 job의 성공을 기다립니다. 정확한 버전별 wheel·런타임 아카이브를 내려받아 설치기·manifest를 준비하고 자산 바이트·버전·정확한 URL·SHA-256·필수 런타임 distribution·렌더링된 Windows 설치기를 검증합니다. 격리 Linux x86_64 venv smoke는 설치 버전과 native MCP 도구 목록·상태를 검증합니다. GitHub Release 게시 전에 Homebrew 토큰 검사도 통과해야 합니다. Homebrew용 세 의미 검색 wheelhouse에는 잠금 파일의 해시를 검증한 의존성이 들어갑니다. 릴리스 CI는 고정 모델 파일의 체크섬을 확인한 뒤 각 검증 작업에 전달합니다. GitHub 게시 전에 Windows x64·Linux x64 및 ARM64·macOS ARM64에서 두 모델을 색인하고 검색합니다.
+Ubuntu `release` job은 모든 검사와 생성 job의 성공을 기다립니다. 정확한 버전별 wheel·런타임 아카이브를 내려받아 설치기·manifest를 준비하고 자산 바이트·버전·정확한 URL·SHA-256·필수 런타임 distribution·렌더링된 Windows 설치기를 검증합니다. 격리 Linux x86_64 venv smoke는 설치 버전과 native MCP 도구 목록·상태를 검증합니다. Homebrew도 갱신하는 경우 GitHub Release 게시 전에 토큰 검사를 통과해야 합니다. Homebrew용 세 의미 검색 wheelhouse에는 잠금 파일의 해시를 검증한 의존성이 들어갑니다. 릴리스 CI는 고정 모델 파일의 체크섬을 확인한 뒤 각 검증 작업에 전달합니다. GitHub 게시 전에 Windows x64·Linux x64 및 ARM64·macOS ARM64에서 두 모델을 색인하고 검색합니다.
 
 | 자산 | 용도 |
 | --- | --- |
@@ -65,7 +67,7 @@ Ubuntu `release` job은 모든 검사와 생성 job의 성공을 기다립니다
 
 위 `PYTHON_VERSION`·`TAG`는 이름 자리표시자이며 prerelease 표기가 서로 다릅니다. Manifest에는 모든 런타임 아카이브가 들어 있지 않습니다. 릴리스·Homebrew용 런타임 URL·해시는 최종 자산 바이트에서 별도로 계산합니다. 위 tarball 대상에 Windows wheelhouse는 없습니다.
 
-Workflow는 태그의 GitHub Release를 만들거나 갱신하고 검증한 자산을 올립니다. 기존 릴리스에서는 `--clobber`를 사용합니다. Prerelease 여부는 명시적으로 지정합니다. ctl GitHub Release 게시에 성공하면 Homebrew를 갱신합니다. 재실행은 같은 태그 자산을 교체할 수 있으므로 게시 전에 구체적 소스와 생성 내용을 검토하세요.
+Workflow는 태그의 GitHub Release를 만들거나 갱신하고 검증한 자산을 올립니다. 기존 릴리스에서는 `--clobber`를 사용합니다. 프리릴리스는 Latest에서 제외합니다. 3.x를 제외한 ctl GitHub Release 게시에 성공하면 Homebrew를 갱신합니다. 재실행은 같은 태그 자산을 교체할 수 있으므로 게시 전에 구체적 소스와 생성 내용을 검토하세요.
 
 ### 호스팅 실행기 용량 부족
 
@@ -73,12 +75,12 @@ macOS 작업에 실행 단계나 할당된 실행기가 없고 annotation에
 `The job was not acquired by Runner of type hosted even after multiple attempts`
 또는 arm64 용량 제약이 표시되면, 기존 릴리스 실행에서 **Re-run jobs → Re-run failed jobs**를
 선택합니다. 태그와 서명 요구사항은 유지합니다. 성공한 작업을 재사용하면서 해당 작업과
-의존 게시 작업을 재시도합니다. 최종 Release와 Homebrew 작업의 성공까지 확인해야 하며,
+의존 게시 작업을 재시도합니다. 최종 Release와 해당 계열에 필요한 Homebrew 작업의 성공까지 확인해야 하며,
 태그 push만으로 게시가 완료된 것은 아닙니다.
 
 ## Homebrew 채널
 
-`qkdxorjs1002/homebrew-tap` 쓰기 권한을 가진 `HOMEBREW_TAP_TOKEN`이 필요하며 GitHub 게시 전에 확인합니다. 후속 `homebrew` job은 `release`에 의존하며 tap을 checkout한 뒤 formula를 갱신하고 변경을 commit·push합니다. 기존 `Formula/taplctl.rb`를 템플릿으로 사용하고 릴리스 시 `Formula/taplctl-pre.rb`와 `Aliases/taplctl@pre`를 갱신합니다. 정식 릴리스만 `taplctl.rb`와 이름 이전 메타데이터를 갱신합니다. 기존 `taplctl-semantic.rb`는 제거하고 `formula_renames.json`에 `taplctl`로 이전하는 항목을 둡니다. Updater는 현재 formula보다 오래된 버전을 건너뛰며 생성 Ruby 구문을 검사한 뒤 tap에 commit·push합니다.
+Homebrew를 갱신하는 릴리스에는 `qkdxorjs1002/homebrew-tap` 쓰기 권한을 가진 `HOMEBREW_TAP_TOKEN`이 필요하며 GitHub 게시 전에 확인합니다. 후속 `homebrew` job은 `release`에 의존하며 tap을 checkout한 뒤 formula를 갱신하고 변경을 commit·push합니다. 기존 `Formula/taplctl.rb`를 템플릿으로 사용하고 릴리스 시 `Formula/taplctl-pre.rb`와 `Aliases/taplctl@pre`를 갱신합니다. 정식 릴리스만 `taplctl.rb`와 이름 이전 메타데이터를 갱신합니다. 기존 `taplctl-semantic.rb`는 제거하고 `formula_renames.json`에 `taplctl`로 이전하는 항목을 둡니다. Updater는 현재 formula보다 오래된 버전을 건너뛰며 생성 Ruby 구문을 검사한 뒤 tap에 commit·push합니다.
 
 두 formula는 같은 명령을 제공하므로 서로 충돌합니다. 런타임 wheelhouse URL·체크섬은 macOS·Linux 아키텍처에 맞게 선택합니다. Viewer 서비스는 8000 포트를 사용하며 Homebrew formula도 `searchd`를 자동 시작하지 않습니다. [Viewer 서비스](../guides/viewer.ko.md#homebrew-서비스로-실행)를 보세요.
 

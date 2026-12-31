@@ -4,7 +4,19 @@
 
 Install the TAPL executables for your platform, then [connect Codex or Claude Code](integrations.md). Package channel, client, and user/repository connection scope are separate choices. Both clients use the same executables. You can also [ask your agent to install and connect TAPL](integrations.md#ask-your-agent-to-install-tapl).
 
-Use the stable default for Codex on all platforms and for Claude Code with the [Linux standalone installer](#linux). For Claude Code on Homebrew or Windows, select the newest published release with `taplctl-pre` or `-Pre`, respectively.
+**We recommend upgrading to 10.x** for Codex and Claude Code. GitHub Latest, the standalone installers and the `taplctl` Homebrew formula follow the current stable line. See [Update](#update) for existing installations.
+
+<a id="release-lines"></a>
+
+### Staying on 3.x
+
+Use [`maintenance/3.x`](https://github.com/qkdxorjs1002/tapl/tree/maintenance/3.x) only if you need the previous workflow. To install [3.7.0](https://github.com/qkdxorjs1002/tapl/releases/tag/3.7.0), substitute `3.7.0` for `TAG` in the [Linux pin example](#pin-a-release-or-return-to-stable) or run the [Windows entry script](#windows) with `-Version 3.7.0`. On Linux, use separate `TAPL_INSTALL_ROOT` and `TAPL_BIN_DIR` paths if you already have 10.x. The installer keeps a newer installation.
+
+**A pin selects the installation version.** Without an override, `taplctl update` still checks Latest and `taplctl upgrade` can move 3.7.0 to 10.x. To stay on 3.x, select an exact published 3.x tag each time. On Windows rerun the entry script with `-Version`. On Linux you can also set the manifest for a single check or upgrade.
+
+```sh
+TAPL_INSTALL_MANIFEST_URL="https://github.com/qkdxorjs1002/tapl/releases/download/3.7.0/taplctl-install-manifest.json" taplctl upgrade
+```
 
 ## Requirements
 
@@ -35,12 +47,12 @@ brew tap qkdxorjs1002/tap
 brew trust --formula qkdxorjs1002/tap/taplctl
 brew install taplctl
 
-# Or: newest published release, including prereleases
+# Optional rolling channel, including prereleases
 brew trust --formula qkdxorjs1002/tap/taplctl-pre
 brew install taplctl-pre
 ```
 
-`taplctl` follows stable releases. `taplctl-pre` selects the newest published release, which can be stable or prerelease; `taplctl@pre` is an alias. Use the canonical formula name for trust and prefix lookup.
+`taplctl` follows current stable releases. `taplctl-pre` also receives prereleases. Maintenance tags from 3.x update neither formula. `taplctl@pre` is an alias. Use the canonical formula name for trust and prefix lookup.
 
 Both formulas provide `taplctl`, `tapl-mcp`, and `tapl-hook` and cannot coexist. Uninstall the current formula before switching, for example `brew uninstall taplctl`. Formulae use pinned release-hosted wheel bundles without resolving packages from PyPI at installation time.
 
@@ -89,24 +101,18 @@ See [Update](#update) to move the pin to a newer release. To return to stable, r
 
 ## Windows
 
-Download the fixed entry script from `main`, then choose one command for your client:
+For either client, download the entry script from `main` and install the stable version.
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.ps1 -OutFile install.ps1
-# Codex:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
-# Or, Claude Code (newest published release):
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Pre
 ```
 
 Or use Command Prompt:
 
 ```bat
 curl.exe -fL https://raw.githubusercontent.com/qkdxorjs1002/tapl/main/install.cmd -o install.cmd
-REM Codex:
 install.cmd
-REM Or, Claude Code (newest published release):
-install.cmd -Pre
 ```
 
 Installation is per-user without administrator access. The default root is `%LOCALAPPDATA%\tapl`, with a launcher at `%LOCALAPPDATA%\tapl\bin\taplctl.cmd`. Reopen your terminal to load the updated user `PATH`, then [connect your client](integrations.md#standalone-executable-paths).
@@ -158,22 +164,27 @@ The TAPL UUID is stored in `~/.tapl/installation_id` and survives executable rem
 
 For standalone installations on Linux and Windows, run `taplctl update` to check for a newer release. Run `taplctl upgrade` when you want to install it.
 
+**When moving from 3.7.0 to 10.x**, run these commands from a connected workspace. The old updater switches the CLI and refreshes the managed skill. Run `taplctl doctor` with the new CLI before restarting the client so MCP and hooks point to the new environment. For other repositories with their own connections, run the last step in each repository.
+
 ```sh
 taplctl update
 taplctl upgrade
+taplctl doctor
 ```
 
 `update` leaves the installation and index unchanged. `update --check` has the same effect. If a script used `taplctl update` to install releases, change that step to `taplctl upgrade`.
 
-Both commands check the latest stable release for stable and pinned installations. Windows `-Pre` checks the most recently published release, including prereleases. `TAPL_INSTALL_MANIFEST_URL` takes precedence when set. Use the Windows entry script to change channels.
+Both commands check the latest stable release for stable and pinned installations. Windows `-Pre` checks the most recently published release, including prereleases. `TAPL_INSTALL_MANIFEST_URL` takes precedence when set. Use the Windows entry script to change channels. A newly published 3.x maintenance release can also appear in the Windows `-Pre` channel. Keep the stable default for 10.x.
 
 `upgrade` checks again and installs only a higher version. For a Windows `-Version` install or a Linux install pinned to an official release URL, a successful upgrade pins the newly installed version. The next `update` can still report a newer release.
 
 The installer verifies the installation metadata, manifest and wheel SHA-256. It retries search setup even for older base-only installations unless you opted out on Linux. A nonfatal setup problem adds `warning` to the upgrade result.
 
+On Windows, `taplctl upgrade` downloads the release wheel, installs it with its dependencies into a fresh virtual environment and checks it before switching the launcher. TAPL itself comes prebuilt. Dependency installation and search setup can take longer than the wheel download.
+
 TAPL ships the `tapl-subagents` skill for Codex. Once `taplctl upgrade` activates a new release, it refreshes managed copies from that package in the connected user scope and current repository. Local edits are preserved. A failed skill refresh adds a `warning` to the upgrade result and can retry at the next automatic refresh.
 
-Other repositories, Homebrew installations and the first upgrade from an older updater without skill support use [automatic refresh](integrations.md#automatic-refresh) when the new MCP server or hook opens the workspace. No separate skill installation command is needed.
+Starting with the 10.x updater, a successful upgrade also refreshes existing Codex and Claude Code connections owned by the standalone installation in your user scope and current workspace. It keeps the hook mode and does not scan other repositories. If a warning mentions client refresh, run `taplctl doctor` in the affected workspace. Homebrew and other connected workspaces refresh when the new MCP or hook runs. See [automatic refresh](integrations.md#automatic-refresh).
 
 For Homebrew, update the installed formula instead:
 
